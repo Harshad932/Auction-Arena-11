@@ -1,0 +1,84 @@
+# Private Project Documentation (kept local)
+prd.md
+System Architecture.md
+API desgin.md
+Auction Arena 11 DB design.md
+
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build Outputs
+dist/
+dist-ssr/
+build/
+.vite/
+*.tsbuildinfo
+
+# Environment Variables & Secrets
+.env
+.env.local
+.env.*.local
+.env.development.local
+.env.test.local
+.env.production.local
+!.env.example
+*.pem
+*.key
+*.cert
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Testing & Coverage
+coverage/
+.nyc_output/
+test-results/
+playwright-report/
+
+# Caches & Temporary Files
+.cache/
+.eslintcache
+tmp/
+temp/
+*.tmp
+
+# Local Databases / Prisma Dev Artifacts
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+prisma/dev.db*
+
+# Docker Local Overrides
+docker-compose.override.yml
+.docker/
+
+# IDE / Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+*.sublime-workspace
+*.sublime-project
+
+# OS Files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Local Runtime / Uploads / Artifacts
+uploads/
+*.stitch
