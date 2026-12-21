@@ -1,3 +1,5 @@
+export const YOUR_STARTING_PURSE = 86.5;
+
 export const LOTS = [
   {
     id: 0,
@@ -8,6 +10,7 @@ export const LOTS = [
     nation: 'INDIA · RHB / RM',
     base: '₹2.00 Cr',
     bid: 14.5,
+    teamCode: 'VGC',
     team: 'Vanguard Capitals (VGC)',
     img: '/images/player_arjun_verma.jpg',
   },
@@ -20,6 +23,7 @@ export const LOTS = [
     nation: 'AUSTRALIA · RF',
     base: '₹2.00 Cr',
     bid: 9.0,
+    teamCode: 'TTS',
     team: 'Titan Strikers (TTS)',
     img: '/images/player_liam_thorne.jpg',
   },
@@ -32,10 +36,69 @@ export const LOTS = [
     nation: 'INDIA · LHB',
     base: '₹1.50 Cr',
     bid: 11.5,
+    teamCode: 'VGC',
     team: 'Vanguard Capitals (VGC)',
     img: '/images/player_kabir_singh.jpg',
   },
 ];
+
+export const FRANCHISE_TEAMS = [
+  {
+    code: 'VGC',
+    name: 'Vanguard Capitals',
+    fullName: 'Vanguard Capitals (VGC)',
+    purse: 74.5,
+    players: 11,
+    badgeClass: 'bg-secondary text-on-secondary',
+    defaultWithdrawn: false,
+    isYou: false,
+  },
+  {
+    code: 'APX',
+    name: 'Apex Royals (You)',
+    fullName: 'Apex Royals (You)',
+    purse: YOUR_STARTING_PURSE,
+    players: 9,
+    badgeClass: 'bg-primary-container text-on-primary-container',
+    defaultWithdrawn: false,
+    isYou: true,
+  },
+  {
+    code: 'TTS',
+    name: 'Titan Strikers',
+    fullName: 'Titan Strikers (TTS)',
+    purse: 68.0,
+    players: 13,
+    badgeClass: 'bg-surface-container-highest text-on-surface',
+    defaultWithdrawn: false,
+    isYou: false,
+  },
+  {
+    code: 'NVK',
+    name: 'Nova Knights',
+    fullName: 'Nova Knights (NVK)',
+    purse: 51.25,
+    players: 15,
+    badgeClass: 'bg-surface-container-highest text-on-surface-variant',
+    defaultWithdrawn: true,
+    isYou: false,
+  },
+];
+
+export const FOOTER_INFO_ITEMS = {
+  contact: {
+    title: 'Contact',
+    body: 'Contact channels for Auction Arena XI will be available when the full platform launches. In the meantime, try the interactive auction preview right on the homepage.',
+  },
+  privacy: {
+    title: 'Privacy Policy',
+    body: 'Our Privacy Policy is being finalized for V1 launch. Auction Arena XI will store only required account and room data and will delete temporary room auction records after completion.',
+  },
+  terms: {
+    title: 'Terms and Conditions',
+    body: 'Our Terms and Conditions are being finalized for V1 launch. Auction Arena XI is a free strategy game for entertainment only and does not involve real-money betting.',
+  },
+};
 
 export const HOW_IT_WORKS_STEPS = [
   {
@@ -112,7 +175,7 @@ export const FEATURES = [
   },
   {
     icon: 'groups',
-    title: '400+ Player Pool',
+    title: '~400 Player Pool',
     description:
       'Draft across batters, pacers, spinners, wicketkeepers, and versatile all-rounders.',
     gold: false,

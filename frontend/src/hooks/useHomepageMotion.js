@@ -14,6 +14,10 @@ export function useHomepageMotion(rootRef) {
       // Magnetic cursor-follow on primary & secondary CTAs
       root.querySelectorAll('.magnetic-btn').forEach((btn) => {
         const handleMove = (e) => {
+          if (btn.disabled || btn.getAttribute('aria-disabled') === 'true') {
+            btn.style.transform = '';
+            return;
+          }
           const rect = btn.getBoundingClientRect();
           const dx = (e.clientX - (rect.left + rect.width / 2)) * 0.22;
           const dy = (e.clientY - (rect.top + rect.height / 2)) * 0.22;
