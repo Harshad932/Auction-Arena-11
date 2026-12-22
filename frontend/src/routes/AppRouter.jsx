@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import PublicLayout from '../components/layout/PublicLayout';
 import HomePage from '../pages/HomePage';
 import LoginPage from '../pages/LoginPage';
 import PrivacyPolicyPage from '../pages/PrivacyPolicyPage';
@@ -46,14 +47,20 @@ function AppRouter() {
     <>
       <ScrollManager />
       <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/signup" element={<SignUpPage />} />
-        <Route path="/register" element={<SignUpPage />} />
-        <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
-        <Route path="/privacy" element={<PrivacyPolicyPage />} />
-        <Route path="/terms-and-conditions" element={<TermsAndConditionsPage />} />
-        <Route path="/terms" element={<TermsAndConditionsPage />} />
+        {/* Public / unauthenticated pages sharing the public header and footer */}
+        <Route element={<PublicLayout />}>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/signup" element={<SignUpPage />} />
+          <Route path="/register" element={<SignUpPage />} />
+          <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+          <Route path="/privacy" element={<PrivacyPolicyPage />} />
+          <Route path="/terms-and-conditions" element={<TermsAndConditionsPage />} />
+          <Route path="/terms" element={<TermsAndConditionsPage />} />
+        </Route>
+
+        {/* Future authenticated routes (dashboard, rooms, franchise, live auction) go here with their own layout */}
+
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </>

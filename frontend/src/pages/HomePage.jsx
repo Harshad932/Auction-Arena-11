@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   AI_METRICS,
   COMPETITIVE_PILLARS,
@@ -25,7 +25,6 @@ function HomePage() {
   const bidBtnRef = useRef(null);
   const tabRefs = useRef([]);
 
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [currentLotIndex, setCurrentLotIndex] = useState(0);
   const [currentBid, setCurrentBid] = useState(LOTS[0].bid);
   const [highestTeamCode, setHighestTeamCode] = useState(LOTS[0].teamCode);
@@ -96,142 +95,7 @@ function HomePage() {
   };
 
   return (
-    <div ref={rootRef} className="min-h-screen flex flex-col overflow-x-clip">
-      {/* A. Navigation Bar */}
-      <header className="sticky top-0 z-50 bg-surface-container-lowest/85 backdrop-blur-md border-b border-outline-variant/40">
-        <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 py-2.5 flex items-center justify-between gap-gutter-md">
-          <a href="#hero" className="flex items-center gap-3 shrink-0 group">
-            <img
-              src="/images/aa11-logo.png"
-              alt="Auction Arena XI Logo"
-              className="w-10 h-10 rounded-DEFAULT object-contain bg-surface-container-low border border-secondary/30 p-0.5 transition-transform duration-state-change group-hover:scale-105"
-            />
-            <div className="flex flex-col">
-              <span className="font-headline text-title-lg text-on-surface tracking-tight leading-none">
-                AUCTION ARENA XI
-              </span>
-              <span className="font-body text-label-sm text-secondary uppercase tracking-wider">
-                Cricket Auction Strategy
-              </span>
-            </div>
-          </a>
-
-          <nav aria-label="Primary Navigation" className="hidden lg:flex items-center gap-gutter-xl">
-            <Link
-              to="/#hero"
-              className="nav-link-underline font-body text-label-lg text-on-surface hover:text-primary transition-colors duration-state-change"
-            >
-              Home
-            </Link>
-            <Link
-              to="/#how-it-works"
-              className="nav-link-underline font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors duration-state-change"
-            >
-              How It Works
-            </Link>
-            <Link
-              to="/#features"
-              className="nav-link-underline font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors duration-state-change"
-            >
-              Features
-            </Link>
-            <Link
-              to="/#about"
-              className="nav-link-underline font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors duration-state-change"
-            >
-              About
-            </Link>
-          </nav>
-
-          <div className="hidden md:flex items-center gap-gutter-sm shrink-0">
-            <button
-              type="button"
-              onClick={() => navigate('/login')}
-              className="btn-gaming btn-gaming-outline inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded-DEFAULT text-on-surface font-body text-label-lg"
-            >
-              <span className="relative z-10">Login</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigate('/signup')}
-              className="btn-gaming btn-gaming-primary magnetic-btn inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded-DEFAULT text-on-primary-container font-body text-label-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            >
-              <span className="relative z-10">Sign Up</span>
-            </button>
-          </div>
-
-          {/* Mobile Menu Toggle */}
-          <button
-            id="mobile-menu-btn"
-            type="button"
-            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            aria-expanded={mobileMenuOpen ? 'true' : 'false'}
-            aria-controls="mobile-menu"
-            onClick={() => setMobileMenuOpen((prev) => !prev)}
-            className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-DEFAULT bg-surface-container-high border border-outline-variant text-on-surface transition-colors duration-state-change hover:text-primary cursor-pointer"
-          >
-            <span className="material-symbols-outlined" aria-hidden="true">
-              {mobileMenuOpen ? 'close' : 'menu'}
-            </span>
-          </button>
-        </div>
-
-        {/* Mobile Drawer */}
-        <div
-          id="mobile-menu"
-          className={`${mobileMenuOpen ? 'block' : 'hidden'} lg:hidden bg-surface-container-low border-t border-outline-variant/40 px-gutter-md py-gutter-md`}
-        >
-          <nav aria-label="Mobile Navigation" className="flex flex-col gap-gutter-sm">
-            <Link
-              to="/#hero"
-              onClick={() => setMobileMenuOpen(false)}
-              className="py-2 font-body text-label-lg text-on-surface hover:text-primary"
-            >
-              Home
-            </Link>
-            <Link
-              to="/#how-it-works"
-              onClick={() => setMobileMenuOpen(false)}
-              className="py-2 font-body text-label-lg text-on-surface-variant hover:text-primary"
-            >
-              How It Works
-            </Link>
-            <Link
-              to="/#features"
-              onClick={() => setMobileMenuOpen(false)}
-              className="py-2 font-body text-label-lg text-on-surface-variant hover:text-primary"
-            >
-              Features
-            </Link>
-            <Link
-              to="/#about"
-              onClick={() => setMobileMenuOpen(false)}
-              className="py-2 font-body text-label-lg text-on-surface-variant hover:text-primary"
-            >
-              About
-            </Link>
-            <div className="pt-gutter-sm mt-gutter-xs border-t border-outline-variant/40 flex items-center gap-gutter-sm">
-              <button
-                type="button"
-                onClick={() => navigate('/login')}
-                className="btn-gaming btn-gaming-outline flex-1 py-2.5 rounded-DEFAULT text-on-surface font-body text-label-lg"
-              >
-                <span className="relative z-10">Login</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/signup')}
-                className="btn-gaming btn-gaming-primary flex-1 py-2.5 rounded-DEFAULT text-on-primary-container font-body text-label-lg"
-              >
-                <span className="relative z-10">Sign Up</span>
-              </button>
-            </div>
-          </nav>
-        </div>
-      </header>
-
-      <main className="flex-1">
+    <div ref={rootRef} className="flex-1">
         {/* B. Hero Section */}
         <section
           id="hero"
@@ -899,77 +763,6 @@ function HomePage() {
             </button>
           </div>
         </section>
-      </main>
-
-      {/* H. Footer */}
-      <footer className="bg-surface-container-lowest border-t border-outline-variant/40 py-12">
-        <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin flex flex-col gap-gutter-lg">
-          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-gutter-lg">
-            <div className="flex items-center gap-3">
-              <img
-                src="/images/aa11-logo.png"
-                alt="Auction Arena XI Logo"
-                className="w-10 h-10 rounded-DEFAULT object-contain bg-surface-container-low border border-secondary/30 p-0.5"
-              />
-              <div>
-                <div className="font-headline text-title-md text-on-surface">AUCTION ARENA XI</div>
-                <div className="font-body text-label-sm text-on-surface-variant">
-                  Multiplayer Cricket Auction Strategy
-                </div>
-              </div>
-            </div>
-
-            <nav aria-label="Footer Navigation" className="flex flex-wrap items-center gap-x-gutter-lg gap-y-2">
-              <Link
-                to="/#about"
-                className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors"
-              >
-                About
-              </Link>
-              <Link
-                to="/#how-it-works"
-                className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors"
-              >
-                How It Works
-              </Link>
-              <Link
-                to="/login"
-                className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors"
-              >
-                Login
-              </Link>
-              <Link
-                to="/signup"
-                className="font-body text-label-lg text-primary hover:underline transition-colors"
-              >
-                Sign Up
-              </Link>
-              <Link
-                to="/privacy-policy"
-                className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors"
-              >
-                Privacy Policy
-              </Link>
-              <Link
-                to="/terms-and-conditions"
-                className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors"
-              >
-                Terms and Conditions
-              </Link>
-            </nav>
-          </div>
-
-          <div
-            id="disclaimer"
-            className="pt-gutter-lg border-t border-outline-variant/30 flex flex-col md:flex-row items-start md:items-center justify-between gap-gutter-md scroll-mt-16"
-          >
-            <p className="font-body text-label-sm text-outline max-w-3xl">
-              Disclaimer: Auction Arena XI is an independent cricket auction strategy gaming platform created for entertainment and multiplayer competition. It is not affiliated with, endorsed by, or associated with the IPL, BCCI, or any official cricket league or franchise.
-            </p>
-            <span className="font-mono text-label-sm text-outline shrink-0">© 2026 Auction Arena XI</span>
-          </div>
-        </div>
-      </footer>
     </div>
   );
 }
