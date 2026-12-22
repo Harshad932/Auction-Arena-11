@@ -7,6 +7,7 @@ import { env } from './config/env.js';
 import { checkDatabaseConnection } from './config/prisma.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import authRoutes from './modules/auth/auth.routes.js';
+import usersRoutes from './modules/users/users.routes.js';
 
 const app = express();
 
@@ -58,6 +59,7 @@ app.get('/api/v1/health', async (req, res) => {
 });
 
 app.use('/api/v1/auth', authRoutes);
+app.use('/api/v1/users', usersRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

@@ -1,16 +1,52 @@
 import { useEffect, useRef } from 'react';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import dashboardMarkup from './dashboardMarkup.html?raw';
 import { useLogoutUserMutation } from '../features/auth/authApi';
-import { clearCredentials } from '../features/auth/authSlice';
+import { clearCredentials, selectCurrentUser } from '../features/auth/authSlice';
+import { useChangePasswordMutation, useGetMyProfileQuery } from '../features/users/usersApi';
 import { useHomepageMotion } from '../hooks/useHomepageMotion';
+
+function getInitials(fullName, username) {
+  const source = (fullName || '').trim();
+  if (source) {
+    const parts = source.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+    }
+    return parts[0].slice(0, 2).toUpperCase();
+  }
+  return (username || '').trim().slice(0, 2).toUpperCase() || '--';
+}
+
+function formatMemberSince(dateValue) {
+  if (!dateValue) return '—';
+  const parsed = new Date(dateValue);
+  if (Number.isNaN(parsed.getTime())) return '—';
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    year: 'numeric',
+  }).format(parsed);
+}
+
+function getGreetingName(fullName, username) {
+  const source = (fullName || username || '').trim();
+  if (!source) return '';
+  return source.split(/\s+/)[0].toUpperCase();
+}
 
 function DashboardPage() {
   const rootRef = useRef(null);
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const currentUser = useSelector(selectCurrentUser);
   const [logoutUser] = useLogoutUserMutation();
+  const [changePassword] = useChangePasswordMutation();
+  const changePasswordRef = useRef(changePassword);
+  changePasswordRef.current = changePassword;
+
+  const { data: profileResponse } = useGetMyProfileQuery();
+  const profile = profileResponse?.data?.user || currentUser;
 
   useHomepageMotion(rootRef);
 
@@ -21,6 +57,41 @@ function DashboardPage() {
       document.title = previousTitle;
     };
   }, []);
+
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || !profile) return;
+
+    const fullName = (profile.fullName || '').trim();
+    const username = (profile.username || '').trim();
+    const displayName = fullName || username || 'Player';
+    const initials = getInitials(fullName, username);
+    const handle = username ? `@${username}` : '—';
+    const email = profile.email || '—';
+    const memberSince = formatMemberSince(profile.createdAt);
+    const greetingName = getGreetingName(fullName, username);
+
+    root.querySelectorAll('[data-profile-initials]').forEach((el) => {
+      el.textContent = initials;
+    });
+    root.querySelectorAll('[data-profile-name]').forEach((el) => {
+      el.textContent = displayName;
+    });
+    root.querySelectorAll('[data-profile-username]').forEach((el) => {
+      el.textContent = handle;
+    });
+    root.querySelectorAll('[data-profile-email]').forEach((el) => {
+      el.textContent = email;
+    });
+    root.querySelectorAll('[data-profile-since]').forEach((el) => {
+      el.textContent = memberSince;
+    });
+    root.querySelectorAll('[data-profile-greeting]').forEach((el) => {
+      el.textContent = greetingName
+        ? `READY TO OWN THE NIGHT, ${greetingName}?`
+        : 'READY TO OWN THE NIGHT?';
+    });
+  }, [profile]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -231,11 +302,32 @@ function DashboardPage() {
       createFeedback.classList.remove('hidden');
     });
 
+    const currentPasswordInput = byId('current-pw-input');
     const newPasswordInput = byId('new-pw-input');
     const confirmPasswordInput = byId('confirm-pw-input');
     const strengthBar = byId('pw-strength-bar');
     const strengthLabel = byId('pw-strength-label');
     const passwordFeedback = byId('pw-feedback');
+    const changePasswordForm = byId('change-pw-form');
+    const changePasswordSubmitBtn = byId('change-pw-submit-btn');
+    const changePasswordSubmitLabel = byId('change-pw-submit-label');
+
+    const resetPasswordFeedback = () => {
+      if (!passwordFeedback) return;
+      passwordFeedback.classList.add('hidden');
+      passwordFeedback.classList.remove('text-error', 'text-success');
+      passwordFeedback.textContent = '';
+    };
+
+    const showPasswordFeedback = (message, isError = true) => {
+      if (!passwordFeedback) return;
+      passwordFeedback.classList.remove('hidden', 'text-error', 'text-success');
+      passwordFeedback.classList.add(isError ? 'text-error' : 'text-success');
+      passwordFeedback.textContent = message;
+    };
+
+    listen(byId('open-change-pw-btn'), 'click', resetPasswordFeedback);
+
     listen(newPasswordInput, 'input', () => {
       const value = newPasswordInput.value;
       const score = Number(value.length >= 8)
@@ -258,24 +350,67 @@ function DashboardPage() {
         strengthLabel.textContent = 'Strong';
       }
     });
-    listen(byId('change-pw-form'), 'submit', (event) => {
+
+    let isUpdatingPassword = false;
+    listen(changePasswordForm, 'submit', async (event) => {
       event.preventDefault();
-      passwordFeedback.classList.remove('hidden', 'text-error', 'text-success');
-      if (newPasswordInput.value.length < 8) {
-        passwordFeedback.classList.add('text-error');
-        passwordFeedback.textContent = 'New password must be at least 8 characters.';
+      if (isUpdatingPassword) return;
+
+      const currentPassword = currentPasswordInput?.value || '';
+      const newPassword = newPasswordInput?.value || '';
+      const confirmPassword = confirmPasswordInput?.value || '';
+
+      if (!currentPassword) {
+        showPasswordFeedback('Please enter your current password.');
+        currentPasswordInput?.focus();
         return;
       }
-      if (newPasswordInput.value !== confirmPasswordInput.value) {
-        passwordFeedback.classList.add('text-error');
-        passwordFeedback.textContent = 'New password and confirmation do not match.';
+      if (newPassword.length < 8) {
+        showPasswordFeedback('New password must be at least 8 characters.');
+        newPasswordInput?.focus();
         return;
       }
-      passwordFeedback.classList.add('text-success');
-      passwordFeedback.textContent = 'Password updated successfully.';
-      byId('change-pw-form').reset();
-      strengthBar.style.width = '0%';
-      strengthLabel.textContent = 'Strength';
+      if (newPassword === currentPassword) {
+        showPasswordFeedback('New password cannot be the same as your current password.');
+        newPasswordInput?.focus();
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        showPasswordFeedback('New password and confirmation do not match.');
+        confirmPasswordInput?.focus();
+        return;
+      }
+
+      isUpdatingPassword = true;
+      resetPasswordFeedback();
+      if (changePasswordSubmitBtn) changePasswordSubmitBtn.disabled = true;
+      if (changePasswordSubmitLabel) changePasswordSubmitLabel.textContent = 'Updating Password...';
+
+      try {
+        const result = await changePasswordRef.current({
+          currentPassword,
+          newPassword,
+          confirmPassword,
+        }).unwrap();
+
+        showPasswordFeedback(result?.message || 'Password updated successfully.', false);
+        changePasswordForm?.reset();
+        if (strengthBar) {
+          strengthBar.style.width = '0%';
+          strengthBar.className = 'h-full w-0 bg-primary-container transition-all duration-state-change';
+        }
+        if (strengthLabel) strengthLabel.textContent = 'Strength';
+      } catch (err) {
+        const errorMessage =
+          err?.data?.error?.details?.[0]?.message ||
+          err?.data?.message ||
+          'Unable to update password right now. Please try again.';
+        showPasswordFeedback(errorMessage, true);
+      } finally {
+        isUpdatingPassword = false;
+        if (changePasswordSubmitBtn) changePasswordSubmitBtn.disabled = false;
+        if (changePasswordSubmitLabel) changePasswordSubmitLabel.textContent = 'Update Password';
+      }
     });
 
     return () => {
