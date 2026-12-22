@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AI_METRICS,
   COMPETITIVE_PILLARS,
@@ -132,30 +132,30 @@ function HomePage() {
           </a>
 
           <nav aria-label="Primary Navigation" className="hidden lg:flex items-center gap-gutter-xl">
-            <a
-              href="#hero"
+            <Link
+              to="/#hero"
               className="nav-link-underline font-body text-label-lg text-on-surface hover:text-primary transition-colors duration-state-change"
             >
               Home
-            </a>
-            <a
-              href="#how-it-works"
+            </Link>
+            <Link
+              to="/#how-it-works"
               className="nav-link-underline font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors duration-state-change"
             >
               How It Works
-            </a>
-            <a
-              href="#features"
+            </Link>
+            <Link
+              to="/#features"
               className="nav-link-underline font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors duration-state-change"
             >
               Features
-            </a>
-            <a
-              href="#about"
+            </Link>
+            <Link
+              to="/#about"
               className="nav-link-underline font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors duration-state-change"
             >
               About
-            </a>
+            </Link>
           </nav>
 
           <div className="hidden md:flex items-center gap-gutter-sm shrink-0">
@@ -198,34 +198,34 @@ function HomePage() {
           className={`${mobileMenuOpen ? 'block' : 'hidden'} lg:hidden bg-surface-container-low border-t border-outline-variant/40 px-gutter-md py-gutter-md`}
         >
           <nav aria-label="Mobile Navigation" className="flex flex-col gap-gutter-sm">
-            <a
-              href="#hero"
+            <Link
+              to="/#hero"
               onClick={() => setMobileMenuOpen(false)}
               className="py-2 font-body text-label-lg text-on-surface hover:text-primary"
             >
               Home
-            </a>
-            <a
-              href="#how-it-works"
+            </Link>
+            <Link
+              to="/#how-it-works"
               onClick={() => setMobileMenuOpen(false)}
               className="py-2 font-body text-label-lg text-on-surface-variant hover:text-primary"
             >
               How It Works
-            </a>
-            <a
-              href="#features"
+            </Link>
+            <Link
+              to="/#features"
               onClick={() => setMobileMenuOpen(false)}
               className="py-2 font-body text-label-lg text-on-surface-variant hover:text-primary"
             >
               Features
-            </a>
-            <a
-              href="#about"
+            </Link>
+            <Link
+              to="/#about"
               onClick={() => setMobileMenuOpen(false)}
               className="py-2 font-body text-label-lg text-on-surface-variant hover:text-primary"
             >
               About
-            </a>
+            </Link>
             <div className="pt-gutter-sm mt-gutter-xs border-t border-outline-variant/40 flex items-center gap-gutter-sm">
               <button
                 type="button"
@@ -250,7 +250,7 @@ function HomePage() {
         {/* B. Hero Section */}
         <section
           id="hero"
-          className="relative overflow-hidden bg-surface-dim border-b border-primary/35 lg:min-h-[calc(100svh-4rem)] flex items-center"
+          className="relative overflow-hidden bg-surface-dim border-b border-primary/35 lg:min-h-[calc(100svh-4rem)] flex items-center scroll-mt-16"
         >
           {/* Stadium Backdrop & Broadcast Floodlight Glow */}
           <div className="absolute inset-0 pointer-events-none">
@@ -422,7 +422,7 @@ function HomePage() {
         </section>
 
         {/* C. How It Works Section */}
-        <section id="how-it-works" className="reveal-section arena-section-glow py-20 md:py-24 border-b border-outline-variant/40">
+        <section id="how-it-works" className="reveal-section arena-section-glow py-20 md:py-24 border-b border-outline-variant/40 scroll-mt-16">
           <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-gutter-md mb-12">
               <div className="flex flex-col gap-gutter-sm max-w-2xl">
@@ -482,7 +482,7 @@ function HomePage() {
         </section>
 
         {/* D. Feature Highlights */}
-        <section id="features" className="reveal-section py-20 md:py-24 bg-surface-container-low border-b border-outline-variant/40">
+        <section id="features" className="reveal-section py-20 md:py-24 bg-surface-container-low border-b border-outline-variant/40 scroll-mt-16">
           <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin">
             <div className="flex flex-col gap-gutter-sm max-w-2xl mb-12">
               <span className="font-body text-label-md text-secondary uppercase tracking-wider">
@@ -519,7 +519,7 @@ function HomePage() {
         </section>
 
         {/* E. Auction Experience Preview */}
-        <section id="auction-preview" className="reveal-section arena-section-glow py-20 md:py-24 border-b border-outline-variant/40">
+        <section id="auction-preview" className="reveal-section arena-section-glow py-20 md:py-24 border-b border-outline-variant/40 scroll-mt-16">
           <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-gutter-md mb-10">
               <div className="flex flex-col gap-gutter-sm max-w-2xl">
@@ -790,7 +790,7 @@ function HomePage() {
         </section>
 
         {/* F. Competitive Experience Section */}
-        <section id="about" className="reveal-section py-20 md:py-24 bg-surface-container-low border-b border-outline-variant/40">
+        <section id="about" className="reveal-section py-20 md:py-24 bg-surface-container-low border-b border-outline-variant/40 scroll-mt-16">
           <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-center">
               {/* Left: Visual Strategy Telemetry Card */}
@@ -934,13 +934,31 @@ function HomePage() {
               </div>
             </div>
 
-            <nav aria-label="Footer Navigation" className="flex flex-wrap items-center gap-gutter-lg">
-              <a href="#about" className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors">
+            <nav aria-label="Footer Navigation" className="flex flex-wrap items-center gap-x-gutter-lg gap-y-2">
+              <Link
+                to="/#about"
+                className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors"
+              >
                 About
-              </a>
-              <a href="#how-it-works" className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors">
+              </Link>
+              <Link
+                to="/#how-it-works"
+                className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors"
+              >
                 How It Works
-              </a>
+              </Link>
+              <Link
+                to="/login"
+                className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors"
+              >
+                Login
+              </Link>
+              <Link
+                to="/signup"
+                className="font-body text-label-lg text-primary hover:underline transition-colors"
+              >
+                Sign Up
+              </Link>
               <button
                 type="button"
                 onClick={() => setInfoModalKey('contact')}
@@ -962,15 +980,18 @@ function HomePage() {
               >
                 Terms and Conditions
               </button>
-              <a href="#disclaimer" className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors">
+              <Link
+                to="/#disclaimer"
+                className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors"
+              >
                 Disclaimer
-              </a>
+              </Link>
             </nav>
           </div>
 
           <div
             id="disclaimer"
-            className="pt-gutter-lg border-t border-outline-variant/30 flex flex-col md:flex-row items-start md:items-center justify-between gap-gutter-md"
+            className="pt-gutter-lg border-t border-outline-variant/30 flex flex-col md:flex-row items-start md:items-center justify-between gap-gutter-md scroll-mt-16"
           >
             <p className="font-body text-label-sm text-outline max-w-3xl">
               Disclaimer: Auction Arena XI is an independent cricket auction strategy gaming platform created for entertainment and multiplayer competition. It is not affiliated with, endorsed by, or associated with the IPL, BCCI, or any official cricket league or franchise.
