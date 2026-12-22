@@ -5,14 +5,14 @@ import { env } from '../../config/env.js';
 import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../utils/AppError.js';
 
-const BCRYPT_SALT_ROUNDS = 12;
+export const BCRYPT_SALT_ROUNDS = 12;
 const DEFAULT_REFRESH_FALLBACK_MS = 7 * 24 * 60 * 60 * 1000;
 
-function hashToken(token) {
+export function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-function ensureJwtSecrets() {
+export function ensureJwtSecrets() {
   if (!env.jwtAccessSecret || !env.jwtRefreshSecret) {
     throw new AppError(
       500,
@@ -22,7 +22,7 @@ function ensureJwtSecrets() {
   }
 }
 
-function issueTokenPair(user) {
+export function issueTokenPair(user) {
   const accessToken = jwt.sign(
     { sub: user.id, username: user.username, type: 'access' },
     env.jwtAccessSecret,
@@ -49,13 +49,14 @@ function issueTokenPair(user) {
   };
 }
 
-function toSafeUser(user) {
+export function toSafeUser(user) {
   return {
     id: user.id,
     fullName: user.fullName,
     username: user.username,
     email: user.email,
     accountStatus: user.accountStatus,
+    ...(user.createdAt ? { createdAt: user.createdAt } : {}),
   };
 }
 
@@ -182,6 +183,7 @@ export async function loginUser({ identifier, password }) {
       email: true,
       passwordHash: true,
       accountStatus: true,
+      createdAt: true,
     },
   });
 
@@ -250,6 +252,7 @@ export async function refreshUserSession(rawRefreshToken) {
           username: true,
           email: true,
           accountStatus: true,
+          createdAt: true,
         },
       },
     },

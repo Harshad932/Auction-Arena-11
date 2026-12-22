@@ -9,6 +9,23 @@ const INCREMENT_WITH_EXPIRY = `
   return { count, redis.call('PTTL', KEYS[1]) }
 `;
 
+function waitForRedisReady(redis, timeoutMs = 3000) {
+  if (redis.status === 'ready') return Promise.resolve(true);
+  if (redis.status === 'end') return Promise.resolve(false);
+
+  return new Promise((resolve) => {
+    const finish = (isReady) => {
+      clearTimeout(timeout);
+      redis.removeListener('ready', handleReady);
+      resolve(isReady);
+    };
+    const handleReady = () => finish(true);
+    const timeout = setTimeout(() => finish(redis.status === 'ready'), timeoutMs);
+    timeout.unref?.();
+    redis.once('ready', handleReady);
+  });
+}
+
 export function createRateLimiter({
   name = 'default',
   windowMs = 15 * 60 * 1000,
@@ -31,7 +48,7 @@ export function createRateLimiter({
     const key = `rate-limit:${name}:${clientHash}`;
 
     try {
-      if (redis.status !== 'ready') {
+      if (!(await waitForRedisReady(redis))) {
         return res.status(503).json({
           success: false,
           message: 'Request protection is temporarily unavailable. Please try again shortly.',

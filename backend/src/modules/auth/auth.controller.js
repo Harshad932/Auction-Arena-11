@@ -12,7 +12,7 @@ import {
   resetPasswordByIdentity,
 } from './auth.service.js';
 
-function getRefreshCookieOptions(maxAge) {
+export function getRefreshCookieOptions(maxAge) {
   return {
     httpOnly: true,
     secure: env.nodeEnv === 'production',
