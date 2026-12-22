@@ -1,7 +1,10 @@
+import { useSelector } from 'react-redux';
 import { Link, useLocation } from 'react-router-dom';
+import { selectIsAuthenticated } from '../../features/auth/authSlice';
 
 function PublicFooter() {
   const { pathname } = useLocation();
+  const isAuthenticated = useSelector(selectIsAuthenticated);
 
   const isLogin = pathname === '/login';
   const isSignUp = pathname === '/signup' || pathname === '/register';
@@ -40,20 +43,28 @@ function PublicFooter() {
             <Link to="/#how-it-works" className={getLinkClass(false)}>
               How It Works
             </Link>
-            <Link
-              to="/login"
-              aria-current={isLogin ? 'page' : undefined}
-              className={getLinkClass(isLogin)}
-            >
-              Login
-            </Link>
-            <Link
-              to="/signup"
-              aria-current={isSignUp ? 'page' : undefined}
-              className={getLinkClass(isSignUp)}
-            >
-              Sign Up
-            </Link>
+            {isAuthenticated ? (
+              <Link to="/dashboard" className={getLinkClass(true)}>
+                Dashboard
+              </Link>
+            ) : (
+              <>
+                <Link
+                  to="/login"
+                  aria-current={isLogin ? 'page' : undefined}
+                  className={getLinkClass(isLogin)}
+                >
+                  Login
+                </Link>
+                <Link
+                  to="/signup"
+                  aria-current={isSignUp ? 'page' : undefined}
+                  className={getLinkClass(isSignUp)}
+                >
+                  Sign Up
+                </Link>
+              </>
+            )}
             <Link
               to="/privacy-policy"
               aria-current={isPrivacy ? 'page' : undefined}

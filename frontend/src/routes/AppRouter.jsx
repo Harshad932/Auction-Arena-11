@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { GuestOnlyRoute, ProtectedRoute } from '../components/auth/RouteGuards';
 import PublicLayout from '../components/layout/PublicLayout';
+import DashboardPage from '../pages/DashboardPage';
 import HomePage from '../pages/HomePage';
 import LoginPage from '../pages/LoginPage';
 import PrivacyPolicyPage from '../pages/PrivacyPolicyPage';
@@ -50,16 +52,23 @@ function AppRouter() {
         {/* Public / unauthenticated pages sharing the public header and footer */}
         <Route element={<PublicLayout />}>
           <Route path="/" element={<HomePage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/signup" element={<SignUpPage />} />
-          <Route path="/register" element={<SignUpPage />} />
           <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
           <Route path="/privacy" element={<PrivacyPolicyPage />} />
           <Route path="/terms-and-conditions" element={<TermsAndConditionsPage />} />
           <Route path="/terms" element={<TermsAndConditionsPage />} />
+
+          {/* Guest-only auth pages redirect straight to /dashboard when a session is active */}
+          <Route element={<GuestOnlyRoute />}>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/signup" element={<SignUpPage />} />
+            <Route path="/register" element={<SignUpPage />} />
+          </Route>
         </Route>
 
-        {/* Future authenticated routes (dashboard, rooms, franchise, live auction) go here with their own layout */}
+        {/* Protected authenticated routes */}
+        <Route element={<ProtectedRoute />}>
+          <Route path="/dashboard" element={<DashboardPage />} />
+        </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

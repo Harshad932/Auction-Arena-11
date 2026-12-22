@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSelector } from 'react-redux';
 import { Link, useLocation } from 'react-router-dom';
+import { selectIsAuthenticated } from '../../features/auth/authSlice';
 import { useHomepageMotion } from '../../hooks/useHomepageMotion';
 
 const NAV_LINKS = [
@@ -11,6 +13,7 @@ const NAV_LINKS = [
 
 function PublicHeader() {
   const { pathname, hash } = useLocation();
+  const isAuthenticated = useSelector(selectIsAuthenticated);
   const headerRef = useRef(null);
   const menuButtonRef = useRef(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -84,23 +87,34 @@ function PublicHeader() {
         </nav>
 
         <div className="hidden md:flex items-center gap-gutter-sm shrink-0">
-          <Link
-            to="/login"
-            aria-current={isLogin ? 'page' : undefined}
-            className={`btn-gaming btn-gaming-outline inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded-DEFAULT text-on-surface font-body text-label-lg ${
-              isLogin ? 'border-primary text-primary' : ''
-            }`}
-          >
-            <span className="relative z-10">Login</span>
-          </Link>
+          {isAuthenticated ? (
+            <Link
+              to="/dashboard"
+              className="btn-gaming btn-gaming-primary magnetic-btn inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded-DEFAULT text-on-primary-container font-body text-label-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            >
+              <span className="relative z-10">Dashboard</span>
+            </Link>
+          ) : (
+            <>
+              <Link
+                to="/login"
+                aria-current={isLogin ? 'page' : undefined}
+                className={`btn-gaming btn-gaming-outline inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded-DEFAULT text-on-surface font-body text-label-lg ${
+                  isLogin ? 'border-primary text-primary' : ''
+                }`}
+              >
+                <span className="relative z-10">Login</span>
+              </Link>
 
-          <Link
-            to="/signup"
-            aria-current={isSignUp ? 'page' : undefined}
-            className="btn-gaming btn-gaming-primary magnetic-btn inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded-DEFAULT text-on-primary-container font-body text-label-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          >
-            <span className="relative z-10">Sign Up</span>
-          </Link>
+              <Link
+                to="/signup"
+                aria-current={isSignUp ? 'page' : undefined}
+                className="btn-gaming btn-gaming-primary magnetic-btn inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded-DEFAULT text-on-primary-container font-body text-label-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                <span className="relative z-10">Sign Up</span>
+              </Link>
+            </>
+          )}
         </div>
 
         {/* Mobile Menu Toggle */}
@@ -143,22 +157,34 @@ function PublicHeader() {
             );
           })}
           <div className="pt-gutter-sm mt-gutter-xs border-t border-outline-variant/40 flex items-center gap-gutter-sm">
-            <Link
-              to="/login"
-              onClick={() => setMobileMenuOpen(false)}
-              aria-current={isLogin ? 'page' : undefined}
-              className="btn-gaming btn-gaming-outline flex-1 py-2.5 text-center rounded-DEFAULT text-on-surface font-body text-label-lg"
-            >
-              <span className="relative z-10">Login</span>
-            </Link>
-            <Link
-              to="/signup"
-              onClick={() => setMobileMenuOpen(false)}
-              aria-current={isSignUp ? 'page' : undefined}
-              className="btn-gaming btn-gaming-primary flex-1 py-2.5 text-center rounded-DEFAULT text-on-primary-container font-body text-label-lg"
-            >
-              <span className="relative z-10">Sign Up</span>
-            </Link>
+            {isAuthenticated ? (
+              <Link
+                to="/dashboard"
+                onClick={() => setMobileMenuOpen(false)}
+                className="btn-gaming btn-gaming-primary flex-1 py-2.5 text-center rounded-DEFAULT text-on-primary-container font-body text-label-lg"
+              >
+                <span className="relative z-10">Dashboard</span>
+              </Link>
+            ) : (
+              <>
+                <Link
+                  to="/login"
+                  onClick={() => setMobileMenuOpen(false)}
+                  aria-current={isLogin ? 'page' : undefined}
+                  className="btn-gaming btn-gaming-outline flex-1 py-2.5 text-center rounded-DEFAULT text-on-surface font-body text-label-lg"
+                >
+                  <span className="relative z-10">Login</span>
+                </Link>
+                <Link
+                  to="/signup"
+                  onClick={() => setMobileMenuOpen(false)}
+                  aria-current={isSignUp ? 'page' : undefined}
+                  className="btn-gaming btn-gaming-primary flex-1 py-2.5 text-center rounded-DEFAULT text-on-primary-container font-body text-label-lg"
+                >
+                  <span className="relative z-10">Sign Up</span>
+                </Link>
+              </>
+            )}
           </div>
         </nav>
       </div>
