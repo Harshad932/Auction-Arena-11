@@ -293,13 +293,144 @@ function DashboardPage() {
 
     const createForm = byId('create-room-form');
     const roomNameInput = byId('room-name-input');
+    const franchiseNameInput = byId('franchise-name-input');
+    const franchiseAbbrInput = byId('franchise-abbr-input');
+    const hostColourInput = byId('host-colour-input');
+    const hostPreviewCard = byId('host-franchise-preview');
+    const hostPreviewAbbr = byId('host-preview-abbr');
+    const hostPreviewName = byId('host-preview-name');
+    const hostPreviewDot = byId('host-preview-dot');
+    const hostPreviewColourName = byId('host-preview-colour-name');
+    const colourSwatches = [...root.querySelectorAll('.host-colour-swatch')];
     const createFeedback = byId('create-room-feedback');
+
+    let isAbbrManuallyEdited = false;
+    let selectedColour = hostColourInput?.value || '#1E90FF';
+    let selectedColourName = 'Electric Blue';
+
+    const hexToRgba = (hex, alpha) => {
+      const normalized = hex.replace('#', '');
+      const r = Number.parseInt(normalized.slice(0, 2), 16);
+      const g = Number.parseInt(normalized.slice(2, 4), 16);
+      const b = Number.parseInt(normalized.slice(4, 6), 16);
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    };
+
+    const generateAbbreviation = (name) => {
+      const words = name
+        .replace(/[^A-Za-z0-9\s]/g, ' ')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+      if (words.length === 0) return '';
+      if (words.length >= 2) {
+        return words
+          .slice(0, 4)
+          .map((w) => w[0])
+          .join('')
+          .toUpperCase();
+      }
+      return words[0].slice(0, 3).toUpperCase();
+    };
+
+    const updateHostPreview = () => {
+      const name = franchiseNameInput?.value.trim() || '';
+      const abbr = (franchiseAbbrInput?.value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (hostPreviewName) hostPreviewName.textContent = name || 'Your Franchise Name';
+      if (hostPreviewAbbr) {
+        hostPreviewAbbr.textContent = abbr || 'XI';
+        hostPreviewAbbr.style.backgroundColor = hexToRgba(selectedColour, 0.22);
+        hostPreviewAbbr.style.borderColor = hexToRgba(selectedColour, 0.78);
+      }
+      if (hostPreviewDot) hostPreviewDot.style.backgroundColor = selectedColour;
+      if (hostPreviewColourName) hostPreviewColourName.textContent = selectedColourName;
+      if (hostPreviewCard) {
+        hostPreviewCard.style.borderColor = hexToRgba(selectedColour, 0.58);
+        hostPreviewCard.style.background = `linear-gradient(135deg, ${hexToRgba(selectedColour, 0.16)}, rgba(15, 23, 42, 0.74))`;
+      }
+    };
+
+    const selectHostColour = (hex, name) => {
+      selectedColour = hex;
+      selectedColourName = name || hex;
+      if (hostColourInput) hostColourInput.value = hex;
+
+      colourSwatches.forEach((btn) => {
+        const isSelected = btn.dataset.teamColour === hex;
+        btn.setAttribute('aria-checked', String(isSelected));
+        btn.querySelector('.swatch-check')?.classList.toggle('hidden', !isSelected);
+        if (isSelected) {
+          btn.style.borderColor = hex;
+          btn.style.boxShadow = `0 0 0 1px ${hex}, 0 0 14px ${hexToRgba(hex, 0.35)}`;
+          btn.classList.add('text-on-surface', 'bg-surface-container/70');
+          btn.classList.remove('text-on-surface-variant', 'bg-surface-container/50', 'border-outline-variant/60');
+        } else {
+          btn.style.borderColor = '';
+          btn.style.boxShadow = '';
+          btn.classList.remove('text-on-surface', 'bg-surface-container/70');
+          btn.classList.add('text-on-surface-variant', 'bg-surface-container/50', 'border-outline-variant/60');
+        }
+      });
+
+      updateHostPreview();
+    };
+
+    colourSwatches.forEach((btn) => {
+      listen(btn, 'click', () => {
+        selectHostColour(btn.dataset.teamColour, btn.dataset.colourName);
+      });
+    });
+
+    listen(franchiseNameInput, 'input', () => {
+      if (!isAbbrManuallyEdited && franchiseAbbrInput) {
+        franchiseAbbrInput.value = generateAbbreviation(franchiseNameInput.value);
+      }
+      updateHostPreview();
+    });
+
+    listen(franchiseAbbrInput, 'input', () => {
+      const cleaned = franchiseAbbrInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+      franchiseAbbrInput.value = cleaned;
+      isAbbrManuallyEdited = cleaned.length > 0;
+      updateHostPreview();
+    });
+
     listen(createForm, 'submit', (event) => {
       event.preventDefault();
-      const roomName = roomNameInput.value.trim();
-      if (!roomName) return;
-      createFeedback.textContent = `Private room "${roomName}" ready — invite code #AX-718.`;
-      createFeedback.classList.remove('hidden');
+      if (!createFeedback) return;
+
+      const roomName = roomNameInput?.value.trim() || '';
+      const franchiseName = franchiseNameInput?.value.trim() || '';
+      const abbreviation = (franchiseAbbrInput?.value || '').trim().toUpperCase();
+
+      createFeedback.classList.remove('hidden', 'text-error', 'text-success');
+
+      if (!roomName) {
+        createFeedback.classList.add('text-error');
+        createFeedback.textContent = 'Please enter a room name.';
+        roomNameInput?.focus();
+        return;
+      }
+      if (!franchiseName) {
+        createFeedback.classList.add('text-error');
+        createFeedback.textContent = 'Please enter your franchise name.';
+        franchiseNameInput?.focus();
+        return;
+      }
+      if (abbreviation.length < 2 || abbreviation.length > 4) {
+        createFeedback.classList.add('text-error');
+        createFeedback.textContent = 'Abbreviation must be 2 to 4 letters or numbers.';
+        franchiseAbbrInput?.focus();
+        return;
+      }
+      if (!selectedColour) {
+        createFeedback.classList.add('text-error');
+        createFeedback.textContent = 'Please choose a team colour for your franchise.';
+        return;
+      }
+
+      createFeedback.classList.add('text-success');
+      createFeedback.textContent = `Private room "${roomName}" ready — ${franchiseName} (${abbreviation}) locked in ${selectedColourName}.`;
     });
 
     const currentPasswordInput = byId('current-pw-input');

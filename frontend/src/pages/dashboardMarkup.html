@@ -85,14 +85,14 @@
                   </div>
                 </div>
 
-                <!-- Franchise Deadline Reminder -->
+                <!-- Franchise Colour Lock Reminder -->
                 <div class="p-gutter-md hover:bg-surface-container/50 transition-colors" data-unread="false">
                   <div class="flex items-start gap-3">
                     <span class="w-8 h-8 rounded-DEFAULT bg-primary-container/15 border border-primary/40 text-primary inline-flex items-center justify-center shrink-0 mt-0.5">
-                      <span class="material-symbols-outlined text-title-md" aria-hidden="true">timer</span>
+                      <span class="material-symbols-outlined text-title-md" aria-hidden="true">palette</span>
                     </span>
                     <div class="flex-1 min-w-0">
-                      <p class="font-body text-body-md text-on-surface-variant text-pretty" data-design-text-token="body-md">2 min to lock team name &amp; colour once approved</p>
+                      <p class="font-body text-body-md text-on-surface-variant text-pretty" data-design-text-token="body-md">Lock your franchise colour anytime — first come, first served</p>
                       <p class="font-body text-label-sm text-outline mt-0.5" data-design-text-token="label-sm">Franchise setup rule</p>
                     </div>
                   </div>
@@ -393,7 +393,7 @@
                     <span class="px-2.5 py-0.5 rounded-sm bg-secondary/15 border border-secondary/40 text-secondary font-mono text-mono-sm" data-design-text-token="mono-sm">PENDING APPROVAL</span>
                   </div>
                   <h3 class="mt-1.5 font-headline text-title-lg text-on-surface" data-design-text-token="title-lg">Room #AX-512 · Waiting for host approval</h3>
-                  <p class="font-body text-body-md text-on-surface-variant mt-0.5" data-design-text-token="body-md">Once accepted, you will have 2 minutes to lock your franchise name and team colour.</p>
+                  <p class="font-body text-body-md text-on-surface-variant mt-0.5" data-design-text-token="body-md">Once accepted, create your franchise and claim any available team colour before the auction starts — colours are locked first come, first served.</p>
                 </div>
               </div>
               <button id="cancel-request-btn" type="button" class="px-5 py-2.5 rounded-DEFAULT bg-error-container/70 border border-error/45 text-on-error-container font-body text-label-lg hover:bg-error-container transition-colors shrink-0" data-design-text-token="label-lg">Cancel Request</button>
@@ -476,8 +476,8 @@
 
   <!-- MODAL 1: Create Room Modal -->
   <div id="create-room-modal" role="dialog" aria-modal="true" aria-labelledby="create-room-title" class="fixed inset-0 z-50 flex items-center justify-center p-gutter-md bg-scrim/75 backdrop-blur-sm hidden">
-    <div class="w-full max-w-md rounded-lg bg-surface-container-low border border-primary/50 shadow-2xl overflow-hidden">
-      <div class="px-gutter-lg py-4 border-b border-outline-variant/50 flex items-center justify-between bg-surface-container/60">
+    <div class="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-lg bg-surface-container-low border border-primary/50 shadow-2xl">
+      <div class="sticky top-0 z-10 px-gutter-lg py-4 border-b border-outline-variant/50 flex items-center justify-between bg-surface-container/95 backdrop-blur-sm">
         <div class="flex items-center gap-2.5">
           <span class="material-symbols-outlined text-title-lg text-primary" aria-hidden="true">gavel</span>
           <h2 id="create-room-title" class="font-headline text-title-lg text-on-surface" data-design-text-token="title-lg">Create Auction Room</h2>
@@ -487,20 +487,103 @@
         </button>
       </div>
 
-      <form id="create-room-form" class="p-gutter-lg space-y-5">
+      <form id="create-room-form" class="p-gutter-lg space-y-4">
         <div>
-          <label for="room-name-input" class="block font-body text-label-lg text-on-surface mb-2" data-design-text-token="label-lg">Room Name</label>
-          <input id="room-name-input" type="text" required placeholder="e.g. Friday Night Premier League" class="arena-input w-full px-4 py-3 rounded-DEFAULT border font-body text-body-md">
+          <label for="room-name-input" class="block font-body text-label-lg text-on-surface mb-1.5" data-design-text-token="label-lg">Room Name</label>
+          <input id="room-name-input" type="text" required maxlength="60" placeholder="e.g. Friday Night Premier League" class="arena-input w-full px-4 py-2.5 rounded-DEFAULT border font-body text-body-md">
         </div>
 
-        <div class="rounded-DEFAULT bg-surface-container-lowest/80 border border-outline-variant/50 px-4 py-3 flex items-center justify-between gap-2">
+        <!-- Host Franchise Identity & Live Preview -->
+        <div class="pt-3 border-t border-outline-variant/40 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-mono text-mono-sm text-primary uppercase tracking-wider" data-design-text-token="mono-sm">Your Host Franchise</span>
+            <span class="font-body text-label-sm text-outline" data-design-text-token="label-sm">Locked when room launches</span>
+          </div>
+
+          <div id="host-franchise-preview" class="rounded-DEFAULT border px-3.5 py-2.5 flex items-center justify-between gap-3 transition-all duration-state-change" style="border-color: rgba(30, 144, 255, 0.55); background: linear-gradient(135deg, rgba(30, 144, 255, 0.16), rgba(15, 23, 42, 0.72));">
+            <div class="flex items-center gap-3 min-w-0">
+              <span id="host-preview-abbr" class="w-10 h-10 rounded-sm font-headline text-title-md inline-flex items-center justify-center shrink-0 border" style="background-color: rgba(30, 144, 255, 0.22); border-color: rgba(30, 144, 255, 0.75); color: #F8FAFC;">XI</span>
+              <div class="min-w-0">
+                <p id="host-preview-name" class="font-body text-label-lg text-on-surface truncate">Your Franchise Name</p>
+                <p class="inline-flex items-center gap-1.5 font-mono text-label-sm text-on-surface-variant">
+                  <span id="host-preview-dot" class="w-2 h-2 rounded-full shrink-0" style="background-color: #1E90FF;"></span>
+                  <span id="host-preview-colour-name">Electric Blue</span>
+                </p>
+              </div>
+            </div>
+            <span class="px-2 py-0.5 rounded-sm bg-surface-container-lowest/80 border border-secondary/50 font-mono text-label-sm text-secondary shrink-0">HOST</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="sm:col-span-2">
+              <label for="franchise-name-input" class="block font-body text-label-md text-on-surface mb-1" data-design-text-token="label-md">Franchise Name</label>
+              <input id="franchise-name-input" type="text" required maxlength="40" placeholder="e.g. Mumbai Blasters" class="arena-input w-full px-3.5 py-2.5 rounded-DEFAULT border font-body text-body-md">
+            </div>
+            <div>
+              <label for="franchise-abbr-input" class="block font-body text-label-md text-on-surface mb-1" data-design-text-token="label-md">Abbreviation</label>
+              <input id="franchise-abbr-input" type="text" required minlength="2" maxlength="4" placeholder="MB" class="arena-input w-full px-3.5 py-2.5 rounded-DEFAULT border font-mono text-body-md uppercase tracking-wider text-center">
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="font-body text-label-md text-on-surface" data-design-text-token="label-md">Team Colour</span>
+              <span class="font-mono text-label-sm text-outline" data-design-text-token="label-sm">10 unique colours</span>
+            </div>
+            <div id="host-colour-grid" role="radiogroup" aria-label="Choose your franchise colour" class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              <button type="button" role="radio" aria-checked="true" data-team-colour="#1E90FF" data-colour-name="Electric Blue" class="host-colour-swatch flex flex-col items-center gap-1 px-2 py-2 rounded-DEFAULT border bg-surface-container/70 text-on-surface transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" style="border-color: #1E90FF; box-shadow: 0 0 0 1px #1E90FF, 0 0 14px rgba(30, 144, 255, 0.35);">
+                <span class="w-6 h-6 rounded-full border border-white/25 inline-flex items-center justify-center" style="background-color: #1E90FF;"><span class="swatch-check material-symbols-outlined text-label-md text-slate-950 font-bold" aria-hidden="true">check</span></span>
+                <span class="font-body text-[11px] leading-tight text-center text-on-surface">Blue</span>
+              </button>
+              <button type="button" role="radio" aria-checked="false" data-team-colour="#FACC15" data-colour-name="Solar Gold" class="host-colour-swatch flex flex-col items-center gap-1 px-2 py-2 rounded-DEFAULT border border-outline-variant/60 bg-surface-container/50 hover:bg-surface-container-high text-on-surface-variant transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                <span class="w-6 h-6 rounded-full border border-white/25 inline-flex items-center justify-center" style="background-color: #FACC15;"><span class="swatch-check hidden material-symbols-outlined text-label-md text-slate-950 font-bold" aria-hidden="true">check</span></span>
+                <span class="font-body text-[11px] leading-tight text-center text-on-surface-variant">Gold</span>
+              </button>
+              <button type="button" role="radio" aria-checked="false" data-team-colour="#EF4444" data-colour-name="Crimson Red" class="host-colour-swatch flex flex-col items-center gap-1 px-2 py-2 rounded-DEFAULT border border-outline-variant/60 bg-surface-container/50 hover:bg-surface-container-high text-on-surface-variant transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                <span class="w-6 h-6 rounded-full border border-white/25 inline-flex items-center justify-center" style="background-color: #EF4444;"><span class="swatch-check hidden material-symbols-outlined text-label-md text-white font-bold" aria-hidden="true">check</span></span>
+                <span class="font-body text-[11px] leading-tight text-center text-on-surface-variant">Red</span>
+              </button>
+              <button type="button" role="radio" aria-checked="false" data-team-colour="#10B981" data-colour-name="Emerald Green" class="host-colour-swatch flex flex-col items-center gap-1 px-2 py-2 rounded-DEFAULT border border-outline-variant/60 bg-surface-container/50 hover:bg-surface-container-high text-on-surface-variant transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                <span class="w-6 h-6 rounded-full border border-white/25 inline-flex items-center justify-center" style="background-color: #10B981;"><span class="swatch-check hidden material-symbols-outlined text-label-md text-slate-950 font-bold" aria-hidden="true">check</span></span>
+                <span class="font-body text-[11px] leading-tight text-center text-on-surface-variant">Emerald</span>
+              </button>
+              <button type="button" role="radio" aria-checked="false" data-team-colour="#A855F7" data-colour-name="Royal Purple" class="host-colour-swatch flex flex-col items-center gap-1 px-2 py-2 rounded-DEFAULT border border-outline-variant/60 bg-surface-container/50 hover:bg-surface-container-high text-on-surface-variant transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                <span class="w-6 h-6 rounded-full border border-white/25 inline-flex items-center justify-center" style="background-color: #A855F7;"><span class="swatch-check hidden material-symbols-outlined text-label-md text-white font-bold" aria-hidden="true">check</span></span>
+                <span class="font-body text-[11px] leading-tight text-center text-on-surface-variant">Purple</span>
+              </button>
+              <button type="button" role="radio" aria-checked="false" data-team-colour="#F97316" data-colour-name="Vivid Orange" class="host-colour-swatch flex flex-col items-center gap-1 px-2 py-2 rounded-DEFAULT border border-outline-variant/60 bg-surface-container/50 hover:bg-surface-container-high text-on-surface-variant transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                <span class="w-6 h-6 rounded-full border border-white/25 inline-flex items-center justify-center" style="background-color: #F97316;"><span class="swatch-check hidden material-symbols-outlined text-label-md text-slate-950 font-bold" aria-hidden="true">check</span></span>
+                <span class="font-body text-[11px] leading-tight text-center text-on-surface-variant">Orange</span>
+              </button>
+              <button type="button" role="radio" aria-checked="false" data-team-colour="#EC4899" data-colour-name="Hot Magenta" class="host-colour-swatch flex flex-col items-center gap-1 px-2 py-2 rounded-DEFAULT border border-outline-variant/60 bg-surface-container/50 hover:bg-surface-container-high text-on-surface-variant transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                <span class="w-6 h-6 rounded-full border border-white/25 inline-flex items-center justify-center" style="background-color: #EC4899;"><span class="swatch-check hidden material-symbols-outlined text-label-md text-white font-bold" aria-hidden="true">check</span></span>
+                <span class="font-body text-[11px] leading-tight text-center text-on-surface-variant">Magenta</span>
+              </button>
+              <button type="button" role="radio" aria-checked="false" data-team-colour="#06B6D4" data-colour-name="Bright Cyan" class="host-colour-swatch flex flex-col items-center gap-1 px-2 py-2 rounded-DEFAULT border border-outline-variant/60 bg-surface-container/50 hover:bg-surface-container-high text-on-surface-variant transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                <span class="w-6 h-6 rounded-full border border-white/25 inline-flex items-center justify-center" style="background-color: #06B6D4;"><span class="swatch-check hidden material-symbols-outlined text-label-md text-slate-950 font-bold" aria-hidden="true">check</span></span>
+                <span class="font-body text-[11px] leading-tight text-center text-on-surface-variant">Cyan</span>
+              </button>
+              <button type="button" role="radio" aria-checked="false" data-team-colour="#84CC16" data-colour-name="Acid Lime" class="host-colour-swatch flex flex-col items-center gap-1 px-2 py-2 rounded-DEFAULT border border-outline-variant/60 bg-surface-container/50 hover:bg-surface-container-high text-on-surface-variant transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                <span class="w-6 h-6 rounded-full border border-white/25 inline-flex items-center justify-center" style="background-color: #84CC16;"><span class="swatch-check hidden material-symbols-outlined text-label-md text-slate-950 font-bold" aria-hidden="true">check</span></span>
+                <span class="font-body text-[11px] leading-tight text-center text-on-surface-variant">Lime</span>
+              </button>
+              <button type="button" role="radio" aria-checked="false" data-team-colour="#E2E8F0" data-colour-name="Titanium Silver" class="host-colour-swatch flex flex-col items-center gap-1 px-2 py-2 rounded-DEFAULT border border-outline-variant/60 bg-surface-container/50 hover:bg-surface-container-high text-on-surface-variant transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                <span class="w-6 h-6 rounded-full border border-white/25 inline-flex items-center justify-center" style="background-color: #E2E8F0;"><span class="swatch-check hidden material-symbols-outlined text-label-md text-slate-950 font-bold" aria-hidden="true">check</span></span>
+                <span class="font-body text-[11px] leading-tight text-center text-on-surface-variant">Silver</span>
+              </button>
+            </div>
+            <input id="host-colour-input" type="hidden" value="#1E90FF">
+          </div>
+        </div>
+
+        <div class="rounded-DEFAULT bg-surface-container-lowest/80 border border-outline-variant/50 px-4 py-2.5 flex items-center justify-between gap-2">
           <span class="font-body text-label-md text-on-surface-variant" data-design-text-token="label-md">Arena Rules</span>
           <span class="font-mono text-mono-sm text-primary tabular-nums" data-design-text-token="mono-sm">2–10 Owners · ₹120 Cr · 15–20 Squad</span>
         </div>
 
         <p id="create-room-feedback" class="hidden font-body text-label-md text-success" data-design-text-token="label-md"></p>
 
-        <button type="submit" class="btn-gaming btn-gaming-primary w-full py-3.5 px-gutter-lg rounded-DEFAULT text-on-primary-container font-body text-label-lg inline-flex items-center justify-center gap-2">
+        <button type="submit" class="btn-gaming btn-gaming-primary w-full py-3 px-gutter-lg rounded-DEFAULT text-on-primary-container font-body text-label-lg inline-flex items-center justify-center gap-2">
           <span class="material-symbols-outlined text-title-md relative z-10" aria-hidden="true">rocket_launch</span>
           <span class="relative z-10" data-design-text-token="label-lg">Launch Private Room</span>
         </button>
