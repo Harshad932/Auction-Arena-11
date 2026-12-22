@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AI_METRICS,
   COMPETITIVE_PILLARS,
   FEATURES,
-  FOOTER_INFO_ITEMS,
   FRANCHISE_TEAMS,
   HOW_IT_WORKS_STEPS,
   LOTS,
@@ -33,20 +32,8 @@ function HomePage() {
   const [timerLabel, setTimerLabel] = useState('09s');
   const [statusMsg, setStatusMsg] = useState('Click BID to test live increment');
   const [isWithdrawn, setIsWithdrawn] = useState(false);
-  const [infoModalKey, setInfoModalKey] = useState(null);
 
   useHomepageMotion(rootRef);
-
-  useEffect(() => {
-    if (!infoModalKey) return undefined;
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        setInfoModalKey(null);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [infoModalKey]);
 
   const activeLot = LOTS[currentLotIndex];
   const highestFranchise = FRANCHISE_TEAMS.find((team) => team.code === highestTeamCode);
@@ -107,8 +94,6 @@ function HomePage() {
     setIsWithdrawn(false);
     setStatusMsg(`Back in contention for Lot #${activeLot.lotNumber}`);
   };
-
-  const activeInfoModal = infoModalKey ? FOOTER_INFO_ITEMS[infoModalKey] : null;
 
   return (
     <div ref={rootRef} className="min-h-screen flex flex-col overflow-x-clip">
@@ -959,20 +944,18 @@ function HomePage() {
               >
                 Sign Up
               </Link>
-              <button
-                type="button"
-                onClick={() => setInfoModalKey('privacy')}
-                className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
+              <Link
+                to="/privacy-policy"
+                className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors"
               >
                 Privacy Policy
-              </button>
-              <button
-                type="button"
-                onClick={() => setInfoModalKey('terms')}
-                className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
+              </Link>
+              <Link
+                to="/terms-and-conditions"
+                className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors"
               >
                 Terms and Conditions
-              </button>
+              </Link>
             </nav>
           </div>
 
@@ -987,48 +970,6 @@ function HomePage() {
           </div>
         </div>
       </footer>
-
-      {/* Lightweight Info Modal for Footer Links (avoids broken #hero links without extra pages) */}
-      {activeInfoModal && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
-          onClick={() => setInfoModalKey(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="footer-info-title"
-            className="w-full max-w-md rounded-xl bg-surface-container border border-outline-variant/70 p-gutter-lg shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-4 pb-3 border-b border-outline-variant/40">
-              <h2 id="footer-info-title" className="font-headline text-title-lg text-on-surface">
-                {activeInfoModal.title}
-              </h2>
-              <button
-                type="button"
-                aria-label="Close dialog"
-                onClick={() => setInfoModalKey(null)}
-                className="w-8 h-8 rounded-DEFAULT bg-surface-container-high text-on-surface hover:text-primary inline-flex items-center justify-center cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                  close
-                </span>
-              </button>
-            </div>
-            <p className="mt-4 font-body text-body-md text-on-surface-variant">{activeInfoModal.body}</p>
-            <div className="mt-6 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setInfoModalKey(null)}
-                className="btn-gaming btn-gaming-outline px-gutter-md py-2 rounded-DEFAULT text-on-surface font-body text-label-lg"
-              >
-                <span className="relative z-10">Close</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

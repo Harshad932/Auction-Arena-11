@@ -2,7 +2,9 @@ import { useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import HomePage from '../pages/HomePage';
 import LoginPage from '../pages/LoginPage';
+import PrivacyPolicyPage from '../pages/PrivacyPolicyPage';
 import SignUpPage from '../pages/SignUpPage';
+import TermsAndConditionsPage from '../pages/TermsAndConditionsPage';
 
 function ScrollManager() {
   const { pathname, hash, key } = useLocation();
@@ -48,6 +50,10 @@ function AppRouter() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignUpPage />} />
         <Route path="/register" element={<SignUpPage />} />
+        <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+        <Route path="/privacy" element={<PrivacyPolicyPage />} />
+        <Route path="/terms-and-conditions" element={<TermsAndConditionsPage />} />
+        <Route path="/terms" element={<TermsAndConditionsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </>
