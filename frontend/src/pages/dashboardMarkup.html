@@ -170,21 +170,21 @@
     <main class="flex-1">
 
       <!-- SECTION A: Cinematic Full-Bleed Stadium Hero Stage -->
-      <section id="lobby-hero" class="relative overflow-hidden border-b border-outline-variant/40">
+      <section id="lobby-hero" class="relative min-h-[calc(100vh-4rem)] grid place-items-center overflow-hidden border-b border-outline-variant/40">
         <!-- Vivid Floodlit IPL Night-Stadium Backdrop -->
         <div class="absolute inset-0 z-0 pointer-events-none">
           <img src="/images/hero_stadium_night.jpg" alt="Floodlit cricket stadium at night" class="w-full h-full object-cover object-center animate-floodlight">
           <div class="lobby-hero-scrim absolute inset-0"></div>
         </div>
 
-        <div class="relative z-10 max-w-7xl mx-auto px-gutter-md md:px-page-margin pt-12 pb-16 lg:pt-14 lg:pb-20">
+        <div class="relative z-10 w-full max-w-7xl mx-auto px-gutter-md md:px-page-margin pt-6 pb-8 lg:pt-8 lg:pb-10">
           <!-- Hero Headline Block -->
-          <div class="max-w-3xl mb-10">
-            <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-surface-container-lowest/80 border border-primary/40 mb-5 backdrop-blur-sm">
+          <div class="max-w-3xl mb-6">
+            <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-surface-container-lowest/80 border border-primary/40 mb-3 backdrop-blur-sm">
               <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
               <span class="font-mono text-mono-sm text-primary uppercase tracking-wider" data-design-text-token="mono-sm">PRIVATE CRICKET AUCTION LOBBY</span>
             </div>
-            <h1 class="font-headline text-display-lg-mobile md:text-display-lg text-on-surface uppercase tracking-tight text-balance" data-design-text-token="display-lg">
+            <h1 class="font-headline text-display-lg-mobile md:text-headline-lg text-on-surface uppercase tracking-tight text-balance" data-design-text-token="headline-lg">
               READY TO OWN THE NIGHT, HARSHAD?
             </h1>
             <p class="mt-3 font-body text-body-lg text-on-surface max-w-2xl text-pretty" data-design-text-token="body-lg">
@@ -193,11 +193,11 @@
           </div>
 
           <!-- Two Equal-Height, Lavish Primary Play Cards -->
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-gutter-lg items-stretch">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-gutter-md items-stretch">
 
             <!-- Card 1: HOST AN ARENA (Electric Blue) -->
-            <div class="card-3d rounded-lg bg-surface-container-low/90 backdrop-blur-sm border border-outline-variant/60 p-gutter-xl flex flex-col h-full" style="--mx: 523.3886623382568px; --my: 253.84683227539062px; --rx: 0deg; --ry: 0deg;">
-              <div class="flex items-start justify-between gap-gutter-md mb-5">
+            <div class="card-3d rounded-lg bg-surface-container-low/90 backdrop-blur-sm border border-outline-variant/60 p-gutter-lg flex flex-col h-full" style="--mx: 523.3886623382568px; --my: 253.84683227539062px; --rx: 0deg; --ry: 0deg;">
+              <div class="flex items-start justify-between gap-gutter-md mb-3">
                 <div>
                   <span class="font-mono text-mono-sm text-primary uppercase tracking-widest" data-design-text-token="mono-sm">HOST AN ARENA</span>
                   <h2 class="mt-1.5 font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Create Auction Room</h2>
@@ -207,12 +207,12 @@
                 </div>
               </div>
 
-              <p class="font-body text-body-md text-on-surface-variant text-pretty mb-6" data-design-text-token="body-md">
+              <p class="font-body text-body-md text-on-surface-variant text-pretty mb-4" data-design-text-token="body-md">
                 Start a private room for 2–10 friends, approve join requests, and run the live auction clock.
               </p>
 
               <!-- Clean Micro-Spec Row -->
-              <div class="flex flex-wrap items-center gap-3 py-3 px-4 rounded-DEFAULT bg-surface-container-lowest/70 border border-outline-variant/40 mb-7">
+              <div class="flex flex-wrap items-center gap-3 py-2 px-4 rounded-DEFAULT bg-surface-container-lowest/70 border border-outline-variant/40 mb-5">
                 <span class="inline-flex items-center gap-1.5 font-mono text-mono-sm text-on-surface" data-design-text-token="mono-sm">
                   <span class="material-symbols-outlined text-label-lg text-primary" aria-hidden="true">lock</span>
                   <span>Private Code</span>
@@ -231,7 +231,7 @@
 
               <!-- Bottom-Aligned Tall Sculpted Primary Button -->
               <div class="mt-auto">
-                <button id="open-create-room-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="btn-gaming btn-gaming-primary magnetic-btn w-full py-4 px-gutter-lg rounded-DEFAULT text-on-primary-container font-body text-label-lg inline-flex items-center justify-center gap-gutter-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                <button id="open-create-room-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="btn-gaming btn-gaming-primary magnetic-btn w-full py-3 px-gutter-lg rounded-DEFAULT text-on-primary-container font-body text-label-lg inline-flex items-center justify-center gap-gutter-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
                   <span class="material-symbols-outlined text-title-lg btn-icon-anim relative z-10" aria-hidden="true">add_circle</span>
                   <span class="relative z-10" data-design-text-token="label-lg">Create Room</span>
                 </button>
@@ -239,8 +239,8 @@
             </div>
 
             <!-- Card 2: JOIN WITH CODE (Championship Gold) -->
-            <div class="card-3d card-3d-gold rounded-lg bg-surface-container-low/90 backdrop-blur-sm border border-outline-variant/60 p-gutter-xl flex flex-col h-full" style="--mx: 365.27105712890625px; --my: 347.86671447753906px; --rx: 0deg; --ry: 0deg;">
-              <div class="flex items-start justify-between gap-gutter-md mb-5">
+            <div class="card-3d card-3d-gold rounded-lg bg-surface-container-low/90 backdrop-blur-sm border border-outline-variant/60 p-gutter-lg flex flex-col h-full" style="--mx: 365.27105712890625px; --my: 347.86671447753906px; --rx: 0deg; --ry: 0deg;">
+              <div class="flex items-start justify-between gap-gutter-md mb-3">
                 <div>
                   <span class="font-mono text-mono-sm text-secondary uppercase tracking-widest" data-design-text-token="mono-sm">JOIN WITH CODE</span>
                   <h2 class="mt-1.5 font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Join Auction Room</h2>
@@ -250,7 +250,7 @@
                 </div>
               </div>
 
-              <p class="font-body text-body-md text-on-surface-variant text-pretty mb-6" data-design-text-token="body-md">
+              <p class="font-body text-body-md text-on-surface-variant text-pretty mb-4" data-design-text-token="body-md">
                 Enter a room code or paste an invite link to request a seat from the host.
               </p>
 
@@ -258,11 +258,11 @@
               <form id="join-room-form" class="mt-auto flex flex-col gap-gutter-md">
                 <div>
                   <label for="invite-code-input" class="sr-only">Enter invite code or link</label>
-                  <input id="invite-code-input" type="text" autocomplete="off" placeholder="Enter invite code or link (e.g. #AX-512)" class="arena-input arena-input-gold w-full px-4 py-3.5 rounded-DEFAULT border font-mono text-mono-md">
+                  <input id="invite-code-input" type="text" autocomplete="off" placeholder="Enter invite code or link (e.g. #AX-512)" class="arena-input arena-input-gold w-full px-4 py-3 rounded-DEFAULT border font-mono text-mono-md">
                   <p id="join-feedback" class="hidden mt-2 font-body text-label-md text-secondary" data-design-text-token="label-md"></p>
                 </div>
 
-                <button type="submit" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="btn-gaming btn-gaming-gold magnetic-btn w-full py-4 px-gutter-lg rounded-DEFAULT text-on-secondary font-body text-label-lg inline-flex items-center justify-center gap-gutter-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary">
+                <button type="submit" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="btn-gaming btn-gaming-gold magnetic-btn w-full py-3 px-gutter-lg rounded-DEFAULT text-on-secondary font-body text-label-lg inline-flex items-center justify-center gap-gutter-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary">
                   <span class="material-symbols-outlined text-title-lg btn-icon-anim relative z-10" aria-hidden="true">login</span>
                   <span class="relative z-10" data-design-text-token="label-lg">Request to Join</span>
                 </button>
@@ -274,11 +274,11 @@
       </section>
 
       <!-- SECTION B: Your Active Room Spotlight (Full-Width Broadcast Ticket Banner) -->
-      <section id="active-room" class="arena-section-glow py-16 border-b border-outline-variant/40">
+      <section id="active-room" class="arena-section-glow py-8 md:py-10 border-b border-outline-variant/40">
         <div class="max-w-7xl mx-auto px-gutter-md md:px-page-margin">
 
           <!-- Section Header + 3-Way State Toggle -->
-          <div class="flex flex-wrap items-center justify-between gap-gutter-md mb-6">
+          <div class="flex flex-wrap items-center justify-between gap-gutter-md mb-4">
             <div class="flex items-center gap-3">
               <span class="w-2.5 h-2.5 rounded-full bg-success" aria-hidden="true"></span>
               <h2 class="font-headline text-headline-md text-on-surface uppercase tracking-wide" data-design-text-token="headline-md">YOUR CURRENT ROOM</h2>
@@ -293,8 +293,8 @@
 
           <!-- STATE 1: Live Room (Default) -->
           <div id="room-panel-live" class="room-panel space-y-3">
-            <div class="card-steady-spotlight rounded-lg bg-surface-container-low border border-outline-variant/60 p-gutter-lg" style="--mx: 525px; --my: 112.19998168945312px; --rx: 0deg; --ry: 0deg;">
-              <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-center">
+            <div class="card-steady-spotlight rounded-lg bg-surface-container-low border border-outline-variant/60 p-gutter-md" style="--mx: 525px; --my: 112.19998168945312px; --rx: 0deg; --ry: 0deg;">
+              <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-md items-center">
 
                 <!-- Left: Framed Portrait of Arjun Verma + LIVE LOT -->
                 <div class="lg:col-span-3 flex items-center gap-4">
@@ -383,7 +383,7 @@
 
           <!-- STATE 2: Pending Request -->
           <div id="room-panel-pending" class="room-panel hidden">
-            <div class="rounded-lg bg-surface-container-low border border-secondary/45 p-gutter-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-gutter-lg">
+            <div class="rounded-lg bg-surface-container-low border border-secondary/45 p-gutter-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-gutter-md">
               <div class="flex items-center gap-4">
                 <div class="w-12 h-12 rounded-md bg-secondary/15 border border-secondary/45 text-secondary inline-flex items-center justify-center shrink-0">
                   <span class="material-symbols-outlined text-headline-md" aria-hidden="true">hourglass_top</span>
@@ -402,7 +402,7 @@
 
           <!-- STATE 3: No Room -->
           <div id="room-panel-empty" class="room-panel hidden">
-            <div class="rounded-lg bg-surface-container-low border border-outline-variant/60 p-gutter-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-gutter-lg">
+            <div class="rounded-lg bg-surface-container-low border border-outline-variant/60 p-gutter-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-gutter-md">
               <div class="flex items-center gap-4">
                 <div class="w-12 h-12 rounded-md bg-surface-container-high border border-outline-variant text-primary inline-flex items-center justify-center shrink-0">
                   <span class="material-symbols-outlined text-headline-md" aria-hidden="true">stadium</span>
@@ -420,28 +420,28 @@
       </section>
 
       <!-- SECTION C: Minimal Arena Ground Rules Strip (Equal 4-Column Row) -->
-      <section class="py-14">
+      <section class="py-8 md:py-10">
         <div class="max-w-7xl mx-auto px-gutter-md md:px-page-margin">
-          <p class="font-mono text-mono-sm text-outline uppercase tracking-widest mb-5" data-design-text-token="mono-sm">ARENA FORMAT</p>
+          <p class="font-mono text-mono-sm text-outline uppercase tracking-widest mb-3" data-design-text-token="mono-sm">ARENA FORMAT</p>
 
-          <div class="grid grid-cols-2 lg:grid-cols-4 gap-gutter-lg items-stretch">
-            <div class="h-full rounded-lg bg-surface-container-low border border-outline-variant/50 p-gutter-lg flex flex-col justify-between">
-              <span class="font-mono text-mono-lg text-secondary tabular-nums" data-design-text-token="mono-lg">₹120 Cr</span>
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-gutter-md items-stretch">
+            <div class="h-full rounded-lg bg-surface-container-low border border-outline-variant/50 p-gutter-md flex flex-col justify-between">
+              <span class="font-mono text-mono-md text-secondary tabular-nums" data-design-text-token="mono-md">₹120 Cr</span>
               <span class="mt-2 font-body text-label-lg text-on-surface-variant" data-design-text-token="label-lg">Virtual Purse</span>
             </div>
 
-            <div class="h-full rounded-lg bg-surface-container-low border border-outline-variant/50 p-gutter-lg flex flex-col justify-between">
-              <span class="font-mono text-mono-lg text-primary tabular-nums" data-design-text-token="mono-lg">2–10</span>
+            <div class="h-full rounded-lg bg-surface-container-low border border-outline-variant/50 p-gutter-md flex flex-col justify-between">
+              <span class="font-mono text-mono-md text-primary tabular-nums" data-design-text-token="mono-md">2–10</span>
               <span class="mt-2 font-body text-label-lg text-on-surface-variant" data-design-text-token="label-lg">Private Owners</span>
             </div>
 
-            <div class="h-full rounded-lg bg-surface-container-low border border-outline-variant/50 p-gutter-lg flex flex-col justify-between">
-              <span class="font-mono text-mono-lg text-on-surface tabular-nums" data-design-text-token="mono-lg">15–20</span>
+            <div class="h-full rounded-lg bg-surface-container-low border border-outline-variant/50 p-gutter-md flex flex-col justify-between">
+              <span class="font-mono text-mono-md text-on-surface tabular-nums" data-design-text-token="mono-md">15–20</span>
               <span class="mt-2 font-body text-label-lg text-on-surface-variant" data-design-text-token="label-lg">Squad · Max 8 OS</span>
             </div>
 
-            <div class="h-full rounded-lg bg-surface-container-low border border-outline-variant/50 p-gutter-lg flex flex-col justify-between">
-              <span class="font-mono text-mono-lg text-success tabular-nums" data-design-text-token="mono-lg">15s</span>
+            <div class="h-full rounded-lg bg-surface-container-low border border-outline-variant/50 p-gutter-md flex flex-col justify-between">
+              <span class="font-mono text-mono-md text-success tabular-nums" data-design-text-token="mono-md">15s</span>
               <span class="mt-2 font-body text-label-lg text-on-surface-variant" data-design-text-token="label-lg">Bid Clock Reset</span>
             </div>
           </div>
