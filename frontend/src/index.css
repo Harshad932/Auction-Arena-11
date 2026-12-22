@@ -232,6 +232,10 @@
   transform: scaleX(1);
   transform-origin: left;
 }
+.nav-active::after {
+  transform: scaleX(1);
+  transform-origin: left;
+}
 
 /* Stadium Lighting & Pitch Atmosphere */
 .stadium-hero-scrim {
@@ -240,6 +244,13 @@
     radial-gradient(ellipse 45% 40% at 32% 15%, rgba(250, 188, 77, 0.14) 0%, transparent 60%),
     linear-gradient(90deg, rgba(8, 14, 29, 0.84) 0%, rgba(13, 19, 34, 0.56) 44%, rgba(13, 19, 34, 0.12) 100%),
     linear-gradient(180deg, rgba(8, 14, 29, 0.22) 0%, rgba(13, 19, 34, 0.04) 48%, rgba(13, 19, 34, 0.92) 100%);
+}
+
+.lobby-hero-scrim {
+  background:
+    radial-gradient(ellipse 65% 55% at 22% 20%, rgba(56, 189, 248, 0.24) 0%, transparent 65%),
+    radial-gradient(ellipse 55% 50% at 80% 18%, rgba(250, 188, 77, 0.20) 0%, transparent 62%),
+    linear-gradient(180deg, rgba(8, 14, 29, 0.56) 0%, rgba(13, 19, 34, 0.42) 38%, rgba(13, 19, 34, 0.88) 82%, #0D1322 100%);
 }
 
 .stadium-cta-scrim {
@@ -496,6 +507,11 @@ input.arena-input:focus {
   outline: none;
   border-color: #38BDF8;
   box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.22);
+}
+
+input.arena-input.arena-input-gold:focus {
+  border-color: #FABC4D;
+  box-shadow: 0 0 0 3px rgba(250, 188, 77, 0.22);
 }
 
 input.arena-input.input-error {
