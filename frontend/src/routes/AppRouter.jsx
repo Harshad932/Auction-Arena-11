@@ -1,13 +1,14 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { GuestOnlyRoute, ProtectedRoute } from '../components/auth/RouteGuards';
 import PublicLayout from '../components/layout/PublicLayout';
-import DashboardPage from '../pages/DashboardPage';
 import HomePage from '../pages/HomePage';
 import LoginPage from '../pages/LoginPage';
 import PrivacyPolicyPage from '../pages/PrivacyPolicyPage';
 import SignUpPage from '../pages/SignUpPage';
 import TermsAndConditionsPage from '../pages/TermsAndConditionsPage';
+
+const DashboardPage = lazy(() => import('../pages/DashboardPage'));
 
 function ScrollManager() {
   const { pathname, hash, key } = useLocation();
@@ -67,7 +68,14 @@ function AppRouter() {
 
         {/* Protected authenticated routes */}
         <Route element={<ProtectedRoute />}>
-          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route
+            path="/dashboard"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-surface-dim" aria-label="Loading dashboard" />}>
+                <DashboardPage />
+              </Suspense>
+            }
+          />
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />
