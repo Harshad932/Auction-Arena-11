@@ -85,17 +85,6 @@ export const FRANCHISE_TEAMS = [
   },
 ];
 
-export const FOOTER_INFO_ITEMS = {
-  privacy: {
-    title: 'Privacy Policy',
-    body: 'Our Privacy Policy is being finalized for V1 launch. Auction Arena XI will store only required account and room data and will delete temporary room auction records after completion.',
-  },
-  terms: {
-    title: 'Terms and Conditions',
-    body: 'Our Terms and Conditions are being finalized for V1 launch. Auction Arena XI is a free strategy game for entertainment only and does not involve real-money betting.',
-  },
-};
-
 export const HOW_IT_WORKS_STEPS = [
   {
     number: '01',

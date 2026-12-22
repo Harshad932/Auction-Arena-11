@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useRegisterUserMutation } from '../features/auth/authApi';
-import { FOOTER_INFO_ITEMS } from '../data/homepageData';
 import { useHomepageMotion } from '../hooks/useHomepageMotion';
 
 const PASSWORD_RULES = [
@@ -38,8 +37,6 @@ const INITIAL_FORM = {
 function SignUpPage() {
   const navigate = useNavigate();
   const rootRef = useRef(null);
-  const infoDialogRef = useRef(null);
-  const infoOpenerRef = useRef(null);
   const [registerUser, { isLoading: isSubmitting }] = useRegisterUserMutation();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -48,7 +45,6 @@ function SignUpPage() {
   const [formError, setFormError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [infoModalKey, setInfoModalKey] = useState(null);
 
   useHomepageMotion(rootRef);
 
@@ -59,46 +55,6 @@ function SignUpPage() {
       document.title = previousTitle;
     };
   }, []);
-
-  useEffect(() => {
-    if (!infoModalKey) return undefined;
-    const dialog = infoDialogRef.current;
-    const focusable = dialog?.querySelectorAll(
-      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-    );
-    (focusable?.[0] ?? dialog)?.focus();
-
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        setInfoModalKey(null);
-        return;
-      }
-      if (e.key !== 'Tab' || !dialog) return;
-
-      const items = dialog.querySelectorAll(
-        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-      );
-      if (items.length === 0) {
-        e.preventDefault();
-        dialog.focus();
-        return;
-      }
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (e.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      infoOpenerRef.current?.focus();
-    };
-  }, [infoModalKey]);
 
   const ruleResults = PASSWORD_RULES.map((rule) => ({
     ...rule,
@@ -210,12 +166,6 @@ function SignUpPage() {
         err?.data?.message || 'Unable to create your account right now. Please try again.'
       );
     }
-  };
-
-  const activeInfoModal = infoModalKey ? FOOTER_INFO_ITEMS[infoModalKey] : null;
-  const openInfoModal = (event, key) => {
-    infoOpenerRef.current = event.currentTarget;
-    setInfoModalKey(key);
   };
 
   return (
@@ -767,21 +717,19 @@ function SignUpPage() {
                 {/* Inline Terms / Privacy & Free-Play Note */}
                 <p className="font-body text-[11px] leading-[15px] text-on-surface-variant text-center text-pretty">
                   By creating an account, you agree to our{' '}
-                  <button
-                    type="button"
-                    onClick={(event) => openInfoModal(event, 'terms')}
-                    className="text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary rounded-sm cursor-pointer"
+                  <Link
+                    to="/terms-and-conditions"
+                    className="text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary rounded-sm"
                   >
                     Terms &amp; Conditions
-                  </button>{' '}
+                  </Link>{' '}
                   and{' '}
-                  <button
-                    type="button"
-                    onClick={(event) => openInfoModal(event, 'privacy')}
-                    className="text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary rounded-sm cursor-pointer"
+                  <Link
+                    to="/privacy-policy"
+                    className="text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary rounded-sm"
                   >
                     Privacy Policy
-                  </button>
+                  </Link>
                   .{' '}
                   <span className="text-secondary">
                     100% free virtual auction — no real money or betting.
@@ -850,20 +798,18 @@ function SignUpPage() {
               >
                 Sign Up
               </a>
-              <button
-                type="button"
-                onClick={(event) => openInfoModal(event, 'privacy')}
-                className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
+              <Link
+                to="/privacy-policy"
+                className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors"
               >
                 Privacy Policy
-              </button>
-              <button
-                type="button"
-                onClick={(event) => openInfoModal(event, 'terms')}
-                className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
+              </Link>
+              <Link
+                to="/terms-and-conditions"
+                className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors"
               >
                 Terms and Conditions
-              </button>
+              </Link>
             </nav>
           </div>
 
@@ -878,49 +824,6 @@ function SignUpPage() {
           </div>
         </div>
       </footer>
-
-      {activeInfoModal && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
-          onClick={() => setInfoModalKey(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="register-info-title"
-            ref={infoDialogRef}
-            tabIndex={-1}
-            className="w-full max-w-md rounded-xl bg-surface-container border border-outline-variant/70 p-gutter-lg shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-4 pb-3 border-b border-outline-variant/40">
-              <h2 id="register-info-title" className="font-headline text-title-lg text-on-surface">
-                {activeInfoModal.title}
-              </h2>
-              <button
-                type="button"
-                aria-label="Close dialog"
-                onClick={() => setInfoModalKey(null)}
-                className="w-8 h-8 rounded-DEFAULT bg-surface-container-high text-on-surface hover:text-primary inline-flex items-center justify-center cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                  close
-                </span>
-              </button>
-            </div>
-            <p className="mt-4 font-body text-body-md text-on-surface-variant">{activeInfoModal.body}</p>
-            <div className="mt-6 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setInfoModalKey(null)}
-                className="btn-gaming btn-gaming-outline px-gutter-md py-2 rounded-DEFAULT text-on-surface font-body text-label-lg"
-              >
-                <span className="relative z-10">Close</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
