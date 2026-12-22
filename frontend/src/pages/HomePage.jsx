@@ -961,13 +961,6 @@ function HomePage() {
               </Link>
               <button
                 type="button"
-                onClick={() => setInfoModalKey('contact')}
-                className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
-              >
-                Contact
-              </button>
-              <button
-                type="button"
                 onClick={() => setInfoModalKey('privacy')}
                 className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
               >
@@ -980,12 +973,6 @@ function HomePage() {
               >
                 Terms and Conditions
               </button>
-              <Link
-                to="/#disclaimer"
-                className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors"
-              >
-                Disclaimer
-              </Link>
             </nav>
           </div>
 

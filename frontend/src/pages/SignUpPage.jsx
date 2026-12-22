@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useRegisterUserMutation } from '../features/auth/authApi';
 import { FOOTER_INFO_ITEMS } from '../data/homepageData';
 import { useHomepageMotion } from '../hooks/useHomepageMotion';
 
@@ -37,16 +38,16 @@ const INITIAL_FORM = {
 function SignUpPage() {
   const navigate = useNavigate();
   const rootRef = useRef(null);
-  const submitTimerRef = useRef(null);
   const infoDialogRef = useRef(null);
   const infoOpenerRef = useRef(null);
+  const [registerUser, { isLoading: isSubmitting }] = useRegisterUserMutation();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [form, setForm] = useState(INITIAL_FORM);
   const [errors, setErrors] = useState({});
+  const [formError, setFormError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
   const [infoModalKey, setInfoModalKey] = useState(null);
 
   useHomepageMotion(rootRef);
@@ -56,14 +57,6 @@ function SignUpPage() {
     document.title = 'Auction Arena XI — Register';
     return () => {
       document.title = previousTitle;
-    };
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (submitTimerRef.current) {
-        window.clearTimeout(submitTimerRef.current);
-      }
     };
   }, []);
 
@@ -132,9 +125,12 @@ function SignUpPage() {
           : {}),
       }));
     }
+    if (formError) {
+      setFormError('');
+    }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
 
@@ -145,33 +141,75 @@ function SignUpPage() {
 
     if (!trimmedName) {
       nextErrors.fullName = 'Please enter your full name.';
+    } else if (trimmedName.length > 100) {
+      nextErrors.fullName = 'Full name must be 100 characters or fewer.';
     }
+
     if (!trimmedUsername || trimmedUsername.length < 3) {
       nextErrors.username = 'Choose a username with at least 3 characters.';
+    } else if (trimmedUsername.length > 30) {
+      nextErrors.username = 'Username must be 30 characters or fewer.';
+    } else if (!/^[a-zA-Z0-9_.-]+$/.test(trimmedUsername)) {
+      nextErrors.username = 'Use only letters, numbers, dots, underscores, or hyphens.';
     }
+
     if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       nextErrors.email = 'Enter a valid email address.';
     }
+
     if (!form.password || form.password.length < 8) {
       nextErrors.password = 'Password must be at least 8 characters.';
     }
+
     if (!form.confirmPassword || form.confirmPassword !== form.password) {
       nextErrors.confirmPassword = 'Passwords must match.';
     }
 
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
+      setFormError('');
       return;
     }
 
     setErrors({});
-    setIsSubmitting(true);
+    setFormError('');
 
-    // Frontend-only simulated registration: redirect straight to Login page on valid submit
-    submitTimerRef.current = window.setTimeout(() => {
-      setIsSubmitting(false);
+    try {
+      await registerUser({
+        fullName: trimmedName,
+        username: trimmedUsername,
+        email: trimmedEmail,
+        password: form.password,
+        confirmPassword: form.confirmPassword,
+      }).unwrap();
+
       navigate('/login');
-    }, 300);
+    } catch (err) {
+      const apiDetails = err?.data?.error?.details;
+      if (Array.isArray(apiDetails) && apiDetails.length > 0) {
+        const mappedFieldErrors = {};
+        apiDetails.forEach((detail) => {
+          if (detail?.field && detail?.message) {
+            mappedFieldErrors[detail.field] = detail.message;
+          }
+        });
+        if (Object.keys(mappedFieldErrors).length > 0) {
+          setErrors(mappedFieldErrors);
+          return;
+        }
+      }
+
+      if (err?.status === 'FETCH_ERROR' || err?.status === 'TIMEOUT_ERROR') {
+        setFormError(
+          'Unable to connect to the server. Please make sure the backend is running and try again.'
+        );
+        return;
+      }
+
+      setFormError(
+        err?.data?.message || 'Unable to create your account right now. Please try again.'
+      );
+    }
   };
 
   const activeInfoModal = infoModalKey ? FOOTER_INFO_ITEMS[infoModalKey] : null;
@@ -439,6 +477,21 @@ function SignUpPage() {
                 </div>
 
                 <form className="flex flex-col gap-3" onSubmit={handleSubmit} noValidate>
+                  {formError && (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2 rounded-DEFAULT border border-error/50 bg-error-container/30 px-3 py-2 text-[12px] leading-[16px] text-error"
+                    >
+                      <span
+                        className="material-symbols-outlined text-[16px] shrink-0 mt-0.5"
+                        aria-hidden="true"
+                      >
+                        error
+                      </span>
+                      <span className="flex-1">{formError}</span>
+                    </div>
+                  )}
+
                   {/* 1. Full Name */}
                   <div className="flex flex-col gap-1">
                     <label htmlFor="full-name" className="font-body text-[13px] font-semibold leading-[16px] text-on-surface">
@@ -799,13 +852,6 @@ function SignUpPage() {
               </a>
               <button
                 type="button"
-                onClick={(event) => openInfoModal(event, 'contact')}
-                className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
-              >
-                Contact
-              </button>
-              <button
-                type="button"
                 onClick={(event) => openInfoModal(event, 'privacy')}
                 className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
               >
@@ -818,12 +864,6 @@ function SignUpPage() {
               >
                 Terms and Conditions
               </button>
-              <a
-                href="#disclaimer"
-                className="font-body text-label-lg text-on-surface-variant hover:text-primary transition-colors"
-              >
-                Disclaimer
-              </a>
             </nav>
           </div>
 
