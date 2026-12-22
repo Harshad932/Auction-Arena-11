@@ -9,8 +9,40 @@ export const authApi = baseApi.injectEndpoints({
         body: payload,
       }),
     }),
+    loginUser: builder.mutation({
+      query: (payload) => ({
+        url: '/auth/login',
+        method: 'POST',
+        body: payload,
+      }),
+    }),
+    refreshSession: builder.mutation({
+      query: () => ({
+        url: '/auth/refresh',
+        method: 'POST',
+      }),
+    }),
+    logoutUser: builder.mutation({
+      query: () => ({
+        url: '/auth/logout',
+        method: 'POST',
+      }),
+    }),
+    forgotPassword: builder.mutation({
+      query: (payload) => ({
+        url: '/auth/forgot-password',
+        method: 'POST',
+        body: payload,
+      }),
+    }),
   }),
   overrideExisting: false,
 });
 
-export const { useRegisterUserMutation } = authApi;
+export const {
+  useRegisterUserMutation,
+  useLoginUserMutation,
+  useRefreshSessionMutation,
+  useLogoutUserMutation,
+  useForgotPasswordMutation,
+} = authApi;

@@ -1,8 +1,63 @@
+import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import { env } from '../../config/env.js';
 import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../utils/AppError.js';
 
 const BCRYPT_SALT_ROUNDS = 12;
+const DEFAULT_REFRESH_FALLBACK_MS = 7 * 24 * 60 * 60 * 1000;
+
+function hashToken(token) {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function ensureJwtSecrets() {
+  if (!env.jwtAccessSecret || !env.jwtRefreshSecret) {
+    throw new AppError(
+      500,
+      'Authentication service is not configured properly.',
+      'AUTH_CONFIG_ERROR'
+    );
+  }
+}
+
+function issueTokenPair(user) {
+  const accessToken = jwt.sign(
+    { sub: user.id, username: user.username, type: 'access' },
+    env.jwtAccessSecret,
+    { expiresIn: env.jwtAccessExpiresIn }
+  );
+
+  const refreshToken = jwt.sign(
+    { sub: user.id, jti: crypto.randomUUID(), type: 'refresh' },
+    env.jwtRefreshSecret,
+    { expiresIn: env.jwtRefreshExpiresIn }
+  );
+
+  const decodedRefresh = jwt.decode(refreshToken);
+  const expiresAt = decodedRefresh?.exp
+    ? new Date(decodedRefresh.exp * 1000)
+    : new Date(Date.now() + DEFAULT_REFRESH_FALLBACK_MS);
+  const refreshTokenMaxAgeMs = Math.max(0, expiresAt.getTime() - Date.now());
+
+  return {
+    accessToken,
+    refreshToken,
+    expiresAt,
+    refreshTokenMaxAgeMs,
+  };
+}
+
+function toSafeUser(user) {
+  return {
+    id: user.id,
+    fullName: user.fullName,
+    username: user.username,
+    email: user.email,
+    accountStatus: user.accountStatus,
+  };
+}
 
 function duplicateAccountError(target) {
   const targetText = Array.isArray(target) ? target.join(' ').toLowerCase() : String(target ?? '').toLowerCase();
@@ -108,4 +163,244 @@ export async function registerUser({ fullName, username, email, password }) {
   }
 
   return user;
+}
+
+export async function loginUser({ identifier, password }) {
+  ensureJwtSecrets();
+
+  const user = await prisma.user.findFirst({
+    where: {
+      OR: [
+        { username: { equals: identifier, mode: 'insensitive' } },
+        { email: { equals: identifier, mode: 'insensitive' } },
+      ],
+    },
+    select: {
+      id: true,
+      fullName: true,
+      username: true,
+      email: true,
+      passwordHash: true,
+      accountStatus: true,
+    },
+  });
+
+  if (!user) {
+    throw new AppError(401, 'Invalid username/email or password.', 'INVALID_CREDENTIALS');
+  }
+
+  const passwordValid = await bcrypt.compare(password, user.passwordHash);
+  if (!passwordValid) {
+    throw new AppError(401, 'Invalid username/email or password.', 'INVALID_CREDENTIALS');
+  }
+
+  if (user.accountStatus !== 'ACTIVE') {
+    throw new AppError(
+      403,
+      'Your account has been suspended. Please contact support.',
+      'ACCOUNT_SUSPENDED'
+    );
+  }
+
+  const { accessToken, refreshToken, expiresAt, refreshTokenMaxAgeMs } = issueTokenPair(user);
+
+  await prisma.refreshSession.create({
+    data: {
+      userId: user.id,
+      tokenHash: hashToken(refreshToken),
+      expiresAt,
+      lastUsedAt: new Date(),
+    },
+  });
+
+  return {
+    accessToken,
+    refreshToken,
+    refreshTokenMaxAgeMs,
+    user: toSafeUser(user),
+  };
+}
+
+export async function refreshUserSession(rawRefreshToken) {
+  ensureJwtSecrets();
+
+  if (!rawRefreshToken || typeof rawRefreshToken !== 'string') {
+    throw new AppError(401, 'Authentication session not found.', 'REFRESH_TOKEN_MISSING');
+  }
+
+  let payload;
+  try {
+    payload = jwt.verify(rawRefreshToken, env.jwtRefreshSecret);
+  } catch {
+    throw new AppError(401, 'Your session has expired. Please sign in again.', 'INVALID_REFRESH_TOKEN');
+  }
+
+  if (!payload || payload.type !== 'refresh' || !payload.sub) {
+    throw new AppError(401, 'Invalid authentication session.', 'INVALID_REFRESH_TOKEN');
+  }
+
+  const tokenHash = hashToken(rawRefreshToken);
+  const existingSession = await prisma.refreshSession.findFirst({
+    where: { tokenHash },
+    include: {
+      user: {
+        select: {
+          id: true,
+          fullName: true,
+          username: true,
+          email: true,
+          accountStatus: true,
+        },
+      },
+    },
+  });
+
+  if (!existingSession || !existingSession.user) {
+    throw new AppError(401, 'Invalid authentication session.', 'INVALID_REFRESH_SESSION');
+  }
+
+  if (existingSession.revokedAt) {
+    // Possible refresh token replay: revoke all active sessions for this user.
+    await prisma.refreshSession.updateMany({
+      where: {
+        userId: existingSession.userId,
+        revokedAt: null,
+      },
+      data: {
+        revokedAt: new Date(),
+      },
+    });
+    throw new AppError(401, 'Session is no longer valid. Please sign in again.', 'INVALID_REFRESH_SESSION');
+  }
+
+  if (existingSession.expiresAt <= new Date()) {
+    throw new AppError(401, 'Your session has expired. Please sign in again.', 'SESSION_EXPIRED');
+  }
+
+  if (existingSession.user.accountStatus !== 'ACTIVE') {
+    throw new AppError(
+      403,
+      'Your account has been suspended. Please contact support.',
+      'ACCOUNT_SUSPENDED'
+    );
+  }
+
+  const { accessToken, refreshToken, expiresAt, refreshTokenMaxAgeMs } = issueTokenPair(
+    existingSession.user
+  );
+  const now = new Date();
+
+  await prisma.$transaction([
+    prisma.refreshSession.update({
+      where: { id: existingSession.id },
+      data: {
+        revokedAt: now,
+        lastUsedAt: now,
+      },
+    }),
+    prisma.refreshSession.create({
+      data: {
+        userId: existingSession.user.id,
+        tokenHash: hashToken(refreshToken),
+        expiresAt,
+        lastUsedAt: now,
+      },
+    }),
+  ]);
+
+  return {
+    accessToken,
+    refreshToken,
+    refreshTokenMaxAgeMs,
+    user: toSafeUser(existingSession.user),
+  };
+}
+
+export async function logoutUserSession(rawRefreshToken) {
+  if (!rawRefreshToken || typeof rawRefreshToken !== 'string') {
+    return;
+  }
+
+  const tokenHash = hashToken(rawRefreshToken);
+  await prisma.refreshSession.updateMany({
+    where: {
+      tokenHash,
+      revokedAt: null,
+    },
+    data: {
+      revokedAt: new Date(),
+    },
+  });
+}
+
+export async function resetPasswordByIdentity({ email, username, newPassword }) {
+  const user = await prisma.user.findFirst({
+    where: {
+      AND: [
+        { email: { equals: email, mode: 'insensitive' } },
+        { username: { equals: username, mode: 'insensitive' } },
+      ],
+    },
+    select: {
+      id: true,
+      email: true,
+      username: true,
+      passwordHash: true,
+      accountStatus: true,
+    },
+  });
+
+  if (!user) {
+    throw new AppError(
+      400,
+      'Email address and username do not match any account.',
+      'IDENTITY_MISMATCH'
+    );
+  }
+
+  if (user.accountStatus !== 'ACTIVE') {
+    throw new AppError(
+      403,
+      'Your account has been suspended. Please contact support.',
+      'ACCOUNT_SUSPENDED'
+    );
+  }
+
+  const isSameAsCurrent = await bcrypt.compare(newPassword, user.passwordHash);
+  if (isSameAsCurrent) {
+    throw new AppError(
+      400,
+      'New password cannot be the same as your current password.',
+      'SAME_PASSWORD',
+      [
+        {
+          field: 'newPassword',
+          message: 'New password cannot be the same as your current password.',
+        },
+      ]
+    );
+  }
+
+  const passwordHash = await bcrypt.hash(newPassword, BCRYPT_SALT_ROUNDS);
+
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash },
+    }),
+    prisma.refreshSession.updateMany({
+      where: {
+        userId: user.id,
+        revokedAt: null,
+      },
+      data: {
+        revokedAt: new Date(),
+      },
+    }),
+  ]);
+
+  return {
+    username: user.username,
+    email: user.email,
+  };
 }

@@ -1,10 +1,13 @@
 import { BrowserRouter } from 'react-router-dom';
+import SessionBootstrap from './components/auth/SessionBootstrap';
 import AppRouter from './routes/AppRouter';
 
 function App() {
   return (
     <BrowserRouter>
-      <AppRouter />
+      <SessionBootstrap>
+        <AppRouter />
+      </SessionBootstrap>
     </BrowserRouter>
   );
 }
