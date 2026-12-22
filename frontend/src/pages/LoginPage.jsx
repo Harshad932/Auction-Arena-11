@@ -25,7 +25,14 @@ function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [alert, setAlert] = useState('');
   const [resetEmail, setResetEmail] = useState('');
-  const [resetSubmitted, setResetSubmitted] = useState(false);
+  const [resetOldPassword, setResetOldPassword] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resetConfirmPassword, setResetConfirmPassword] = useState('');
+  const [resetError, setResetError] = useState('');
+  const [resetComplete, setResetComplete] = useState(false);
+  const [showResetOldPassword, setShowResetOldPassword] = useState(false);
+  const [showResetNewPassword, setShowResetNewPassword] = useState(false);
+  const [showResetConfirmPassword, setShowResetConfirmPassword] = useState(false);
 
   useHomepageMotion(rootRef);
 
@@ -59,15 +66,31 @@ function LoginPage() {
   const handleReset = (event) => {
     event.preventDefault();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(resetEmail.trim())) {
-      setResetSubmitted(false);
+      setResetError('Enter a valid email address.');
       return;
     }
-    setResetSubmitted(true);
+    if (!resetOldPassword) {
+      setResetError('Enter your current password.');
+      return;
+    }
+    if (resetNewPassword.length < 8) {
+      setResetError('Your new password must be at least 8 characters.');
+      return;
+    }
+    if (resetNewPassword !== resetConfirmPassword) {
+      setResetError('Your new password and confirmation do not match.');
+      return;
+    }
+    setResetError('');
+    setIdentifier(resetEmail.trim());
+    setPassword(resetNewPassword);
+    setResetComplete(true);
   };
 
   const returnToLogin = () => {
     setAlert('');
-    setResetSubmitted(false);
+    setResetError('');
+    setResetComplete(false);
     setView('login');
   };
 
@@ -244,7 +267,7 @@ function LoginPage() {
                       </label>
                       <button
                         type="button"
-                        onClick={() => { setResetSubmitted(false); setView('reset'); }}
+                        onClick={() => { setResetError(''); setResetComplete(false); setView('reset'); }}
                         className="font-body text-label-lg text-primary hover:text-secondary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary rounded-sm transition-colors duration-state-change"
                       >
                         Forgot password?
@@ -274,55 +297,132 @@ function LoginPage() {
 
               {view === 'reset' && (
                 <div className="flex flex-col gap-gutter-md">
-                  <div className="flex flex-col gap-gutter-xs">
-                    <div className="flex items-center gap-gutter-sm">
-                      <span className="material-symbols-outlined text-title-lg text-secondary" aria-hidden="true">lock_reset</span>
-                      <h2 id="login-heading" className="font-headline text-headline-md text-on-surface tracking-tight">Reset Password</h2>
-                    </div>
-                    <p className="font-body text-body-md text-on-surface-variant text-pretty">
-                      Enter your registered email address and we will send instructions to reset your password.
-                    </p>
-                  </div>
-
-                  <form className="flex flex-col gap-gutter-md" onSubmit={handleReset} noValidate>
-                    <div className="flex flex-col gap-gutter-xs">
-                      <label htmlFor="reset-email" className="font-body text-label-lg text-on-surface">Email Address</label>
-                      <div className="relative flex items-center">
-                        <span className="material-symbols-outlined text-title-md text-on-surface-variant absolute left-3.5 pointer-events-none" aria-hidden="true">mail</span>
-                        <input
-                          id="reset-email"
-                          name="resetEmail"
-                          type="email"
-                          autoComplete="email"
-                          required
-                          value={resetEmail}
-                          onChange={(event) => { setResetEmail(event.target.value); setResetSubmitted(false); }}
-                          placeholder="you@example.com"
-                          aria-invalid={Boolean(resetEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(resetEmail.trim()))}
-                          className="arena-input w-full pl-10 pr-3.5 py-2.5 rounded-DEFAULT border font-body text-body-md"
-                        />
+                  {resetComplete ? (
+                    <div className="flex flex-col items-center text-center gap-gutter-md py-gutter-lg">
+                      <div className="w-16 h-16 rounded-full bg-success/15 border border-success/50 flex items-center justify-center text-success">
+                        <span className="material-symbols-outlined text-headline-lg" aria-hidden="true">check_circle</span>
                       </div>
-                    </div>
-
-                    {resetSubmitted && (
-                      <div role="status" className="flex items-start gap-gutter-sm px-3.5 py-3 rounded-DEFAULT bg-primary-container/15 border border-primary/45 text-on-surface">
-                        <span className="material-symbols-outlined text-title-md text-primary shrink-0 mt-0.5" aria-hidden="true">mark_email_read</span>
-                        <p className="font-body text-body-md text-pretty">
-                          If an account matches that email address, you will receive password reset instructions shortly.
+                      <div className="flex flex-col gap-gutter-xs">
+                        <h2 id="login-heading" className="font-headline text-headline-md text-on-surface">Password Updated</h2>
+                        <p className="font-body text-body-md text-on-surface-variant text-pretty">
+                          Your new password is ready. Sign in with {resetEmail.trim()}.
                         </p>
                       </div>
-                    )}
+                      <button type="button" onClick={returnToLogin} className="btn-gaming btn-gaming-primary w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 rounded-DEFAULT text-on-primary-container font-body text-label-lg">
+                        <span className="relative z-10">Back to Sign In</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex flex-col gap-gutter-xs">
+                        <div className="flex items-center gap-gutter-sm">
+                          <span className="material-symbols-outlined text-title-lg text-secondary" aria-hidden="true">lock_reset</span>
+                          <h2 id="login-heading" className="font-headline text-headline-md text-on-surface tracking-tight">Change Your Password</h2>
+                        </div>
+                        <p className="font-body text-body-md text-on-surface-variant text-pretty">
+                          Verify your account with your email and current password, then choose a new password.
+                        </p>
+                      </div>
 
-                    <button type="submit" className="btn-gaming btn-gaming-primary magnetic-btn w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 rounded-DEFAULT text-on-primary-container font-body text-label-lg">
-                      <span className="material-symbols-outlined text-title-md btn-icon-anim relative z-10" aria-hidden="true">send</span>
-                      <span className="relative z-10">Send Reset Instructions</span>
-                    </button>
-                  </form>
+                      {resetError && (
+                        <div role="alert" className="flex items-center gap-gutter-sm px-3.5 py-2.5 rounded-DEFAULT bg-error-container/50 border border-error/45 text-on-error-container">
+                          <span className="material-symbols-outlined text-title-md text-error shrink-0" aria-hidden="true">error</span>
+                          <span className="font-body text-label-lg">{resetError}</span>
+                        </div>
+                      )}
 
-                  <button type="button" onClick={returnToLogin} className="btn-gaming btn-gaming-outline w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded-DEFAULT text-on-surface font-body text-label-lg">
-                    <span className="material-symbols-outlined text-title-md relative z-10" aria-hidden="true">arrow_back</span>
-                    <span className="relative z-10">Back to Sign In</span>
-                  </button>
+                      <form className="flex flex-col gap-gutter-md" onSubmit={handleReset} noValidate>
+                        <div className="flex flex-col gap-gutter-xs">
+                          <label htmlFor="reset-email" className="font-body text-label-lg text-on-surface">Email Address</label>
+                          <div className="relative flex items-center">
+                            <span className="material-symbols-outlined text-title-md text-on-surface-variant absolute left-3.5 pointer-events-none" aria-hidden="true">mail</span>
+                            <input
+                              id="reset-email"
+                              name="resetEmail"
+                              type="email"
+                              autoComplete="email"
+                              required
+                              value={resetEmail}
+                              onChange={(event) => { setResetEmail(event.target.value); setResetError(''); }}
+                              placeholder="you@example.com"
+                              aria-invalid={Boolean(resetError && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(resetEmail.trim()))}
+                              className={`arena-input w-full pl-10 pr-3.5 py-2.5 rounded-DEFAULT border font-body text-body-md ${resetError && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(resetEmail.trim()) ? 'input-error' : ''}`}
+                            />
+                          </div>
+                        </div>
+
+                        {[
+                          {
+                            id: 'reset-old-password',
+                            name: 'oldPassword',
+                            label: 'Current Password',
+                            value: resetOldPassword,
+                            onChange: setResetOldPassword,
+                            shown: showResetOldPassword,
+                            toggle: () => setShowResetOldPassword((shown) => !shown),
+                            autocomplete: 'current-password',
+                          },
+                          {
+                            id: 'reset-new-password',
+                            name: 'newPassword',
+                            label: 'New Password',
+                            value: resetNewPassword,
+                            onChange: setResetNewPassword,
+                            shown: showResetNewPassword,
+                            toggle: () => setShowResetNewPassword((shown) => !shown),
+                            autocomplete: 'new-password',
+                          },
+                          {
+                            id: 'reset-confirm-password',
+                            name: 'confirmPassword',
+                            label: 'Confirm New Password',
+                            value: resetConfirmPassword,
+                            onChange: setResetConfirmPassword,
+                            shown: showResetConfirmPassword,
+                            toggle: () => setShowResetConfirmPassword((shown) => !shown),
+                            autocomplete: 'new-password',
+                          },
+                        ].map((field) => (
+                          <div key={field.id} className="flex flex-col gap-gutter-xs">
+                            <label htmlFor={field.id} className="font-body text-label-lg text-on-surface">{field.label}</label>
+                            <div className="relative flex items-center">
+                              <span className="material-symbols-outlined text-title-md text-on-surface-variant absolute left-3.5 pointer-events-none" aria-hidden="true">lock</span>
+                              <input
+                                id={field.id}
+                                name={field.name}
+                                type={field.shown ? 'text' : 'password'}
+                                autoComplete={field.autocomplete}
+                                required
+                                value={field.value}
+                                onChange={(event) => { field.onChange(event.target.value); setResetError(''); }}
+                                placeholder={field.label}
+                                className="arena-input w-full pl-10 pr-11 py-2.5 rounded-DEFAULT border font-body text-body-md"
+                              />
+                              <button
+                                type="button"
+                                onClick={field.toggle}
+                                aria-label={`${field.shown ? 'Hide' : 'Show'} ${field.label.toLowerCase()}`}
+                                aria-pressed={field.shown}
+                                className="absolute right-2 inline-flex items-center justify-center w-8 h-8 rounded-sm text-on-surface-variant hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary transition-colors duration-state-change"
+                              >
+                                <span className="material-symbols-outlined text-title-md" aria-hidden="true">{field.shown ? 'visibility_off' : 'visibility'}</span>
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+
+                        <button type="submit" className="btn-gaming btn-gaming-primary magnetic-btn w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 rounded-DEFAULT text-on-primary-container font-body text-label-lg">
+                          <span className="material-symbols-outlined text-title-md btn-icon-anim relative z-10" aria-hidden="true">lock_reset</span>
+                          <span className="relative z-10">Update Password</span>
+                        </button>
+                      </form>
+
+                      <button type="button" onClick={returnToLogin} className="btn-gaming btn-gaming-outline w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded-DEFAULT text-on-surface font-body text-label-lg">
+                        <span className="material-symbols-outlined text-title-md relative z-10" aria-hidden="true">arrow_back</span>
+                        <span className="relative z-10">Back to Sign In</span>
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
 
