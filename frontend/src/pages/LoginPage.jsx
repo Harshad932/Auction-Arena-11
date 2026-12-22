@@ -25,12 +25,10 @@ function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [alert, setAlert] = useState('');
   const [resetEmail, setResetEmail] = useState('');
-  const [resetOldPassword, setResetOldPassword] = useState('');
   const [resetNewPassword, setResetNewPassword] = useState('');
   const [resetConfirmPassword, setResetConfirmPassword] = useState('');
   const [resetError, setResetError] = useState('');
   const [resetComplete, setResetComplete] = useState(false);
-  const [showResetOldPassword, setShowResetOldPassword] = useState(false);
   const [showResetNewPassword, setShowResetNewPassword] = useState(false);
   const [showResetConfirmPassword, setShowResetConfirmPassword] = useState(false);
 
@@ -67,10 +65,6 @@ function LoginPage() {
     event.preventDefault();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(resetEmail.trim())) {
       setResetError('Enter a valid email address.');
-      return;
-    }
-    if (!resetOldPassword) {
-      setResetError('Enter your current password.');
       return;
     }
     if (resetNewPassword.length < 8) {
@@ -320,7 +314,7 @@ function LoginPage() {
                           <h2 id="login-heading" className="font-headline text-headline-md text-on-surface tracking-tight">Change Your Password</h2>
                         </div>
                         <p className="font-body text-body-md text-on-surface-variant text-pretty">
-                          Verify your account with your email and current password, then choose a new password.
+                          Enter your registered email address and choose a new password.
                         </p>
                       </div>
 
@@ -352,16 +346,6 @@ function LoginPage() {
                         </div>
 
                         {[
-                          {
-                            id: 'reset-old-password',
-                            name: 'oldPassword',
-                            label: 'Current Password',
-                            value: resetOldPassword,
-                            onChange: setResetOldPassword,
-                            shown: showResetOldPassword,
-                            toggle: () => setShowResetOldPassword((shown) => !shown),
-                            autocomplete: 'current-password',
-                          },
                           {
                             id: 'reset-new-password',
                             name: 'newPassword',
