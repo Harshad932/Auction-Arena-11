@@ -11,3 +11,12 @@ export const prisma =
 if (process.env.NODE_ENV !== 'production') {
   globalForPrisma.prisma = prisma;
 }
+
+export async function checkDatabaseConnection() {
+  await prisma.$queryRaw`SELECT 1`;
+  return { connected: true };
+}
+
+export async function disconnectDatabase() {
+  await prisma.$disconnect();
+}

@@ -86,10 +86,6 @@ export const FRANCHISE_TEAMS = [
 ];
 
 export const FOOTER_INFO_ITEMS = {
-  contact: {
-    title: 'Contact',
-    body: 'Contact channels for Auction Arena XI will be available when the full platform launches. In the meantime, try the interactive auction preview right on the homepage.',
-  },
   privacy: {
     title: 'Privacy Policy',
     body: 'Our Privacy Policy is being finalized for V1 launch. Auction Arena XI will store only required account and room data and will delete temporary room auction records after completion.',

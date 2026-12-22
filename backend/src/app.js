@@ -4,7 +4,9 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import morgan from 'morgan';
 import { env } from './config/env.js';
+import { checkDatabaseConnection } from './config/prisma.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import authRoutes from './modules/auth/auth.routes.js';
 
 const app = express();
 
@@ -16,24 +18,46 @@ app.use(
   })
 );
 app.use(cookieParser());
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '16kb' }));
+app.use(express.urlencoded({ extended: true, limit: '16kb' }));
 
 if (env.nodeEnv !== 'test') {
   app.use(morgan('dev'));
 }
 
-app.get('/api/v1/health', (req, res) => {
-  res.status(200).json({
-    success: true,
-    message: 'Auction Arena 11 API is running',
-    data: {
-      status: 'OK',
-      environment: env.nodeEnv,
-      timestamp: new Date().toISOString(),
-    },
-  });
+app.get('/api/v1/health', async (req, res) => {
+  try {
+    await checkDatabaseConnection();
+    res.status(200).json({
+      success: true,
+      message: 'Auction Arena 11 API is running',
+      data: {
+        status: 'OK',
+        database: 'connected',
+        environment: env.nodeEnv,
+        timestamp: new Date().toISOString(),
+      },
+    });
+  } catch (err) {
+    console.error('Database health check failed:', err.message);
+    res.status(503).json({
+      success: false,
+      message: 'Database connection unavailable',
+      error: {
+        code: 'DATABASE_UNAVAILABLE',
+        details: [],
+      },
+      data: {
+        status: 'DEGRADED',
+        database: 'disconnected',
+        environment: env.nodeEnv,
+        timestamp: new Date().toISOString(),
+      },
+    });
+  }
 });
+
+app.use('/api/v1/auth', authRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

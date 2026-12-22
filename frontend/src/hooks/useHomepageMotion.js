@@ -58,6 +58,21 @@ export function useHomepageMotion(rootRef) {
           card.removeEventListener('mouseleave', handleLeave);
         });
       });
+
+      // Cursor-tracked ambient spotlight on steady non-tilting auth cards
+      root.querySelectorAll('.card-steady-spotlight').forEach((card) => {
+        const handleMove = (e) => {
+          const rect = card.getBoundingClientRect();
+          const px = ((e.clientX - rect.left) / rect.width) * 100;
+          const py = ((e.clientY - rect.top) / rect.height) * 100;
+          card.style.setProperty('--mx', `${px.toFixed(1)}%`);
+          card.style.setProperty('--my', `${py.toFixed(1)}%`);
+        };
+        card.addEventListener('mousemove', handleMove);
+        cleanups.push(() => {
+          card.removeEventListener('mousemove', handleMove);
+        });
+      });
     }
 
     // Scroll-triggered staggered entrance animations
