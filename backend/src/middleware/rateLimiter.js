@@ -1,47 +1,78 @@
+import { createHash } from 'node:crypto';
+import { getRedisClient } from '../config/redis.js';
+
+const INCREMENT_WITH_EXPIRY = `
+  local count = redis.call('INCR', KEYS[1])
+  if count == 1 then
+    redis.call('PEXPIRE', KEYS[1], ARGV[1])
+  end
+  return { count, redis.call('PTTL', KEYS[1]) }
+`;
+
 export function createRateLimiter({
+  name = 'default',
   windowMs = 15 * 60 * 1000,
   maxRequests = 10,
   code = 'TOO_MANY_REQUESTS',
   message = 'Too many requests. Please try again later.',
 } = {}) {
-  const hits = new Map();
+  if (!Number.isInteger(windowMs) || windowMs <= 0) {
+    throw new TypeError('Rate limiter windowMs must be a positive integer.');
+  }
+  if (!Number.isInteger(maxRequests) || maxRequests <= 0) {
+    throw new TypeError('Rate limiter maxRequests must be a positive integer.');
+  }
 
-  // Periodically prune expired entries to prevent unbounded memory growth.
-  const cleanupTimer = setInterval(() => {
-    const now = Date.now();
-    for (const [key, entry] of hits.entries()) {
-      if (entry.resetAt <= now) {
-        hits.delete(key);
+  const redis = getRedisClient();
+
+  return async function rateLimitMiddleware(req, res, next) {
+    const clientIp = req.ip || req.socket?.remoteAddress || 'unknown';
+    const clientHash = createHash('sha256').update(clientIp).digest('hex');
+    const key = `rate-limit:${name}:${clientHash}`;
+
+    try {
+      if (redis.status !== 'ready') {
+        return res.status(503).json({
+          success: false,
+          message: 'Request protection is temporarily unavailable. Please try again shortly.',
+          error: {
+            code: 'RATE_LIMITER_UNAVAILABLE',
+            details: [],
+          },
+        });
       }
-    }
-  }, Math.max(windowMs, 60 * 1000));
 
-  cleanupTimer.unref?.();
+      const [requestCount, ttlMs] = await redis.eval(
+        INCREMENT_WITH_EXPIRY,
+        1,
+        key,
+        windowMs
+      );
 
-  return function rateLimitMiddleware(req, res, next) {
-    const clientKey = req.ip || req.socket?.remoteAddress || 'unknown';
-    const now = Date.now();
-    const existing = hits.get(clientKey);
+      if (Number(requestCount) > maxRequests) {
+        const retryAfterSeconds = Math.max(1, Math.ceil(Number(ttlMs) / 1000));
+        res.set('Retry-After', String(retryAfterSeconds));
+        return res.status(429).json({
+          success: false,
+          message,
+          error: {
+            code,
+            details: [],
+          },
+        });
+      }
 
-    if (!existing || existing.resetAt <= now) {
-      hits.set(clientKey, { count: 1, resetAt: now + windowMs });
       return next();
-    }
-
-    if (existing.count >= maxRequests) {
-      const retryAfterSeconds = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
-      res.set('Retry-After', String(retryAfterSeconds));
-      return res.status(429).json({
+    } catch (error) {
+      console.error(`Rate limiter '${name}' failed:`, error.message);
+      return res.status(503).json({
         success: false,
-        message,
+        message: 'Request protection is temporarily unavailable. Please try again shortly.',
         error: {
-          code,
+          code: 'RATE_LIMITER_UNAVAILABLE',
           details: [],
         },
       });
     }
-
-    existing.count += 1;
-    return next();
   };
 }
