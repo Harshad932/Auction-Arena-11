@@ -802,32 +802,77 @@ export async function getMyPendingJoinRequest(userId) {
 }
 
 export async function cancelJoinRequest(userId, requestId) {
-  const request = await prisma.roomJoinRequest.findFirst({
-    where: {
-      id: requestId,
-      userId,
-      status: 'PENDING',
-    },
-    include: {
-      room: { select: { id: true, roomCode: true } },
-    },
+  const result = await prisma.$transaction(async (tx) => {
+    const request = await tx.roomJoinRequest.findFirst({
+      where: {
+        id: requestId,
+        userId,
+      },
+      include: {
+        room: { select: { id: true, roomCode: true } },
+      },
+    });
+
+    if (!request) {
+      throw new AppError(404, 'Pending join request not found.', 'JOIN_REQUEST_NOT_FOUND');
+    }
+
+    const updated = await tx.roomJoinRequest.updateMany({
+      where: {
+        id: requestId,
+        userId,
+        status: 'PENDING',
+      },
+      data: {
+        status: 'CANCELLED',
+        respondedAt: new Date(),
+        respondedBy: userId,
+      },
+    });
+
+    if (updated.count === 0) {
+      const latest = await tx.roomJoinRequest.findUnique({
+        where: { id: requestId },
+        select: { status: true },
+      });
+      throw new AppError(
+        409,
+        `This join request was already ${String(latest?.status || 'resolved').toLowerCase()}.`,
+        'JOIN_REQUEST_RESOLVED'
+      );
+    }
+
+    return request.room;
   });
 
-  if (!request) {
-    throw new AppError(404, 'Pending join request not found.', 'JOIN_REQUEST_NOT_FOUND');
-  }
+  emitToRoom(result.id, 'room:updated', { roomCode: result.roomCode });
+  return { id: requestId, roomCode: result.roomCode, status: 'CANCELLED' };
+}
 
-  await prisma.roomJoinRequest.update({
-    where: { id: request.id },
-    data: {
-      status: 'CANCELLED',
-      respondedAt: new Date(),
-      respondedBy: userId,
-    },
+export async function deleteAuctionRoom(hostUserId, rawIdentifier) {
+  const deletedRoom = await prisma.$transaction(async (tx) => {
+    const room = await findRoomByIdentifier(tx, rawIdentifier);
+    ensureRoomHost(room, hostUserId);
+
+    // Cascade deletes participants, join requests, and franchises so everyone is removed cleanly.
+    await tx.room.delete({
+      where: { id: room.id },
+    });
+
+    return {
+      id: room.id,
+      roomCode: room.roomCode,
+      roomName: room.roomName,
+    };
   });
 
-  emitToRoom(request.room.id, 'room:updated', { roomCode: request.room.roomCode });
-  return { id: request.id, roomCode: request.room.roomCode, status: 'CANCELLED' };
+  emitToRoom(deletedRoom.id, 'room:closed', {
+    roomCode: deletedRoom.roomCode,
+    roomName: deletedRoom.roomName,
+    deleted: true,
+  });
+
+  return deletedRoom;
 }
 
 export async function leaveRoom(userId, rawIdentifier) {

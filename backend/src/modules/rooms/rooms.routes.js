@@ -7,6 +7,7 @@ import {
   closeRoomController,
   createJoinRequestController,
   createRoomController,
+  deleteRoomController,
   getCurrentRoomController,
   getMyPendingJoinRequestController,
   getRoomController,
@@ -52,6 +53,7 @@ router.post('/:roomIdentifier/leave', leaveRoomController);
 router.put('/:roomIdentifier/franchise', saveFranchiseController);
 router.patch('/:roomIdentifier/ready', setReadyController);
 router.post('/:roomIdentifier/close', closeRoomController);
+router.delete('/:roomIdentifier', deleteRoomController);
 router.post('/:roomIdentifier/start', startAuctionController);
 
 export default router;

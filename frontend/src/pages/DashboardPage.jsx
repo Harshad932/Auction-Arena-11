@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import dashboardMarkup from './dashboardMarkup.html?raw';
@@ -12,7 +12,8 @@ import {
   useGetCurrentRoomQuery,
   useGetMyPendingJoinRequestQuery,
 } from '../features/rooms/roomsApi';
-import { connectSocketWithToken, socket } from '../services/socket/socketClient';
+import { connectSocketWithToken, disconnectSocket } from '../services/socket/socketClient';
+import { baseApi } from '../services/api/baseApi';
 import { useHomepageMotion } from '../hooks/useHomepageMotion';
 
 function getInitials(fullName, username) {
@@ -71,10 +72,17 @@ function DashboardPage() {
   const activeRoomRef = useRef(activeRoom);
   activeRoomRef.current = activeRoom;
 
-  const { data: pendingReqResponse, refetch: refetchPendingRequest } = useGetMyPendingJoinRequestQuery();
+  const { data: pendingReqResponse, refetch: refetchPendingRequest } = useGetMyPendingJoinRequestQuery(
+    undefined,
+    { pollingInterval: 4000 }
+  );
   const pendingJoinRequest = pendingReqResponse?.data?.request || null;
   const pendingJoinRequestRef = useRef(pendingJoinRequest);
   pendingJoinRequestRef.current = pendingJoinRequest;
+
+  const [rejectedNotice, setRejectedNotice] = useState(null);
+  const setRejectedNoticeRef = useRef(setRejectedNotice);
+  setRejectedNoticeRef.current = setRejectedNotice;
 
   useHomepageMotion(rootRef);
 
@@ -133,16 +141,11 @@ function DashboardPage() {
     };
 
     const handleRequestRejected = (payload) => {
+      const msg = payload?.roomCode
+        ? `Your join request for #${payload.roomCode} was declined by the host.`
+        : 'Your join request was declined by the host.';
+      setRejectedNotice(msg);
       refetchPendingRequest();
-      const root = rootRef.current;
-      const joinFeedback = root?.querySelector('#join-feedback');
-      if (joinFeedback) {
-        joinFeedback.classList.remove('hidden', 'text-success', 'text-secondary');
-        joinFeedback.classList.add('text-error');
-        joinFeedback.textContent = payload?.roomCode
-          ? `Your join request for #${payload.roomCode} was declined by the host.`
-          : 'Your join request was declined by the host.';
-      }
     };
 
     sock.on('room:requestAccepted', handleRequestAccepted);
@@ -213,31 +216,48 @@ function DashboardPage() {
     renderActiveRoomNote(createNote, 'text-primary hover:text-on-surface');
     renderActiveRoomNote(joinNote, 'text-secondary hover:text-on-surface');
 
-    // Show pending join request feedback across page reloads
+    // Show pending join request or rejection feedback cleanly without stale Cancel button
     const joinFeedback = root.querySelector('#join-feedback');
-    if (!hasActiveRoom && pendingJoinRequest && joinFeedback) {
-      joinFeedback.replaceChildren();
-      joinFeedback.classList.remove('hidden', 'text-error', 'text-success');
-      joinFeedback.classList.add('text-secondary');
-      const msg = document.createTextNode(
-        `Request pending for #${pendingJoinRequest.roomCode} (${pendingJoinRequest.roomName}) — waiting for host approval. `
-      );
-      const cancelBtn = document.createElement('button');
-      cancelBtn.type = 'button';
-      cancelBtn.textContent = 'Cancel';
-      cancelBtn.className = 'underline font-semibold text-error hover:text-on-surface';
-      cancelBtn.addEventListener('click', async () => {
-        try {
-          await cancelJoinRequestRef.current(pendingJoinRequest.id).unwrap();
+    if (!hasActiveRoom && joinFeedback) {
+      if (pendingJoinRequest && !rejectedNotice) {
+        joinFeedback.replaceChildren();
+        joinFeedback.classList.remove('hidden', 'text-error', 'text-success');
+        joinFeedback.classList.add('text-secondary');
+        const msg = document.createTextNode(
+          `Request pending for #${pendingJoinRequest.roomCode} (${pendingJoinRequest.roomName}) — waiting for host approval. `
+        );
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.textContent = 'Cancel';
+        cancelBtn.className = 'underline font-semibold text-error hover:text-on-surface';
+        cancelBtn.addEventListener('click', async () => {
+          try {
+            await cancelJoinRequestRef.current(pendingJoinRequest.id).unwrap();
+            joinFeedback.replaceChildren();
+            joinFeedback.classList.add('hidden');
+          } catch (err) {
+            const errorMsg = err?.data?.message || 'Unable to cancel join request.';
+            joinFeedback.classList.remove('hidden', 'text-secondary', 'text-success');
+            joinFeedback.classList.add('text-error');
+            joinFeedback.textContent = errorMsg;
+            refetchPendingRequest();
+          }
+        });
+        joinFeedback.append(msg, cancelBtn);
+      } else if (rejectedNotice) {
+        joinFeedback.replaceChildren();
+        joinFeedback.classList.remove('hidden', 'text-secondary', 'text-success');
+        joinFeedback.classList.add('text-error');
+        joinFeedback.textContent = rejectedNotice;
+      } else if (!pendingJoinRequest) {
+        const hasCancelButton = Boolean(joinFeedback.querySelector('button'));
+        if (hasCancelButton) {
+          joinFeedback.replaceChildren();
           joinFeedback.classList.add('hidden');
-          joinFeedback.textContent = '';
-        } catch {
-          // Keep message visible if cancel failed.
         }
-      });
-      joinFeedback.append(msg, cancelBtn);
+      }
     }
-  }, [activeRoom, navigate, pendingJoinRequest]);
+  }, [activeRoom, navigate, pendingJoinRequest, rejectedNotice, refetchPendingRequest]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -259,7 +279,9 @@ function DashboardPage() {
         } catch {
           // Clear the local session even when the server is unreachable.
         } finally {
+          disconnectSocket();
           dispatch(clearCredentials());
+          dispatch(baseApi.util.invalidateTags(['Room', 'User']));
           navigate('/login', { replace: true });
         }
       });
@@ -398,6 +420,7 @@ function DashboardPage() {
       }
 
       isRequestingJoin = true;
+      setRejectedNoticeRef.current(null);
       if (joinSubmitBtn) joinSubmitBtn.disabled = true;
 
       try {

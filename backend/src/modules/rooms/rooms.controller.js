@@ -4,6 +4,7 @@ import {
   closeRoom,
   createJoinRequest,
   createRoom,
+  deleteAuctionRoom,
   getCurrentActiveRoom,
   getMyPendingJoinRequest,
   getRoomByIdentifier,
@@ -217,6 +218,20 @@ export async function closeRoomController(req, res, next) {
     return res.status(200).json({
       success: true,
       message: 'Room closed successfully.',
+      data: { room },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function deleteRoomController(req, res, next) {
+  try {
+    const room = await deleteAuctionRoom(req.user.id, req.params.roomIdentifier);
+
+    return res.status(200).json({
+      success: true,
+      message: 'Auction deleted and all participants removed.',
       data: { room },
     });
   } catch (err) {

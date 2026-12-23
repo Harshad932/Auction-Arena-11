@@ -80,12 +80,12 @@ function ArenaTotemStage({
 
             const tx = compact
               ? abs === 2
-                ? offset * 158
-                : offset * 188
-              : offset * 218;
-            const tz = compact ? -abs * 95 : -abs * 90;
-            const ry = compact ? offset * -20 : offset * -18;
-            const scale = abs === 0 ? 1.04 : Math.max(0.76, 1 - abs * 0.11);
+                ? offset * 172
+                : offset * 212
+              : offset * 238;
+            const tz = abs === 0 ? 80 : -110 - (abs - 1) * 95;
+            const ry = compact ? offset * -18 : offset * -16;
+            const scale = abs === 0 ? 1.04 : Math.max(0.76, 1 - abs * 0.12);
             const opacity = abs === 0 ? 1 : abs === 1 ? 0.92 : 0.85;
 
             const colour = slot.color && ARENA_COLORS[slot.color]
@@ -108,10 +108,10 @@ function ArenaTotemStage({
                   }
                 }}
                 aria-label={`${slot.team} (${slot.owner})`}
-                className={`totem-slot${abs === 0 ? ' is-center' : ''}`}
+                className={`totem-slot select-none${abs === 0 ? ' is-center' : ''}`}
                 style={{
                   transform: `translateX(${tx}px) translateZ(${tz}px) rotateY(${ry}deg) scale(${scale})`,
-                  zIndex: 20 - abs,
+                  zIndex: abs === 0 ? 40 : 20 - abs,
                   opacity,
                 }}
               >
@@ -190,7 +190,8 @@ function ArenaTotemStage({
                           event.stopPropagation();
                           onRequestRemove(idx);
                         }}
-                        className="chamfer-sm mt-1.5 w-full py-1 bg-[#2A0B14] border border-[#FF3B5C]/70 text-[#FF6B81] hover:bg-[#FF3B5C] hover:text-white font-mono text-[11px] uppercase transition-colors"
+                        style={{ transform: 'translateZ(40px)', position: 'relative', zIndex: 30 }}
+                        className="chamfer-sm mt-1.5 w-full py-1.5 bg-[#2A0B14] border border-[#FF3B5C]/80 text-[#FF6B81] hover:bg-[#FF3B5C] hover:text-white font-mono text-[11px] uppercase transition-colors cursor-pointer"
                       >
                         REMOVE
                       </button>

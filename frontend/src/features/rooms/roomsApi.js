@@ -100,6 +100,13 @@ export const roomsApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['Room'],
     }),
+    deleteRoom: builder.mutation({
+      query: (roomIdentifier) => ({
+        url: `/rooms/${encodeURIComponent(roomIdentifier)}`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: ['Room'],
+    }),
     startAuction: builder.mutation({
       query: (roomIdentifier) => ({
         url: `/rooms/${encodeURIComponent(roomIdentifier)}/start`,
@@ -124,5 +131,6 @@ export const {
   useSaveParticipantFranchiseMutation,
   useSetParticipantReadyMutation,
   useCloseRoomMutation,
+  useDeleteRoomMutation,
   useStartAuctionMutation,
 } = roomsApi;
