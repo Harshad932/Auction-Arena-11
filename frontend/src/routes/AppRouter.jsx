@@ -9,6 +9,8 @@ import SignUpPage from '../pages/SignUpPage';
 import TermsAndConditionsPage from '../pages/TermsAndConditionsPage';
 
 const DashboardPage = lazy(() => import('../pages/DashboardPage'));
+const HostLobbyPage = lazy(() => import('../pages/HostLobbyPage'));
+const ParticipantLobbyPage = lazy(() => import('../pages/ParticipantLobbyPage'));
 
 function ScrollManager() {
   const { pathname, hash, key } = useLocation();
@@ -73,6 +75,38 @@ function AppRouter() {
             element={
               <Suspense fallback={<div className="min-h-screen bg-surface-dim" aria-label="Loading dashboard" />}>
                 <DashboardPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/lobby"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-[#050912]" aria-label="Loading host lobby" />}>
+                <HostLobbyPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/lobby/host"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-[#050912]" aria-label="Loading host lobby" />}>
+                <HostLobbyPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/lobby/participant"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-[#050912]" aria-label="Loading participant lobby" />}>
+                <ParticipantLobbyPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/rooms/:roomCode"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-[#050912]" aria-label="Loading host lobby" />}>
+                <HostLobbyPage />
               </Suspense>
             }
           />
