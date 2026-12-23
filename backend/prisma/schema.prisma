@@ -12,16 +12,44 @@ enum AccountStatus {
   SUSPENDED
 }
 
+enum RoomStatus {
+  WAITING
+  READY
+  LIVE
+  PAUSED
+  COMPLETED
+  CLOSED
+  CLEANUP
+}
+
+enum ParticipantStatus {
+  ACTIVE
+  DISCONNECTED
+  REMOVED
+  LEFT
+}
+
+enum JoinRequestStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+}
+
 model User {
-  id              String           @id @default(uuid()) @db.Uuid
-  username        String           @unique @db.VarChar(30)
-  email           String           @unique @db.VarChar(255)
-  passwordHash    String           @map("password_hash") @db.VarChar(255)
-  fullName        String?          @map("full_name") @db.VarChar(100)
-  accountStatus   AccountStatus    @default(ACTIVE) @map("account_status")
-  createdAt       DateTime         @default(now()) @map("created_at")
-  updatedAt       DateTime         @updatedAt @map("updated_at")
-  refreshSessions RefreshSession[]
+  id                  String            @id @default(uuid()) @db.Uuid
+  username            String            @unique @db.VarChar(30)
+  email               String            @unique @db.VarChar(255)
+  passwordHash        String            @map("password_hash") @db.VarChar(255)
+  fullName            String?           @map("full_name") @db.VarChar(100)
+  accountStatus       AccountStatus     @default(ACTIVE) @map("account_status")
+  createdAt           DateTime          @default(now()) @map("created_at")
+  updatedAt           DateTime          @updatedAt @map("updated_at")
+  refreshSessions     RefreshSession[]
+  hostedRooms         Room[]            @relation("RoomHost")
+  roomMemberships     RoomParticipant[]
+  joinRequests        RoomJoinRequest[] @relation("JoinRequestUser")
+  respondedRequests   RoomJoinRequest[] @relation("JoinRequestResponder")
 
   @@map("users")
 }
@@ -38,4 +66,85 @@ model RefreshSession {
 
   @@index([userId])
   @@map("refresh_sessions")
+}
+
+model Room {
+  id              String            @id @default(uuid()) @db.Uuid
+  roomCode        String            @unique @map("room_code") @db.VarChar(12)
+  roomName        String            @map("room_name") @db.VarChar(100)
+  hostUserId      String            @map("host_user_id") @db.Uuid
+  status          RoomStatus        @default(WAITING)
+  maxParticipants Int               @default(10) @map("max_participants") @db.SmallInt
+  minParticipants Int               @default(2) @map("min_participants") @db.SmallInt
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
+  startedAt       DateTime?         @map("started_at")
+  completedAt     DateTime?         @map("completed_at")
+  cleanupAfter    DateTime?         @map("cleanup_after")
+  host            User              @relation("RoomHost", fields: [hostUserId], references: [id])
+  participants    RoomParticipant[]
+  joinRequests    RoomJoinRequest[]
+  franchises      Franchise[]
+
+  @@index([hostUserId])
+  @@index([status])
+  @@map("rooms")
+}
+
+model RoomParticipant {
+  id             String            @id @default(uuid()) @db.Uuid
+  roomId         String            @map("room_id") @db.Uuid
+  userId         String            @map("user_id") @db.Uuid
+  status         ParticipantStatus @default(ACTIVE)
+  joinOrder      Int               @map("join_order")
+  admittedAt     DateTime          @default(now()) @map("admitted_at")
+  ready          Boolean           @default(false)
+  disconnectedAt DateTime?         @map("disconnected_at")
+  removedAt      DateTime?         @map("removed_at")
+  room           Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user           User              @relation(fields: [userId], references: [id])
+  franchise      Franchise?
+
+  @@unique([roomId, userId])
+  @@unique([roomId, joinOrder])
+  @@index([userId, status])
+  @@map("room_participants")
+}
+
+model RoomJoinRequest {
+  id          String            @id @default(uuid()) @db.Uuid
+  roomId      String            @map("room_id") @db.Uuid
+  userId      String            @map("user_id") @db.Uuid
+  status      JoinRequestStatus @default(PENDING)
+  requestedAt DateTime          @default(now()) @map("requested_at")
+  respondedAt DateTime?         @map("responded_at")
+  respondedBy String?           @map("responded_by") @db.Uuid
+  room        Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user        User              @relation("JoinRequestUser", fields: [userId], references: [id])
+  responder   User?             @relation("JoinRequestResponder", fields: [respondedBy], references: [id])
+
+  @@index([roomId, status])
+  @@index([userId, status])
+  @@map("room_join_requests")
+}
+
+model Franchise {
+  id             String          @id @default(uuid()) @db.Uuid
+  roomId         String          @map("room_id") @db.Uuid
+  participantId  String          @unique @map("participant_id") @db.Uuid
+  teamName       String          @map("team_name") @db.VarChar(100)
+  abbreviation   String          @db.VarChar(5)
+  teamColour     String          @map("team_colour") @db.VarChar(20)
+  initialPurse   BigInt          @default(1200000000) @map("initial_purse")
+  remainingPurse BigInt          @default(1200000000) @map("remaining_purse")
+  squadCount     Int             @default(0) @map("squad_count") @db.SmallInt
+  overseasCount  Int             @default(0) @map("overseas_count") @db.SmallInt
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+  room           Room            @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  participant    RoomParticipant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, abbreviation])
+  @@unique([roomId, teamColour])
+  @@map("franchises")
 }

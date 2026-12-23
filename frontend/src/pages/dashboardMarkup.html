@@ -230,8 +230,9 @@
               </div>
 
               <!-- Bottom-Aligned Tall Sculpted Primary Button -->
-              <div class="mt-auto">
-                <button id="open-create-room-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="btn-gaming btn-gaming-primary magnetic-btn w-full py-3 px-gutter-lg rounded-DEFAULT text-on-primary-container font-body text-label-lg inline-flex items-center justify-center gap-gutter-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+              <div class="mt-auto space-y-2">
+                <p id="create-room-active-note" class="hidden font-body text-label-sm text-primary text-center" data-design-text-token="label-sm"></p>
+                <button id="open-create-room-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="btn-gaming btn-gaming-primary magnetic-btn w-full py-3 px-gutter-lg rounded-DEFAULT text-on-primary-container font-body text-label-lg inline-flex items-center justify-center gap-gutter-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50 disabled:cursor-not-allowed">
                   <span class="material-symbols-outlined text-title-lg btn-icon-anim relative z-10" aria-hidden="true">add_circle</span>
                   <span class="relative z-10" data-design-text-token="label-lg">Create Room</span>
                 </button>
@@ -262,7 +263,9 @@
                   <p id="join-feedback" class="hidden mt-2 font-body text-label-md text-secondary" data-design-text-token="label-md"></p>
                 </div>
 
-                <button type="submit" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="btn-gaming btn-gaming-gold magnetic-btn w-full py-3 px-gutter-lg rounded-DEFAULT text-on-secondary font-body text-label-lg inline-flex items-center justify-center gap-gutter-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary">
+                <p id="join-active-note" class="hidden font-body text-label-sm text-secondary text-center" data-design-text-token="label-sm"></p>
+
+                <button id="join-room-submit-btn" type="submit" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="btn-gaming btn-gaming-gold magnetic-btn w-full py-3 px-gutter-lg rounded-DEFAULT text-on-secondary font-body text-label-lg inline-flex items-center justify-center gap-gutter-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary disabled:opacity-50 disabled:cursor-not-allowed">
                   <span class="material-symbols-outlined text-title-lg btn-icon-anim relative z-10" aria-hidden="true">login</span>
                   <span class="relative z-10" data-design-text-token="label-lg">Request to Join</span>
                 </button>
@@ -583,9 +586,9 @@
 
         <p id="create-room-feedback" class="hidden font-body text-label-md text-success" data-design-text-token="label-md"></p>
 
-        <button type="submit" class="btn-gaming btn-gaming-primary w-full py-3 px-gutter-lg rounded-DEFAULT text-on-primary-container font-body text-label-lg inline-flex items-center justify-center gap-2">
+        <button id="create-room-submit-btn" type="submit" class="btn-gaming btn-gaming-primary w-full py-3 px-gutter-lg rounded-DEFAULT text-on-primary-container font-body text-label-lg inline-flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed">
           <span class="material-symbols-outlined text-title-md relative z-10" aria-hidden="true">rocket_launch</span>
-          <span class="relative z-10" data-design-text-token="label-lg">Launch Private Room</span>
+          <span id="create-room-submit-label" class="relative z-10" data-design-text-token="label-lg">Launch Private Room</span>
         </button>
       </form>
     </div>

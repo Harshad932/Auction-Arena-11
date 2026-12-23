@@ -268,7 +268,7 @@ function TermsAndConditionsPage() {
                       <strong className="text-on-surface">Room Capacity &amp; Approval:</strong> Private rooms host <strong>2 to 10 participants</strong>. Every join or rejoin request requires host approval, and each player may participate in only one active auction room at a time.
                     </li>
                     <li className="bg-surface-container/65 rounded-DEFAULT p-3.5 border border-outline-variant/45 text-pretty">
-                      <strong className="text-on-surface">Franchise Creation:</strong> Admitted participants have <strong>2 minutes</strong> to create a franchise name, abbreviation, and select a unique team colour; otherwise, they are automatically removed from the room.
+                      <strong className="text-on-surface">Franchise Creation:</strong> Admitted participants may create a franchise name, abbreviation, and select an available unique team colour anytime before the auction starts (no setup timer applies). Team colours are claimed strictly first come, first served — once another participant locks a colour, it becomes unavailable to everyone else.
                     </li>
                     <li className="bg-surface-container/65 rounded-DEFAULT p-3.5 border border-outline-variant/45 text-pretty">
                       <strong className="text-on-surface">Squad &amp; Overseas Limits:</strong> Owners must build a squad of <strong>15–20 players</strong> (with a maximum of <strong>8 overseas</strong> players) within the <strong>₹120 Cr</strong> virtual purse. Teams ending with fewer than 15 players are disqualified from final scoring.
