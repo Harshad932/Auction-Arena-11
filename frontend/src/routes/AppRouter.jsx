@@ -11,6 +11,7 @@ import TermsAndConditionsPage from '../pages/TermsAndConditionsPage';
 const DashboardPage = lazy(() => import('../pages/DashboardPage'));
 const HostLobbyPage = lazy(() => import('../pages/HostLobbyPage'));
 const ParticipantLobbyPage = lazy(() => import('../pages/ParticipantLobbyPage'));
+const AuctionStartedPage = lazy(() => import('../pages/AuctionStartedPage'));
 
 function ScrollManager() {
   const { pathname, hash, key } = useLocation();
@@ -107,6 +108,14 @@ function AppRouter() {
             element={
               <Suspense fallback={<div className="min-h-screen bg-[#050912]" aria-label="Loading host lobby" />}>
                 <HostLobbyPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/rooms/:roomCode/auction"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-[#050912]" aria-label="Loading auction" />}>
+                <AuctionStartedPage />
               </Suspense>
             }
           />

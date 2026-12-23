@@ -1,37 +1,145 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  INITIAL_HOST_SLOTS,
-  INITIAL_JOIN_REQUESTS,
-} from '../features/rooms/arenaLobbyData';
+  useAcceptJoinRequestMutation,
+  useCloseRoomMutation,
+  useGetCurrentRoomQuery,
+  useGetRoomByIdQuery,
+  useRejectJoinRequestMutation,
+  useRemoveParticipantMutation,
+  useStartAuctionMutation,
+} from '../features/rooms/roomsApi';
+import { ARENA_COLOR_LIST } from '../features/rooms/arenaLobbyData';
 import {
   ArenaBackdrop,
   ArenaHudHeader,
 } from '../features/rooms/components/ArenaHudHeader';
 import ArenaTotemStage from '../features/rooms/components/ArenaTotemStage';
 
-const ROOM_CODE = '#AX-718';
+const HEX_TO_KEY = new Map(
+  ARENA_COLOR_LIST.map((colour) => [colour.hex.toUpperCase(), colour.key])
+);
+
+function getRequestInitials(fullName, username) {
+  const source = (fullName || username || '').trim();
+  const parts = source.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  }
+  return source.slice(0, 2).toUpperCase() || '??';
+}
+
+function mapParticipantsToSlots(participants = []) {
+  return participants.map((participant, idx) => {
+    const franchise = participant.franchise;
+    const hex = franchise?.teamColour?.toUpperCase() || '';
+    const colorKey = franchise?.colourKey || HEX_TO_KEY.get(hex) || null;
+    return {
+      id: idx + 1,
+      userId: participant.userId,
+      occupied: true,
+      owner: `@${participant.username}`,
+      fullName: participant.fullName || participant.username,
+      team: franchise ? franchise.teamName : 'Setting up...',
+      abbr: franchise ? franchise.abbreviation : '?',
+      color: colorKey,
+      role: participant.isHost ? 'HOST' : 'PLAYER',
+      ready: Boolean(franchise && participant.ready),
+    };
+  });
+}
+
+function HostLobbyStatusCard({ title, message, actionLabel = 'Back to Dashboard', actionTo = '/dashboard' }) {
+  return (
+    <div className="min-h-screen bg-[#050912] text-[#F8FAFC] flex items-center justify-center p-6">
+      <div className="chamfer-lg bg-[#08101E] border border-[#00D4FF]/40 max-w-md w-full p-8 text-center space-y-4 shadow-2xl">
+        <h1 className="font-headline text-[24px] uppercase tracking-wide">{title}</h1>
+        <p className="font-body text-[15px] text-[#CBD5E1]">{message}</p>
+        <Link
+          to={actionTo}
+          className="chamfer-sm inline-flex items-center gap-2 px-5 py-2.5 bg-[#00D4FF]/15 border border-[#00D4FF]/50 text-[#00D4FF] hover:bg-[#00D4FF] hover:text-[#050912] transition-colors font-mono text-[12px] uppercase"
+        >
+          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+            arrow_back
+          </span>
+          {actionLabel}
+        </Link>
+      </div>
+    </div>
+  );
+}
 
 function HostLobbyPage() {
-  const [slots, setSlots] = useState(INITIAL_HOST_SLOTS);
-  const [requests, setRequests] = useState(INITIAL_JOIN_REQUESTS);
-  const [activeIndex, setActiveIndex] = useState(1);
-  const [simulated, setSimulated] = useState(false);
+  const { roomCode } = useParams();
+  const navigate = useNavigate();
+
+  const {
+    data: roomByCodeResponse,
+    isLoading: isLoadingByCode,
+    error: errorByCode,
+  } = useGetRoomByIdQuery(roomCode, { skip: !roomCode });
+
+  const {
+    data: currentRoomResponse,
+    isLoading: isLoadingCurrent,
+    error: errorCurrent,
+  } = useGetCurrentRoomQuery(undefined, { skip: Boolean(roomCode) });
+
+  const [acceptJoinRequest] = useAcceptJoinRequestMutation();
+  const [rejectJoinRequest] = useRejectJoinRequestMutation();
+  const [removeParticipant] = useRemoveParticipantMutation();
+  const [closeRoom, { isLoading: isClosingRoom }] = useCloseRoomMutation();
+  const [startAuction, { isLoading: isStartingAuction }] = useStartAuctionMutation();
+
+  const room = roomCode
+    ? roomByCodeResponse?.data?.room
+    : currentRoomResponse?.data?.room;
+  const isLoading = roomCode ? isLoadingByCode : isLoadingCurrent;
+  const queryError = roomCode ? errorByCode : errorCurrent;
+
+  const [activeIndex, setActiveIndex] = useState(0);
   const [removeTargetIdx, setRemoveTargetIdx] = useState(null);
+  const [showCloseModal, setShowCloseModal] = useState(false);
+  const [busyRequestId, setBusyRequestId] = useState(null);
+  const [isRemoving, setIsRemoving] = useState(false);
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
 
+  const slots = useMemo(
+    () => mapParticipantsToSlots(room?.participants || []),
+    [room?.participants]
+  );
+  const requests = room?.pendingJoinRequests || [];
   const totalCount = slots.length;
   const readyCount = slots.filter((slot) => slot.ready).length;
   const unreadyOwners = slots.filter((slot) => !slot.ready).map((slot) => slot.owner);
-  const canStart = totalCount >= 2 && readyCount === totalCount;
+  const minParticipants = room?.minParticipants || 2;
+  const canStart =
+    room?.status !== 'CLOSED' &&
+    totalCount >= minParticipants &&
+    readyCount === totalCount;
 
   useEffect(() => {
     const previousTitle = document.title;
-    document.title = 'Auction Arena XI — Host Arena Lobby';
+    document.title = room?.roomName
+      ? `Auction Arena XI — ${room.roomName}`
+      : 'Auction Arena XI — Host Arena Lobby';
     return () => {
       document.title = previousTitle;
     };
-  }, []);
+  }, [room?.roomName]);
+
+  useEffect(() => {
+    if (slots.length > 0 && activeIndex >= slots.length) {
+      setActiveIndex(Math.max(0, slots.length - 1));
+    }
+  }, [activeIndex, slots.length]);
+
+  useEffect(() => {
+    if (room?.status === 'LIVE' && room?.roomCode) {
+      navigate(`/rooms/${room.roomCode}/auction`, { replace: true });
+    }
+  }, [navigate, room?.roomCode, room?.status]);
 
   useEffect(() => {
     return () => {
@@ -41,8 +149,9 @@ function HostLobbyPage() {
 
   useEffect(() => {
     const handleKeyDown = (event) => {
-      if (removeTargetIdx !== null && event.key === 'Escape') {
-        setRemoveTargetIdx(null);
+      if (event.key === 'Escape') {
+        if (removeTargetIdx !== null) setRemoveTargetIdx(null);
+        if (showCloseModal) setShowCloseModal(false);
         return;
       }
       if (slots.length === 0) return;
@@ -54,80 +163,148 @@ function HostLobbyPage() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [removeTargetIdx, slots.length]);
+  }, [removeTargetIdx, showCloseModal, slots.length]);
 
   const showToast = (message) => {
     setToast(message);
     window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2400);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
   };
+
+  const getApiError = (err, fallback) =>
+    err?.data?.error?.details?.[0]?.message || err?.data?.message || fallback;
+
+  if (isLoading) {
+    return (
+      <HostLobbyStatusCard
+        title="Loading Arena..."
+        message="Syncing room details, players, and incoming requests."
+      />
+    );
+  }
+
+  if (queryError) {
+    return (
+      <HostLobbyStatusCard
+        title="Room Unavailable"
+        message={getApiError(queryError, 'Could not load this auction room.')}
+      />
+    );
+  }
+
+  if (!room) {
+    return (
+      <HostLobbyStatusCard
+        title="No Active Room"
+        message="Create a private auction room from your dashboard to open the Host Arena Lobby."
+      />
+    );
+  }
+
+  if (room.status === 'CLOSED' || room.status === 'COMPLETED' || room.status === 'CLEANUP') {
+    return (
+      <HostLobbyStatusCard
+        title="Room Closed"
+        message={`"${room.roomName}" (#${room.roomCode}) is no longer active.`}
+      />
+    );
+  }
+
+  if (room.role !== 'HOST') {
+    return (
+      <HostLobbyStatusCard
+        title="Host Access Required"
+        message="Only the room host can open the Host Arena Lobby controls."
+      />
+    );
+  }
+
+  const displayRoomCode = `#${room.roomCode}`;
 
   const handleCopyCode = () => {
     try {
-      navigator.clipboard?.writeText(ROOM_CODE);
+      navigator.clipboard?.writeText(displayRoomCode);
     } catch {
       // Clipboard may be blocked in non-secure contexts.
     }
-    showToast(`COPIED TO CLIPBOARD · ${ROOM_CODE}`);
+    showToast(`COPIED TO CLIPBOARD · ${displayRoomCode}`);
   };
 
-  const handleSimulateReady = () => {
-    const nextSimulated = !simulated;
-    setSimulated(nextSimulated);
-    setSlots((prev) =>
-      prev.map((slot) => {
-        if (slot.owner !== '@neha_r') return slot;
-        return nextSimulated
-          ? { ...slot, team: 'Royal Strikers', abbr: 'RS', color: 'emerald', ready: true }
-          : { ...slot, team: 'Setting up...', abbr: '?', color: null, ready: false };
-      })
-    );
-  };
-
-  const handleRequestAction = (request, action) => {
-    if (action === 'accept') {
-      if (slots.length < 10) {
-        const nextSlotId = slots.length + 1;
-        setSlots((prev) => [
-          ...prev,
-          {
-            id: nextSlotId,
-            occupied: true,
-            owner: request.user,
-            team: 'Setting up...',
-            abbr: request.abbr,
-            color: request.color,
-            role: 'PLAYER',
-            ready: false,
-          },
-        ]);
-        setActiveIndex(slots.length);
-        showToast(`ADMITTED ${request.user} TO SLOT #${nextSlotId}`);
+  const handleRequestAction = async (request, action) => {
+    if (busyRequestId) return;
+    setBusyRequestId(request.id);
+    try {
+      if (action === 'accept') {
+        const result = await acceptJoinRequest({
+          roomIdentifier: room.roomCode,
+          requestId: request.id,
+        }).unwrap();
+        const nextLen = result?.data?.room?.participants?.length || slots.length + 1;
+        setActiveIndex(Math.max(0, nextLen - 1));
+        showToast(`ADMITTED @${request.username} TO SLOT #${nextLen}`);
       } else {
-        showToast('ARENA FULL (10/10 FRANCHISES)');
+        await rejectJoinRequest({
+          roomIdentifier: room.roomCode,
+          requestId: request.id,
+        }).unwrap();
+        showToast(`DECLINED @${request.username}`);
       }
-    } else {
-      showToast(`DECLINED ${request.user}`);
+    } catch (err) {
+      showToast(getApiError(err, 'Unable to process join request.'));
+    } finally {
+      setBusyRequestId(null);
     }
-    setRequests((prev) => prev.filter((item) => item.id !== request.id));
   };
 
-  const handleConfirmRemove = () => {
-    if (removeTargetIdx === null || !slots[removeTargetIdx]) {
+  const handleConfirmRemove = async () => {
+    if (removeTargetIdx === null || !slots[removeTargetIdx] || isRemoving) {
       setRemoveTargetIdx(null);
       return;
     }
-    const targetOwner = slots[removeTargetIdx].owner;
-    const nextSlots = slots
-      .filter((_, idx) => idx !== removeTargetIdx)
-      .map((slot, idx) => ({ ...slot, id: idx + 1 }));
-    setSlots(nextSlots);
-    setActiveIndex((prev) => (prev >= nextSlots.length ? Math.max(0, nextSlots.length - 1) : prev));
-    setRemoveTargetIdx(null);
-    showToast(`REMOVED ${targetOwner} FROM ARENA`);
+    const target = slots[removeTargetIdx];
+    setIsRemoving(true);
+    try {
+      await removeParticipant({
+        roomIdentifier: room.roomCode,
+        participantUserId: target.userId,
+      }).unwrap();
+      setRemoveTargetIdx(null);
+      showToast(`REMOVED ${target.owner} FROM ARENA`);
+    } catch (err) {
+      showToast(getApiError(err, 'Unable to remove participant.'));
+    } finally {
+      setIsRemoving(false);
+    }
+  };
+
+  const handleConfirmCloseRoom = async () => {
+    if (isClosingRoom) return;
+    try {
+      await closeRoom(room.roomCode).unwrap();
+      setShowCloseModal(false);
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      setShowCloseModal(false);
+      showToast(getApiError(err, 'Unable to close room right now.'));
+    }
+  };
+
+  const handleStartAuction = async () => {
+    if (!canStart || isStartingAuction) return;
+    try {
+      await startAuction(room.roomCode).unwrap();
+      navigate(`/rooms/${room.roomCode}/auction`, { replace: true });
+    } catch (err) {
+      showToast(getApiError(err, 'Unable to start the auction right now.'));
+    }
   };
 
   const removeTarget = removeTargetIdx !== null ? slots[removeTargetIdx] : null;
+  const startLabelText = canStart
+    ? `${readyCount}/${totalCount} LOCKED IN • ALL CHALLENGERS READY`
+    : totalCount < minParticipants
+      ? `${totalCount}/${minParticipants} MIN PLAYERS • WAITING FOR MORE`
+      : `${readyCount}/${totalCount} LOCKED IN • WAITING FOR ${unreadyOwners.join(', ')}`;
 
   return (
     <div className="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col relative overflow-x-clip bg-[#050912] text-[#F8FAFC] font-body">
@@ -139,13 +316,13 @@ function HostLobbyPage() {
       />
 
       <ArenaHudHeader
-        roomName="CHAMPIONS NIGHT"
-        hostUsername="@harshad"
+        roomName={room.roomName.toUpperCase()}
+        hostUsername={`@${room.hostUsername}`}
         slots={slots}
         readyCount={readyCount}
         totalCount={totalCount}
         isHost
-        onCloseRoom={() => showToast(`ROOM ${ROOM_CODE} CLOSED BY HOST`)}
+        onCloseRoom={() => setShowCloseModal(true)}
       />
 
       <main className="relative z-10 flex-1 min-h-0 flex flex-col justify-between max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-2.5 sm:py-3.5 gap-3">
@@ -166,7 +343,7 @@ function HostLobbyPage() {
           className="relative z-30 shrink-0 grid grid-cols-1 lg:grid-cols-[1fr_1.15fr_1fr] gap-3.5 items-stretch"
           aria-label="Host Command Dock"
         >
-          {/* Left: Party Keycard (Room Code Only — No Invite Link) */}
+          {/* Left: Party Keycard (Room Code Only) */}
           <div className="chamfer-lg bg-[#08101E]/90 backdrop-blur-md border border-[#00D4FF]/35 p-3.5 sm:p-4 shadow-2xl flex flex-col justify-between gap-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[11px] text-[#00D4FF] uppercase tracking-widest">
@@ -184,7 +361,7 @@ function HostLobbyPage() {
               <div>
                 <span className="font-mono text-[11px] text-[#94A3B8] block">ARENA CODE</span>
                 <span className="font-mono text-[26px] font-bold text-[#00D4FF] code-glow tabular-nums leading-none">
-                  {ROOM_CODE}
+                  {displayRoomCode}
                 </span>
               </div>
               <button
@@ -200,21 +377,12 @@ function HostLobbyPage() {
             </div>
           </div>
 
-          {/* Center: Start Auction Dock */}
+          {/* Center: Start Auction Dock (No Simulate All Ready Button) */}
           <div className="chamfer-lg bg-[#08101E]/92 backdrop-blur-md border border-[#00D4FF]/45 px-4 sm:px-5 py-3.5 sm:py-4 shadow-2xl flex flex-col justify-between gap-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[11px] text-[#CBD5E1] uppercase tracking-wider truncate">
-                {canStart
-                  ? `${readyCount}/${totalCount} LOCKED IN • ALL CHALLENGERS READY`
-                  : `${readyCount}/${totalCount} LOCKED IN • WAITING FOR ${unreadyOwners.join(', ') || 'PLAYERS'}`}
+                {startLabelText}
               </span>
-              <button
-                type="button"
-                onClick={handleSimulateReady}
-                className="font-mono text-[11px] text-[#00D4FF] hover:underline shrink-0"
-              >
-                {simulated ? 'Reset @neha_r' : 'Simulate All Ready'}
-              </button>
             </div>
 
             <div
@@ -235,24 +403,22 @@ function HostLobbyPage() {
 
             <button
               type="button"
-              disabled={!canStart}
-              onClick={() => {
-                if (canStart) showToast(`LAUNCHING LIVE AUCTION STAGE ${ROOM_CODE}`);
-              }}
+              disabled={!canStart || isStartingAuction}
+              onClick={handleStartAuction}
               className={
                 canStart
-                  ? 'chamfer-md w-full py-3 px-6 btn-start-ready cursor-pointer font-headline text-[19px] uppercase tracking-widest inline-flex items-center justify-center gap-2.5 transition-all'
+                  ? 'chamfer-md w-full py-3 px-6 btn-start-ready cursor-pointer font-headline text-[19px] uppercase tracking-widest inline-flex items-center justify-center gap-2.5 transition-all disabled:opacity-60'
                   : 'chamfer-md w-full py-3 px-6 bg-[#141E33] border border-[#38BDF8]/25 text-[#94A3B8] cursor-not-allowed font-headline text-[19px] uppercase tracking-widest inline-flex items-center justify-center gap-2.5 transition-all'
               }
             >
               <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
                 {canStart ? 'gavel' : 'lock'}
               </span>
-              <span>START AUCTION</span>
+              <span>{isStartingAuction ? 'STARTING...' : 'START AUCTION'}</span>
             </button>
           </div>
 
-          {/* Right: Incoming Requests (Code Only) */}
+          {/* Right: Incoming Requests */}
           <aside className="chamfer-lg bg-[#08101E]/90 backdrop-blur-md border border-[#00D4FF]/35 p-3.5 sm:p-4 shadow-2xl flex flex-col justify-between gap-2">
             <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#38BDF8]/20">
               <span className="font-headline text-[15px] text-[#F8FAFC] uppercase tracking-wider">
@@ -268,58 +434,63 @@ function HostLobbyPage() {
                 NO PENDING REQUESTS
               </div>
             ) : (
-              <div className="space-y-1.5">
-                {requests.map((request) => (
-                  <div
-                    key={request.id}
-                    className="relative overflow-hidden bg-[#0B1528] border border-[#00D4FF]/30 chamfer-md px-3 py-1.5 flex items-center justify-between gap-2"
-                  >
-                    <div className="sonar-bar absolute left-0 top-0 bottom-0 w-1 bg-[#00D4FF]" />
-                    <div className="flex items-center gap-2 min-w-0 pl-1.5">
-                      <div className="w-7 h-7 hex-badge bg-[#162642] text-[#00D4FF] font-headline text-[12px] inline-flex items-center justify-center shrink-0">
-                        {request.abbr}
+              <div className="space-y-1.5 max-h-[116px] overflow-y-auto pr-1">
+                {requests.map((request) => {
+                  const isBusy = busyRequestId === request.id;
+                  return (
+                    <div
+                      key={request.id}
+                      className="relative overflow-hidden bg-[#0B1528] border border-[#00D4FF]/30 chamfer-md px-3 py-1.5 flex items-center justify-between gap-2"
+                    >
+                      <div className="sonar-bar absolute left-0 top-0 bottom-0 w-1 bg-[#00D4FF]" />
+                      <div className="flex items-center gap-2 min-w-0 pl-1.5">
+                        <div className="w-7 h-7 hex-badge bg-[#162642] text-[#00D4FF] font-headline text-[12px] inline-flex items-center justify-center shrink-0">
+                          {getRequestInitials(request.fullName, request.username)}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-mono text-[12px] text-[#F8FAFC] truncate leading-tight">
+                            @{request.username}
+                          </p>
+                          <p className="font-body text-[11px] text-[#CBD5E1] truncate leading-tight">
+                            Via Code
+                          </p>
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <p className="font-mono text-[12px] text-[#F8FAFC] truncate leading-tight">
-                          {request.user}
-                        </p>
-                        <p className="font-body text-[11px] text-[#CBD5E1] truncate leading-tight">
-                          Via Code
-                        </p>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleRequestAction(request, 'accept')}
+                          className="chamfer-sm py-1 px-2.5 bg-[#00E676] text-[#041A14] hover:brightness-110 disabled:opacity-60 font-mono text-[11px] uppercase font-bold transition-all"
+                        >
+                          ACCEPT
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleRequestAction(request, 'reject')}
+                          className="chamfer-sm py-1 px-2.5 bg-[#FF3B5C]/15 border border-[#FF3B5C]/60 text-[#FF3B5C] hover:bg-[#FF3B5C] hover:text-white disabled:opacity-60 font-mono text-[11px] uppercase transition-all"
+                        >
+                          REJECT
+                        </button>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleRequestAction(request, 'accept')}
-                        className="chamfer-sm py-1 px-2.5 bg-[#00E676] text-[#041A14] hover:brightness-110 font-mono text-[11px] uppercase font-bold transition-all"
-                      >
-                        ACCEPT
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRequestAction(request, 'reject')}
-                        className="chamfer-sm py-1 px-2.5 bg-[#FF3B5C]/15 border border-[#FF3B5C]/60 text-[#FF3B5C] hover:bg-[#FF3B5C] hover:text-white font-mono text-[11px] uppercase transition-all"
-                      >
-                        REJECT
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </aside>
         </section>
       </main>
 
-      {/* Remove Confirmation Modal */}
+      {/* Remove Participant Confirmation Modal */}
       {removeTarget && (
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="remove-modal-title"
           onClick={(event) => {
-            if (event.target === event.currentTarget) setRemoveTargetIdx(null);
+            if (event.target === event.currentTarget && !isRemoving) setRemoveTargetIdx(null);
           }}
           className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/80 backdrop-blur-sm"
         >
@@ -338,6 +509,7 @@ function HostLobbyPage() {
             <div className="flex items-center justify-end gap-2.5 pt-2">
               <button
                 type="button"
+                disabled={isRemoving}
                 onClick={() => setRemoveTargetIdx(null)}
                 className="chamfer-sm px-4 py-2 bg-[#141E33] border border-[#38BDF8]/30 text-[#F8FAFC] font-mono text-[12px] uppercase"
               >
@@ -345,10 +517,56 @@ function HostLobbyPage() {
               </button>
               <button
                 type="button"
+                disabled={isRemoving}
                 onClick={handleConfirmRemove}
-                className="chamfer-sm px-4 py-2 bg-[#FF3B5C] text-white font-mono text-[12px] uppercase hover:brightness-110"
+                className="chamfer-sm px-4 py-2 bg-[#FF3B5C] text-white font-mono text-[12px] uppercase hover:brightness-110 disabled:opacity-60"
               >
-                REMOVE
+                {isRemoving ? 'REMOVING...' : 'REMOVE'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Close Room Confirmation Modal */}
+      {showCloseModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="close-modal-title"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !isClosingRoom) setShowCloseModal(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/80 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-sm chamfer-lg bg-[#08101E] border border-[#FF3B5C]/60 p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center gap-2.5">
+              <span className="material-symbols-outlined text-[20px] text-[#FF3B5C]" aria-hidden="true">
+                power_settings_new
+              </span>
+              <h2 id="close-modal-title" className="font-headline text-[20px] text-[#F8FAFC] uppercase">
+                CLOSE ROOM?
+              </h2>
+            </div>
+            <p className="font-body text-[15px] text-[#CBD5E1]">
+              Close &ldquo;{room.roomName}&rdquo; ({displayRoomCode})? All pending requests will be cancelled and seated players removed.
+            </p>
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={isClosingRoom}
+                onClick={() => setShowCloseModal(false)}
+                className="chamfer-sm px-4 py-2 bg-[#141E33] border border-[#38BDF8]/30 text-[#F8FAFC] font-mono text-[12px] uppercase"
+              >
+                CANCEL
+              </button>
+              <button
+                type="button"
+                disabled={isClosingRoom}
+                onClick={handleConfirmCloseRoom}
+                className="chamfer-sm px-4 py-2 bg-[#FF3B5C] text-white font-mono text-[12px] uppercase hover:brightness-110 disabled:opacity-60"
+              >
+                {isClosingRoom ? 'CLOSING...' : 'CLOSE ROOM'}
               </button>
             </div>
           </div>

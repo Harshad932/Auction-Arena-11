@@ -583,9 +583,9 @@
 
         <p id="create-room-feedback" class="hidden font-body text-label-md text-success" data-design-text-token="label-md"></p>
 
-        <button type="submit" class="btn-gaming btn-gaming-primary w-full py-3 px-gutter-lg rounded-DEFAULT text-on-primary-container font-body text-label-lg inline-flex items-center justify-center gap-2">
+        <button id="create-room-submit-btn" type="submit" class="btn-gaming btn-gaming-primary w-full py-3 px-gutter-lg rounded-DEFAULT text-on-primary-container font-body text-label-lg inline-flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed">
           <span class="material-symbols-outlined text-title-md relative z-10" aria-hidden="true">rocket_launch</span>
-          <span class="relative z-10" data-design-text-token="label-lg">Launch Private Room</span>
+          <span id="create-room-submit-label" class="relative z-10" data-design-text-token="label-lg">Launch Private Room</span>
         </button>
       </form>
     </div>

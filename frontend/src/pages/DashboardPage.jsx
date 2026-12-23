@@ -5,6 +5,7 @@ import dashboardMarkup from './dashboardMarkup.html?raw';
 import { useLogoutUserMutation } from '../features/auth/authApi';
 import { clearCredentials, selectCurrentUser } from '../features/auth/authSlice';
 import { useChangePasswordMutation, useGetMyProfileQuery } from '../features/users/usersApi';
+import { useCreateRoomMutation } from '../features/rooms/roomsApi';
 import { useHomepageMotion } from '../hooks/useHomepageMotion';
 
 function getInitials(fullName, username) {
@@ -44,6 +45,9 @@ function DashboardPage() {
   const [changePassword] = useChangePasswordMutation();
   const changePasswordRef = useRef(changePassword);
   changePasswordRef.current = changePassword;
+  const [createRoom] = useCreateRoomMutation();
+  const createRoomRef = useRef(createRoom);
+  createRoomRef.current = createRoom;
 
   const { data: profileResponse } = useGetMyProfileQuery();
   const profile = profileResponse?.data?.user || currentUser;
@@ -395,9 +399,13 @@ function DashboardPage() {
       updateHostPreview();
     });
 
-    listen(createForm, 'submit', (event) => {
+    const createRoomSubmitBtn = byId('create-room-submit-btn');
+    const createRoomSubmitLabel = byId('create-room-submit-label');
+    let isCreatingRoom = false;
+
+    listen(createForm, 'submit', async (event) => {
       event.preventDefault();
-      if (!createFeedback) return;
+      if (!createFeedback || isCreatingRoom) return;
 
       const roomName = roomNameInput?.value.trim() || '';
       const franchiseName = franchiseNameInput?.value.trim() || '';
@@ -429,8 +437,41 @@ function DashboardPage() {
         return;
       }
 
-      createFeedback.classList.add('text-success');
-      createFeedback.textContent = `Private room "${roomName}" ready — ${franchiseName} (${abbreviation}) locked in ${selectedColourName}.`;
+      isCreatingRoom = true;
+      createFeedback.classList.add('hidden');
+      if (createRoomSubmitBtn) createRoomSubmitBtn.disabled = true;
+      if (createRoomSubmitLabel) createRoomSubmitLabel.textContent = 'Launching Room...';
+
+      try {
+        const response = await createRoomRef.current({
+          roomName,
+          franchiseName,
+          abbreviation,
+          teamColour: selectedColour,
+        }).unwrap();
+
+        const createdRoom = response?.data?.room;
+        if (createdRoom?.roomCode) {
+          closeModal('create-room-modal');
+          navigate(`/rooms/${createdRoom.roomCode}`);
+        } else {
+          createFeedback.classList.remove('hidden');
+          createFeedback.classList.add('text-error');
+          createFeedback.textContent = 'Room was created, but no room code was returned.';
+        }
+      } catch (err) {
+        const errorMessage =
+          err?.data?.error?.details?.[0]?.message ||
+          err?.data?.message ||
+          'Unable to create room right now. Please try again.';
+        createFeedback.classList.remove('hidden');
+        createFeedback.classList.add('text-error');
+        createFeedback.textContent = errorMessage;
+      } finally {
+        isCreatingRoom = false;
+        if (createRoomSubmitBtn) createRoomSubmitBtn.disabled = false;
+        if (createRoomSubmitLabel) createRoomSubmitLabel.textContent = 'Launch Private Room';
+      }
     });
 
     const currentPasswordInput = byId('current-pw-input');
