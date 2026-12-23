@@ -3,9 +3,16 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import dashboardMarkup from './dashboardMarkup.html?raw';
 import { useLogoutUserMutation } from '../features/auth/authApi';
-import { clearCredentials, selectCurrentUser } from '../features/auth/authSlice';
+import { clearCredentials, selectAccessToken, selectCurrentUser } from '../features/auth/authSlice';
 import { useChangePasswordMutation, useGetMyProfileQuery } from '../features/users/usersApi';
-import { useCreateRoomMutation, useGetCurrentRoomQuery } from '../features/rooms/roomsApi';
+import {
+  useCancelJoinRequestMutation,
+  useCreateJoinRequestMutation,
+  useCreateRoomMutation,
+  useGetCurrentRoomQuery,
+  useGetMyPendingJoinRequestQuery,
+} from '../features/rooms/roomsApi';
+import { connectSocketWithToken, socket } from '../services/socket/socketClient';
 import { useHomepageMotion } from '../hooks/useHomepageMotion';
 
 function getInitials(fullName, username) {
@@ -41,6 +48,7 @@ function DashboardPage() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const currentUser = useSelector(selectCurrentUser);
+  const accessToken = useSelector(selectAccessToken);
   const [logoutUser] = useLogoutUserMutation();
   const [changePassword] = useChangePasswordMutation();
   const changePasswordRef = useRef(changePassword);
@@ -48,6 +56,12 @@ function DashboardPage() {
   const [createRoom] = useCreateRoomMutation();
   const createRoomRef = useRef(createRoom);
   createRoomRef.current = createRoom;
+  const [createJoinRequest] = useCreateJoinRequestMutation();
+  const createJoinRequestRef = useRef(createJoinRequest);
+  createJoinRequestRef.current = createJoinRequest;
+  const [cancelJoinRequest] = useCancelJoinRequestMutation();
+  const cancelJoinRequestRef = useRef(cancelJoinRequest);
+  cancelJoinRequestRef.current = cancelJoinRequest;
 
   const { data: profileResponse } = useGetMyProfileQuery();
   const profile = profileResponse?.data?.user || currentUser;
@@ -56,6 +70,11 @@ function DashboardPage() {
   const activeRoom = currentRoomResponse?.data?.room || null;
   const activeRoomRef = useRef(activeRoom);
   activeRoomRef.current = activeRoom;
+
+  const { data: pendingReqResponse, refetch: refetchPendingRequest } = useGetMyPendingJoinRequestQuery();
+  const pendingJoinRequest = pendingReqResponse?.data?.request || null;
+  const pendingJoinRequestRef = useRef(pendingJoinRequest);
+  pendingJoinRequestRef.current = pendingJoinRequest;
 
   useHomepageMotion(rootRef);
 
@@ -103,10 +122,48 @@ function DashboardPage() {
   }, [profile]);
 
   useEffect(() => {
+    if (!accessToken) return undefined;
+    const sock = connectSocketWithToken(accessToken);
+    if (!sock) return undefined;
+
+    const handleRequestAccepted = (payload) => {
+      if (payload?.roomCode) {
+        navigate(`/rooms/${payload.roomCode}/participant`, { replace: true });
+      }
+    };
+
+    const handleRequestRejected = (payload) => {
+      refetchPendingRequest();
+      const root = rootRef.current;
+      const joinFeedback = root?.querySelector('#join-feedback');
+      if (joinFeedback) {
+        joinFeedback.classList.remove('hidden', 'text-success', 'text-secondary');
+        joinFeedback.classList.add('text-error');
+        joinFeedback.textContent = payload?.roomCode
+          ? `Your join request for #${payload.roomCode} was declined by the host.`
+          : 'Your join request was declined by the host.';
+      }
+    };
+
+    sock.on('room:requestAccepted', handleRequestAccepted);
+    sock.on('room:requestRejected', handleRequestRejected);
+
+    return () => {
+      sock.off('room:requestAccepted', handleRequestAccepted);
+      sock.off('room:requestRejected', handleRequestRejected);
+    };
+  }, [accessToken, navigate, refetchPendingRequest]);
+
+  useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
 
     const hasActiveRoom = Boolean(activeRoom);
+    const roomTargetPath = activeRoom
+      ? activeRoom.role === 'HOST'
+        ? `/rooms/${activeRoom.roomCode}`
+        : `/rooms/${activeRoom.roomCode}/participant`
+      : '/dashboard';
     const createBtn = root.querySelector('#open-create-room-btn');
     const joinBtn = root.querySelector('#join-room-submit-btn');
     const inviteInput = root.querySelector('#invite-code-input');
@@ -143,19 +200,44 @@ function DashboardPage() {
         `Already in #${activeRoom.roomCode} (${activeRoom.roomName}). `
       );
       const link = document.createElement('a');
-      link.href = `/rooms/${activeRoom.roomCode}`;
+      link.href = roomTargetPath;
       link.textContent = 'Return to room';
       link.className = `underline font-semibold ${linkClass}`;
       link.addEventListener('click', (event) => {
         event.preventDefault();
-        navigate(`/rooms/${activeRoom.roomCode}`);
+        navigate(roomTargetPath);
       });
       el.append(text, link);
     };
 
     renderActiveRoomNote(createNote, 'text-primary hover:text-on-surface');
     renderActiveRoomNote(joinNote, 'text-secondary hover:text-on-surface');
-  }, [activeRoom, navigate]);
+
+    // Show pending join request feedback across page reloads
+    const joinFeedback = root.querySelector('#join-feedback');
+    if (!hasActiveRoom && pendingJoinRequest && joinFeedback) {
+      joinFeedback.replaceChildren();
+      joinFeedback.classList.remove('hidden', 'text-error', 'text-success');
+      joinFeedback.classList.add('text-secondary');
+      const msg = document.createTextNode(
+        `Request pending for #${pendingJoinRequest.roomCode} (${pendingJoinRequest.roomName}) — waiting for host approval. `
+      );
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.textContent = 'Cancel';
+      cancelBtn.className = 'underline font-semibold text-error hover:text-on-surface';
+      cancelBtn.addEventListener('click', async () => {
+        try {
+          await cancelJoinRequestRef.current(pendingJoinRequest.id).unwrap();
+          joinFeedback.classList.add('hidden');
+          joinFeedback.textContent = '';
+        } catch {
+          // Keep message visible if cancel failed.
+        }
+      });
+      joinFeedback.append(msg, cancelBtn);
+    }
+  }, [activeRoom, navigate, pendingJoinRequest]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -299,15 +381,44 @@ function DashboardPage() {
     const joinForm = byId('join-room-form');
     const inviteInput = byId('invite-code-input');
     const joinFeedback = byId('join-feedback');
-    listen(joinForm, 'submit', (event) => {
+    const joinSubmitBtn = byId('join-room-submit-btn');
+    let isRequestingJoin = false;
+    listen(joinForm, 'submit', async (event) => {
       event.preventDefault();
-      if (activeRoomRef.current) return;
-      const invite = inviteInput.value.trim();
-      joinFeedback.classList.remove('hidden');
-      joinFeedback.textContent = invite
-        ? `Join request sent for ${invite} — awaiting host approval.`
-        : 'Enter a room code or invite link first.';
-      if (!invite) inviteInput.focus();
+      if (activeRoomRef.current || isRequestingJoin) return;
+      const roomCode = (inviteInput?.value || '').trim();
+      if (!joinFeedback) return;
+
+      joinFeedback.classList.remove('hidden', 'text-error', 'text-success', 'text-secondary');
+      if (!roomCode) {
+        joinFeedback.classList.add('text-error');
+        joinFeedback.textContent = 'Enter a room code first (e.g. AX-718).';
+        inviteInput?.focus();
+        return;
+      }
+
+      isRequestingJoin = true;
+      if (joinSubmitBtn) joinSubmitBtn.disabled = true;
+
+      try {
+        const res = await createJoinRequestRef.current({ roomCode }).unwrap();
+        const reqData = res?.data?.request;
+        joinFeedback.classList.add('text-secondary');
+        joinFeedback.textContent = reqData?.roomCode
+          ? `Join request sent for #${reqData.roomCode} (${reqData.roomName}) — waiting for host approval.`
+          : 'Join request sent — waiting for host approval.';
+        if (inviteInput) inviteInput.value = '';
+      } catch (err) {
+        const msg =
+          err?.data?.error?.details?.[0]?.message ||
+          err?.data?.message ||
+          'Unable to send join request right now.';
+        joinFeedback.classList.add('text-error');
+        joinFeedback.textContent = msg;
+      } finally {
+        isRequestingJoin = false;
+        if (joinSubmitBtn && !activeRoomRef.current) joinSubmitBtn.disabled = false;
+      }
     });
 
     const copyLabel = byId('copy-invite-label');

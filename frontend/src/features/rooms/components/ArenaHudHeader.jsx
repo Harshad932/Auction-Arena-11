@@ -52,6 +52,8 @@ function ArenaHudHeader({
   totalCount,
   isHost = false,
   onCloseRoom,
+  onLeaveRoom,
+  disableExit = false,
 }) {
   const circumference = 69.1;
   const allReady = totalCount >= 2 && readyCount === totalCount;
@@ -143,13 +145,26 @@ function ArenaHudHeader({
           {isHost ? (
             <button
               type="button"
+              disabled={disableExit}
               onClick={onCloseRoom}
-              className="chamfer-sm inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-[#FF3B5C]/15 border border-[#FF3B5C]/50 text-[#FF3B5C] hover:bg-[#FF3B5C] hover:text-white transition-colors font-mono text-[11px] sm:text-[12px] uppercase"
+              className="chamfer-sm inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-[#FF3B5C]/15 border border-[#FF3B5C]/50 text-[#FF3B5C] hover:bg-[#FF3B5C] hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors font-mono text-[11px] sm:text-[12px] uppercase"
             >
               <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                 power_settings_new
               </span>
               <span className="hidden sm:inline">CLOSE ROOM</span>
+            </button>
+          ) : onLeaveRoom ? (
+            <button
+              type="button"
+              disabled={disableExit}
+              onClick={onLeaveRoom}
+              className="chamfer-sm inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-[#FF3B5C]/15 border border-[#FF3B5C]/50 text-[#FF3B5C] hover:bg-[#FF3B5C] hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors font-mono text-[11px] sm:text-[12px] uppercase"
+            >
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                logout
+              </span>
+              <span className="hidden sm:inline">LEAVE</span>
             </button>
           ) : (
             <Link

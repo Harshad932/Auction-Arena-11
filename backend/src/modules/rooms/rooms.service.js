@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { prisma } from '../../config/prisma.js';
+import { emitToRoom, emitToUser } from '../../sockets/index.js';
 import { AppError } from '../../utils/AppError.js';
 import {
   ACTIVE_PARTICIPANT_STATUSES,
@@ -426,7 +427,20 @@ export async function acceptJoinRequest(hostUserId, rawIdentifier, requestId) {
     });
   });
 
-  return serializeRoom(updatedRoom, hostUserId);
+  const serialized = serializeRoom(updatedRoom, hostUserId);
+  const acceptedRequest = await prisma.roomJoinRequest.findUnique({
+    where: { id: requestId },
+    select: { userId: true },
+  });
+  if (acceptedRequest?.userId) {
+    emitToUser(acceptedRequest.userId, 'room:requestAccepted', {
+      roomCode: serialized.roomCode,
+      roomName: serialized.roomName,
+      roomId: serialized.id,
+    });
+  }
+  emitToRoom(serialized.id, 'room:updated', { roomCode: serialized.roomCode });
+  return serialized;
 }
 
 export async function rejectJoinRequest(hostUserId, rawIdentifier, requestId) {
@@ -464,7 +478,19 @@ export async function rejectJoinRequest(hostUserId, rawIdentifier, requestId) {
     });
   });
 
-  return serializeRoom(updatedRoom, hostUserId);
+  const serialized = serializeRoom(updatedRoom, hostUserId);
+  const rejectedRequest = await prisma.roomJoinRequest.findUnique({
+    where: { id: requestId },
+    select: { userId: true },
+  });
+  if (rejectedRequest?.userId) {
+    emitToUser(rejectedRequest.userId, 'room:requestRejected', {
+      roomCode: serialized.roomCode,
+      roomName: serialized.roomName,
+    });
+  }
+  emitToRoom(serialized.id, 'room:updated', { roomCode: serialized.roomCode });
+  return serialized;
 }
 
 export async function removeParticipant(hostUserId, rawIdentifier, participantUserId) {
@@ -516,7 +542,13 @@ export async function removeParticipant(hostUserId, rawIdentifier, participantUs
     });
   });
 
-  return serializeRoom(updatedRoom, hostUserId);
+  const serialized = serializeRoom(updatedRoom, hostUserId);
+  emitToUser(participantUserId, 'room:participantRemoved', {
+    roomCode: serialized.roomCode,
+    roomName: serialized.roomName,
+  });
+  emitToRoom(serialized.id, 'room:updated', { roomCode: serialized.roomCode });
+  return serialized;
 }
 
 export async function closeRoom(hostUserId, rawIdentifier) {
@@ -561,6 +593,11 @@ export async function closeRoom(hostUserId, rawIdentifier) {
       },
       include: ROOM_FULL_INCLUDE,
     });
+  });
+
+  emitToRoom(closedRoom.id, 'room:closed', {
+    roomCode: closedRoom.roomCode,
+    roomName: closedRoom.roomName,
   });
 
   return {
@@ -617,5 +654,401 @@ export async function startAuction(hostUserId, rawIdentifier) {
     });
   });
 
-  return serializeRoom(startedRoom, hostUserId);
+  const serialized = serializeRoom(startedRoom, hostUserId);
+  const startsAt = Date.now() + 3000;
+  emitToRoom(serialized.id, 'room:auctionStarting', {
+    roomCode: serialized.roomCode,
+    roomName: serialized.roomName,
+    countdownSeconds: 3,
+    startsAt,
+  });
+  return { ...serialized, countdownSeconds: 3, startsAt };
+}
+
+export async function createJoinRequest(userId, { roomCode }) {
+  const result = await prisma.$transaction(async (tx) => {
+    await acquireUserRoomLock(tx, userId);
+    await ensureUserHasNoActiveRoom(tx, userId);
+
+    const room = await tx.room.findFirst({
+      where: {
+        roomCode: { equals: roomCode.toUpperCase(), mode: 'insensitive' },
+      },
+      include: {
+        participants: {
+          where: { status: { in: ACTIVE_PARTICIPANT_STATUSES } },
+          select: { id: true, userId: true },
+        },
+      },
+    });
+
+    if (!room) {
+      throw new AppError(404, `No room found with code #${roomCode.toUpperCase()}.`, 'ROOM_NOT_FOUND');
+    }
+
+    if (room.status !== 'WAITING' && room.status !== 'READY') {
+      throw new AppError(
+        409,
+        'This room is no longer accepting join requests.',
+        'ROOM_NOT_ACCEPTING_REQUESTS'
+      );
+    }
+
+    if (room.participants.some((p) => p.userId === userId)) {
+      throw new AppError(409, 'You are already a member of this room.', 'ALREADY_IN_ROOM');
+    }
+
+    if (room.participants.length >= room.maxParticipants) {
+      throw new AppError(409, 'This room is full (10/10 franchises).', 'ROOM_FULL');
+    }
+
+    const existingPending = await tx.roomJoinRequest.findFirst({
+      where: {
+        roomId: room.id,
+        userId,
+        status: 'PENDING',
+      },
+    });
+
+    if (existingPending) {
+      throw new AppError(
+        409,
+        `You already have a pending join request for #${room.roomCode}.`,
+        'JOIN_REQUEST_PENDING'
+      );
+    }
+
+    // Cancel any older pending request this user had for a different room.
+    await tx.roomJoinRequest.updateMany({
+      where: {
+        userId,
+        status: 'PENDING',
+      },
+      data: {
+        status: 'CANCELLED',
+        respondedAt: new Date(),
+      },
+    });
+
+    const createdRequest = await tx.roomJoinRequest.create({
+      data: {
+        roomId: room.id,
+        userId,
+        status: 'PENDING',
+      },
+      include: {
+        user: {
+          select: { id: true, username: true, fullName: true },
+        },
+        room: {
+          select: { id: true, roomCode: true, roomName: true, hostUserId: true },
+        },
+      },
+    });
+
+    return createdRequest;
+  });
+
+  emitToUser(result.room.hostUserId, 'room:joinRequest', {
+    roomCode: result.room.roomCode,
+    roomId: result.room.id,
+    request: {
+      id: result.id,
+      userId: result.userId,
+      username: result.user?.username || 'player',
+      fullName: result.user?.fullName || result.user?.username || 'Player',
+      requestedAt: result.requestedAt,
+    },
+  });
+  emitToRoom(result.room.id, 'room:updated', { roomCode: result.room.roomCode });
+
+  return {
+    id: result.id,
+    roomId: result.room.id,
+    roomCode: result.room.roomCode,
+    roomName: result.room.roomName,
+    status: result.status,
+    requestedAt: result.requestedAt,
+  };
+}
+
+export async function getMyPendingJoinRequest(userId) {
+  const request = await prisma.roomJoinRequest.findFirst({
+    where: {
+      userId,
+      status: 'PENDING',
+      room: {
+        status: { in: ['WAITING', 'READY'] },
+      },
+    },
+    orderBy: { requestedAt: 'desc' },
+    include: {
+      room: {
+        select: { id: true, roomCode: true, roomName: true, status: true },
+      },
+    },
+  });
+
+  if (!request) return null;
+
+  return {
+    id: request.id,
+    roomId: request.room.id,
+    roomCode: request.room.roomCode,
+    roomName: request.room.roomName,
+    status: request.status,
+    requestedAt: request.requestedAt,
+  };
+}
+
+export async function cancelJoinRequest(userId, requestId) {
+  const request = await prisma.roomJoinRequest.findFirst({
+    where: {
+      id: requestId,
+      userId,
+      status: 'PENDING',
+    },
+    include: {
+      room: { select: { id: true, roomCode: true } },
+    },
+  });
+
+  if (!request) {
+    throw new AppError(404, 'Pending join request not found.', 'JOIN_REQUEST_NOT_FOUND');
+  }
+
+  await prisma.roomJoinRequest.update({
+    where: { id: request.id },
+    data: {
+      status: 'CANCELLED',
+      respondedAt: new Date(),
+      respondedBy: userId,
+    },
+  });
+
+  emitToRoom(request.room.id, 'room:updated', { roomCode: request.room.roomCode });
+  return { id: request.id, roomCode: request.room.roomCode, status: 'CANCELLED' };
+}
+
+export async function leaveRoom(userId, rawIdentifier) {
+  const result = await prisma.$transaction(async (tx) => {
+    const room = await findRoomByIdentifier(tx, rawIdentifier);
+
+    if (room.hostUserId === userId) {
+      throw new AppError(
+        400,
+        'The host cannot leave using Leave Room. Use Close Room instead.',
+        'HOST_CANNOT_LEAVE'
+      );
+    }
+
+    const participant = await tx.roomParticipant.findUnique({
+      where: {
+        roomId_userId: {
+          roomId: room.id,
+          userId,
+        },
+      },
+      include: { franchise: true },
+    });
+
+    if (!participant || !ACTIVE_PARTICIPANT_STATUSES.includes(participant.status)) {
+      throw new AppError(404, 'You are not an active participant in this room.', 'NOT_ROOM_MEMBER');
+    }
+
+    if (participant.franchise && (room.status === 'WAITING' || room.status === 'READY')) {
+      await tx.franchise.delete({
+        where: { id: participant.franchise.id },
+      });
+    }
+
+    await tx.roomParticipant.update({
+      where: { id: participant.id },
+      data: {
+        status: 'LEFT',
+        ready: false,
+      },
+    });
+
+    return { id: room.id, roomCode: room.roomCode, roomName: room.roomName };
+  });
+
+  emitToRoom(result.id, 'room:updated', { roomCode: result.roomCode });
+  return result;
+}
+
+export async function saveParticipantFranchise(
+  userId,
+  rawIdentifier,
+  { teamName, abbreviation, teamColour, ready = true }
+) {
+  let updatedRoom;
+  try {
+    updatedRoom = await prisma.$transaction(async (tx) => {
+      const room = await findRoomByIdentifier(tx, rawIdentifier);
+
+      if (room.status !== 'WAITING' && room.status !== 'READY') {
+        throw new AppError(
+          409,
+          'Franchise cannot be modified after the auction has started.',
+          'AUCTION_ALREADY_STARTED'
+        );
+      }
+
+      const participant = await tx.roomParticipant.findUnique({
+        where: {
+          roomId_userId: {
+            roomId: room.id,
+            userId,
+          },
+        },
+        include: { franchise: true },
+      });
+
+      if (!participant || !ACTIVE_PARTICIPANT_STATUSES.includes(participant.status)) {
+        throw new AppError(403, 'You are not an active member of this room.', 'NOT_ROOM_MEMBER');
+      }
+
+      // First-come, first-served uniqueness check (excluding this participant's own franchise).
+      const conflictingColour = await tx.franchise.findFirst({
+        where: {
+          roomId: room.id,
+          teamColour: { equals: teamColour, mode: 'insensitive' },
+          participantId: { not: participant.id },
+        },
+      });
+      if (conflictingColour) {
+        throw new AppError(
+          409,
+          'That team colour has already been claimed by another player.',
+          'TEAM_COLOUR_UNAVAILABLE',
+          [{ field: 'teamColour', message: 'That team colour is already taken.' }]
+        );
+      }
+
+      const conflictingAbbr = await tx.franchise.findFirst({
+        where: {
+          roomId: room.id,
+          abbreviation: { equals: abbreviation, mode: 'insensitive' },
+          participantId: { not: participant.id },
+        },
+      });
+      if (conflictingAbbr) {
+        throw new AppError(
+          409,
+          `The abbreviation "${abbreviation}" is already taken in this room.`,
+          'ABBREVIATION_UNAVAILABLE',
+          [{ field: 'abbreviation', message: 'That abbreviation is already taken.' }]
+        );
+      }
+
+      if (participant.franchise) {
+        await tx.franchise.update({
+          where: { id: participant.franchise.id },
+          data: {
+            teamName,
+            abbreviation,
+            teamColour,
+          },
+        });
+      } else {
+        await tx.franchise.create({
+          data: {
+            roomId: room.id,
+            participantId: participant.id,
+            teamName,
+            abbreviation,
+            teamColour,
+            initialPurse: INITIAL_PURSE_RUPEES,
+            remainingPurse: INITIAL_PURSE_RUPEES,
+          },
+        });
+      }
+
+      await tx.roomParticipant.update({
+        where: { id: participant.id },
+        data: { ready },
+      });
+
+      return tx.room.findUnique({
+        where: { id: room.id },
+        include: ROOM_FULL_INCLUDE,
+      });
+    });
+  } catch (err) {
+    if (err?.code === 'P2002') {
+      const targetText = Array.isArray(err.meta?.target)
+        ? err.meta.target.join(' ').toLowerCase()
+        : String(err.meta?.target || '').toLowerCase();
+      if (targetText.includes('colour') || targetText.includes('color')) {
+        throw new AppError(
+          409,
+          'That team colour has already been claimed by another player.',
+          'TEAM_COLOUR_UNAVAILABLE'
+        );
+      }
+      if (targetText.includes('abbreviation')) {
+        throw new AppError(
+          409,
+          'That abbreviation is already taken in this room.',
+          'ABBREVIATION_UNAVAILABLE'
+        );
+      }
+    }
+    throw err;
+  }
+
+  const serialized = serializeRoom(updatedRoom, userId);
+  emitToRoom(serialized.id, 'room:updated', { roomCode: serialized.roomCode });
+  return serialized;
+}
+
+export async function setParticipantReady(userId, rawIdentifier, { ready }) {
+  const updatedRoom = await prisma.$transaction(async (tx) => {
+    const room = await findRoomByIdentifier(tx, rawIdentifier);
+
+    if (room.status !== 'WAITING' && room.status !== 'READY') {
+      throw new AppError(
+        409,
+        'Ready status cannot be changed after the auction has started.',
+        'AUCTION_ALREADY_STARTED'
+      );
+    }
+
+    const participant = await tx.roomParticipant.findUnique({
+      where: {
+        roomId_userId: {
+          roomId: room.id,
+          userId,
+        },
+      },
+      include: { franchise: true },
+    });
+
+    if (!participant || !ACTIVE_PARTICIPANT_STATUSES.includes(participant.status)) {
+      throw new AppError(403, 'You are not an active member of this room.', 'NOT_ROOM_MEMBER');
+    }
+
+    if (ready && !participant.franchise) {
+      throw new AppError(
+        400,
+        'Please lock your franchise name, abbreviation, and team colour before marking Ready.',
+        'FRANCHISE_REQUIRED'
+      );
+    }
+
+    await tx.roomParticipant.update({
+      where: { id: participant.id },
+      data: { ready },
+    });
+
+    return tx.room.findUnique({
+      where: { id: room.id },
+      include: ROOM_FULL_INCLUDE,
+    });
+  });
+
+  const serialized = serializeRoom(updatedRoom, userId);
+  emitToRoom(serialized.id, 'room:updated', { roomCode: serialized.roomCode });
+  return serialized;
 }

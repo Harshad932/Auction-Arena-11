@@ -88,3 +88,81 @@ export function validateCreateRoomInput(body) {
     teamColour,
   };
 }
+
+export function validateJoinRequestInput(body) {
+  ensureBodyObject(body);
+  const rawCode = typeof body.roomCode === 'string' ? body.roomCode : '';
+  const roomCode = normalizeRoomIdentifier(rawCode).toUpperCase();
+
+  if (!roomCode || roomCode.length < 3 || roomCode.length > 12) {
+    throw new AppError(
+      400,
+      'Please enter a valid room code (e.g. AX-718).',
+      'VALIDATION_ERROR',
+      [{ field: 'roomCode', message: 'Please enter a valid room code (e.g. AX-718).' }]
+    );
+  }
+
+  return { roomCode };
+}
+
+export function validateFranchiseInput(body) {
+  ensureBodyObject(body);
+
+  const details = [];
+  const teamName = typeof body.teamName === 'string'
+    ? body.teamName.trim()
+    : typeof body.franchiseName === 'string'
+      ? body.franchiseName.trim()
+      : '';
+  const abbreviation = typeof body.abbreviation === 'string'
+    ? body.abbreviation.trim().toUpperCase()
+    : '';
+  const teamColour = typeof body.teamColour === 'string'
+    ? body.teamColour.trim().toUpperCase()
+    : '';
+  const ready = typeof body.ready === 'boolean' ? body.ready : true;
+
+  if (!teamName) {
+    details.push({ field: 'teamName', message: 'Please enter your franchise name.' });
+  } else if (teamName.length < 2 || teamName.length > 40) {
+    details.push({
+      field: 'teamName',
+      message: 'Franchise name must be between 2 and 40 characters.',
+    });
+  }
+
+  if (!abbreviation) {
+    details.push({ field: 'abbreviation', message: 'Please enter a team abbreviation.' });
+  } else if (!ABBR_REGEX.test(abbreviation)) {
+    details.push({
+      field: 'abbreviation',
+      message: 'Abbreviation must be 2 to 4 uppercase letters or numbers.',
+    });
+  }
+
+  if (!teamColour) {
+    details.push({ field: 'teamColour', message: 'Please select a team colour.' });
+  } else if (!ALLOWED_COLOUR_HEX_SET.has(teamColour)) {
+    details.push({
+      field: 'teamColour',
+      message: 'Selected team colour is not in the allowed palette.',
+    });
+  }
+
+  if (details.length > 0) {
+    throw new AppError(400, details[0].message, 'VALIDATION_ERROR', details);
+  }
+
+  return { teamName, abbreviation, teamColour, ready };
+}
+
+export function validateReadyInput(body) {
+  ensureBodyObject(body);
+  if (typeof body.ready !== 'boolean') {
+    throw new AppError(400, 'Ready status must be true or false.', 'VALIDATION_ERROR', [
+      { field: 'ready', message: 'Ready status must be true or false.' },
+    ]);
+  }
+  return { ready: body.ready };
+}

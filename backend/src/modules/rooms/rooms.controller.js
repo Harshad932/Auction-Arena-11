@@ -1,15 +1,24 @@
 import {
   acceptJoinRequest,
+  cancelJoinRequest,
   closeRoom,
+  createJoinRequest,
   createRoom,
   getCurrentActiveRoom,
+  getMyPendingJoinRequest,
   getRoomByIdentifier,
+  leaveRoom,
   rejectJoinRequest,
   removeParticipant,
+  saveParticipantFranchise,
+  setParticipantReady,
   startAuction,
 } from './rooms.service.js';
 import {
   validateCreateRoomInput,
+  validateFranchiseInput,
+  validateJoinRequestInput,
+  validateReadyInput,
   validateUuidParam,
 } from './rooms.validation.js';
 
@@ -50,6 +59,50 @@ export async function getRoomController(req, res, next) {
       success: true,
       message: 'Room fetched successfully.',
       data: { room },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function createJoinRequestController(req, res, next) {
+  try {
+    const validatedData = validateJoinRequestInput(req.body);
+    const request = await createJoinRequest(req.user.id, validatedData);
+
+    return res.status(201).json({
+      success: true,
+      message: `Join request sent for #${request.roomCode}. Waiting for host approval.`,
+      data: { request },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function getMyPendingJoinRequestController(req, res, next) {
+  try {
+    const request = await getMyPendingJoinRequest(req.user.id);
+
+    return res.status(200).json({
+      success: true,
+      message: request ? 'Pending join request fetched.' : 'No pending join request.',
+      data: { request },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function cancelJoinRequestController(req, res, next) {
+  try {
+    const requestId = validateUuidParam(req.params.requestId, 'request ID');
+    const result = await cancelJoinRequest(req.user.id, requestId);
+
+    return res.status(200).json({
+      success: true,
+      message: 'Join request cancelled.',
+      data: { request: result },
     });
   } catch (err) {
     return next(err);
@@ -105,6 +158,58 @@ export async function removeParticipantController(req, res, next) {
   }
 }
 
+export async function leaveRoomController(req, res, next) {
+  try {
+    const result = await leaveRoom(req.user.id, req.params.roomIdentifier);
+
+    return res.status(200).json({
+      success: true,
+      message: 'You have left the room.',
+      data: { room: result },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function saveFranchiseController(req, res, next) {
+  try {
+    const validatedData = validateFranchiseInput(req.body);
+    const room = await saveParticipantFranchise(
+      req.user.id,
+      req.params.roomIdentifier,
+      validatedData
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: validatedData.ready ? 'Franchise locked and marked ready.' : 'Franchise saved.',
+      data: { room },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function setReadyController(req, res, next) {
+  try {
+    const validatedData = validateReadyInput(req.body);
+    const room = await setParticipantReady(
+      req.user.id,
+      req.params.roomIdentifier,
+      validatedData
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: validatedData.ready ? 'Marked ready.' : 'Marked not ready.',
+      data: { room },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 export async function closeRoomController(req, res, next) {
   try {
     const room = await closeRoom(req.user.id, req.params.roomIdentifier);
@@ -125,7 +230,7 @@ export async function startAuctionController(req, res, next) {
 
     return res.status(200).json({
       success: true,
-      message: 'Auction started.',
+      message: 'Auction starting in 3 seconds.',
       data: { room },
     });
   } catch (err) {

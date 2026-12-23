@@ -27,6 +27,28 @@ export const roomsApi = baseApi.injectEndpoints({
         { type: 'Room', id: roomIdentifier },
       ],
     }),
+    createJoinRequest: builder.mutation({
+      query: (payload) => ({
+        url: '/rooms/join-requests',
+        method: 'POST',
+        body: payload,
+      }),
+      invalidatesTags: ['Room'],
+    }),
+    getMyPendingJoinRequest: builder.query({
+      query: () => ({
+        url: '/rooms/join-requests/mine',
+        method: 'GET',
+      }),
+      providesTags: ['Room'],
+    }),
+    cancelJoinRequest: builder.mutation({
+      query: (requestId) => ({
+        url: `/rooms/join-requests/${encodeURIComponent(requestId)}`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: ['Room'],
+    }),
     acceptJoinRequest: builder.mutation({
       query: ({ roomIdentifier, requestId }) => ({
         url: `/rooms/${encodeURIComponent(roomIdentifier)}/join-requests/${encodeURIComponent(requestId)}/accept`,
@@ -45,6 +67,29 @@ export const roomsApi = baseApi.injectEndpoints({
       query: ({ roomIdentifier, participantUserId }) => ({
         url: `/rooms/${encodeURIComponent(roomIdentifier)}/participants/${encodeURIComponent(participantUserId)}`,
         method: 'DELETE',
+      }),
+      invalidatesTags: ['Room'],
+    }),
+    leaveRoom: builder.mutation({
+      query: (roomIdentifier) => ({
+        url: `/rooms/${encodeURIComponent(roomIdentifier)}/leave`,
+        method: 'POST',
+      }),
+      invalidatesTags: ['Room'],
+    }),
+    saveParticipantFranchise: builder.mutation({
+      query: ({ roomIdentifier, ...body }) => ({
+        url: `/rooms/${encodeURIComponent(roomIdentifier)}/franchise`,
+        method: 'PUT',
+        body,
+      }),
+      invalidatesTags: ['Room'],
+    }),
+    setParticipantReady: builder.mutation({
+      query: ({ roomIdentifier, ready }) => ({
+        url: `/rooms/${encodeURIComponent(roomIdentifier)}/ready`,
+        method: 'PATCH',
+        body: { ready },
       }),
       invalidatesTags: ['Room'],
     }),
@@ -69,9 +114,15 @@ export const {
   useCreateRoomMutation,
   useGetCurrentRoomQuery,
   useGetRoomByIdQuery,
+  useCreateJoinRequestMutation,
+  useGetMyPendingJoinRequestQuery,
+  useCancelJoinRequestMutation,
   useAcceptJoinRequestMutation,
   useRejectJoinRequestMutation,
   useRemoveParticipantMutation,
+  useLeaveRoomMutation,
+  useSaveParticipantFranchiseMutation,
+  useSetParticipantReadyMutation,
   useCloseRoomMutation,
   useStartAuctionMutation,
 } = roomsApi;

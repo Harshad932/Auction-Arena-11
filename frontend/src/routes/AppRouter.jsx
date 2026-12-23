@@ -112,6 +112,14 @@ function AppRouter() {
             }
           />
           <Route
+            path="/rooms/:roomCode/participant"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-[#050912]" aria-label="Loading participant lobby" />}>
+                <ParticipantLobbyPage />
+              </Suspense>
+            }
+          />
+          <Route
             path="/rooms/:roomCode/auction"
             element={
               <Suspense fallback={<div className="min-h-screen bg-[#050912]" aria-label="Loading auction" />}>

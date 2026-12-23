@@ -1,49 +1,285 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSelector } from 'react-redux';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { selectAccessToken, selectCurrentUser } from '../features/auth/authSlice';
 import {
-  ARENA_COLORS,
-  ARENA_COLOR_LIST,
-  INITIAL_PARTICIPANT_SLOTS,
-  TAKEN_COLOR_KEYS,
-} from '../features/rooms/arenaLobbyData';
+  useGetCurrentRoomQuery,
+  useGetRoomByIdQuery,
+  useLeaveRoomMutation,
+  useSaveParticipantFranchiseMutation,
+  useSetParticipantReadyMutation,
+} from '../features/rooms/roomsApi';
+import { ARENA_COLORS, ARENA_COLOR_LIST } from '../features/rooms/arenaLobbyData';
 import {
   ArenaBackdrop,
   ArenaHudHeader,
 } from '../features/rooms/components/ArenaHudHeader';
 import ArenaTotemStage from '../features/rooms/components/ArenaTotemStage';
+import AuctionCountdownOverlay from '../features/rooms/components/AuctionCountdownOverlay';
+import { connectSocketWithToken, socket } from '../services/socket/socketClient';
 
-const ROOM_CODE = '#AX-718';
+const HEX_TO_KEY = new Map(
+  ARENA_COLOR_LIST.map((colour) => [colour.hex.toUpperCase(), colour.key])
+);
+
+function generateAbbreviation(name) {
+  const words = (name || '')
+    .replace(/[^A-Za-z0-9\s]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return '';
+  if (words.length >= 2) {
+    return words
+      .slice(0, 4)
+      .map((word) => word[0])
+      .join('')
+      .toUpperCase();
+  }
+  return words[0].slice(0, 3).toUpperCase();
+}
+
+function ParticipantStatusCard({ title, message, actionLabel = 'Back to Dashboard', actionTo = '/dashboard' }) {
+  return (
+    <div className="min-h-screen bg-[#050912] text-[#F8FAFC] flex items-center justify-center p-6">
+      <div className="chamfer-lg bg-[#08101E] border border-[#00D4FF]/40 max-w-md w-full p-8 text-center space-y-4 shadow-2xl">
+        <h1 className="font-headline text-[24px] uppercase tracking-wide">{title}</h1>
+        <p className="font-body text-[15px] text-[#CBD5E1]">{message}</p>
+        <Link
+          to={actionTo}
+          className="chamfer-sm inline-flex items-center gap-2 px-5 py-2.5 bg-[#00D4FF]/15 border border-[#00D4FF]/50 text-[#00D4FF] hover:bg-[#00D4FF] hover:text-[#050912] transition-colors font-mono text-[12px] uppercase"
+        >
+          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+            arrow_back
+          </span>
+          {actionLabel}
+        </Link>
+      </div>
+    </div>
+  );
+}
 
 function ParticipantLobbyPage() {
-  const [slots, setSlots] = useState(INITIAL_PARTICIPANT_SLOTS);
-  const [activeIndex, setActiveIndex] = useState(3);
-  const [teamName, setTeamName] = useState('Royal Strikers');
-  const [teamAbbr, setTeamAbbr] = useState('RS');
+  const { roomCode } = useParams();
+  const navigate = useNavigate();
+  const accessToken = useSelector(selectAccessToken);
+  const currentUser = useSelector(selectCurrentUser);
+
+  const {
+    data: roomByCodeResponse,
+    isLoading: isLoadingByCode,
+    error: errorByCode,
+    refetch: refetchByCode,
+  } = useGetRoomByIdQuery(roomCode, { skip: !roomCode, pollingInterval: 5000 });
+
+  const {
+    data: currentRoomResponse,
+    isLoading: isLoadingCurrent,
+    error: errorCurrent,
+    refetch: refetchCurrent,
+  } = useGetCurrentRoomQuery(undefined, { skip: Boolean(roomCode), pollingInterval: 5000 });
+
+  const [saveFranchise, { isLoading: isSavingFranchise }] = useSaveParticipantFranchiseMutation();
+  const [setReady, { isLoading: isSettingReady }] = useSetParticipantReadyMutation();
+  const [leaveRoom, { isLoading: isLeaving }] = useLeaveRoomMutation();
+
+  const room = roomCode
+    ? roomByCodeResponse?.data?.room
+    : currentRoomResponse?.data?.room;
+  const isLoading = roomCode ? isLoadingByCode : isLoadingCurrent;
+  const queryError = roomCode ? errorByCode : errorCurrent;
+  const refetchRoom = roomCode ? refetchByCode : refetchCurrent;
+
+  const ownParticipant = useMemo(() => {
+    if (!room?.participants || !currentUser?.id) return null;
+    return room.participants.find((p) => p.userId === currentUser.id) || null;
+  }, [currentUser?.id, room?.participants]);
+
+  const takenColorKeys = useMemo(() => {
+    const taken = new Set();
+    (room?.participants || []).forEach((p) => {
+      if (p.userId === currentUser?.id) return;
+      const hex = p.franchise?.teamColour?.toUpperCase() || '';
+      const key = p.franchise?.colourKey || HEX_TO_KEY.get(hex);
+      if (key) taken.add(key);
+    });
+    return taken;
+  }, [currentUser?.id, room?.participants]);
+
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [teamName, setTeamName] = useState('');
+  const [teamAbbr, setTeamAbbr] = useState('');
+  const [abbrEdited, setAbbrEdited] = useState(false);
   const [selectedColor, setSelectedColor] = useState('emerald');
-  const [isReady, setIsReady] = useState(false);
+  const [didHydrateOwn, setDidHydrateOwn] = useState(false);
+  const [showLeaveModal, setShowLeaveModal] = useState(false);
+  const [countdown, setCountdown] = useState(null);
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
+  const countdownIntervalRef = useRef(null);
+  const isCountingDownRef = useRef(false);
+
+  const isStarting = countdown !== null;
+  const isReady = Boolean(ownParticipant?.franchise && ownParticipant?.ready);
+
+  // Hydrate form from persisted own franchise once loaded.
+  useEffect(() => {
+    if (!ownParticipant || didHydrateOwn) return;
+    if (ownParticipant.franchise) {
+      setTeamName(ownParticipant.franchise.teamName);
+      setTeamAbbr(ownParticipant.franchise.abbreviation);
+      setAbbrEdited(true);
+      const hex = ownParticipant.franchise.teamColour?.toUpperCase() || '';
+      const key = ownParticipant.franchise.colourKey || HEX_TO_KEY.get(hex);
+      if (key) setSelectedColor(key);
+    } else {
+      const firstOpen = ARENA_COLOR_LIST.find((c) => !takenColorKeys.has(c.key));
+      if (firstOpen) setSelectedColor(firstOpen.key);
+    }
+    const ownIdx = (room?.participants || []).findIndex((p) => p.userId === currentUser?.id);
+    if (ownIdx >= 0) setActiveIndex(ownIdx);
+    setDidHydrateOwn(true);
+  }, [currentUser?.id, didHydrateOwn, ownParticipant, room?.participants, takenColorKeys]);
+
+  // If another player claims our currently selected (unlocked) colour, auto-switch to the next open colour.
+  useEffect(() => {
+    if (isReady || !takenColorKeys.has(selectedColor)) return;
+    const nextOpen = ARENA_COLOR_LIST.find((c) => !takenColorKeys.has(c.key));
+    if (nextOpen) setSelectedColor(nextOpen.key);
+  }, [isReady, selectedColor, takenColorKeys]);
+
+  const slots = useMemo(() => {
+    return (room?.participants || []).map((p, idx) => {
+      const isYou = p.userId === currentUser?.id;
+      if (isYou && !isReady) {
+        const previewColor = takenColorKeys.has(selectedColor) ? null : selectedColor;
+        return {
+          id: idx + 1,
+          userId: p.userId,
+          occupied: true,
+          owner: `@${p.username}`,
+          team: teamName.trim() || p.franchise?.teamName || 'Setting up...',
+          abbr: (teamAbbr.trim() || p.franchise?.abbreviation || '?').toUpperCase(),
+          color: previewColor,
+          role: 'YOU',
+          ready: false,
+        };
+      }
+      const hex = p.franchise?.teamColour?.toUpperCase() || '';
+      const colorKey = p.franchise?.colourKey || HEX_TO_KEY.get(hex) || null;
+      return {
+        id: idx + 1,
+        userId: p.userId,
+        occupied: true,
+        owner: `@${p.username}`,
+        team: p.franchise ? p.franchise.teamName : 'Setting up...',
+        abbr: p.franchise ? p.franchise.abbreviation : '?',
+        color: colorKey,
+        role: isYou ? 'YOU' : p.isHost ? 'HOST' : 'PLAYER',
+        ready: Boolean(p.franchise && p.ready),
+      };
+    });
+  }, [currentUser?.id, isReady, room?.participants, selectedColor, takenColorKeys, teamAbbr, teamName]);
 
   const totalCount = slots.length;
   const readyCount = slots.filter((slot) => slot.ready).length;
   const selectedColorMeta = ARENA_COLORS[selectedColor] || ARENA_COLORS.emerald;
 
+  const beginStartCountdown = (targetRoomCode, seconds = 3) => {
+    if (isCountingDownRef.current) return;
+    isCountingDownRef.current = true;
+    setShowLeaveModal(false);
+    setCountdown(seconds);
+    let remaining = seconds;
+    window.clearInterval(countdownIntervalRef.current);
+    countdownIntervalRef.current = window.setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        window.clearInterval(countdownIntervalRef.current);
+        navigate(`/rooms/${targetRoomCode}/auction`, { replace: true });
+        return;
+      }
+      setCountdown(remaining);
+    }, 1000);
+  };
+
   useEffect(() => {
     const previousTitle = document.title;
-    document.title = 'Auction Arena XI — Participant Arena Lobby';
+    document.title = room?.roomName
+      ? `Auction Arena XI — ${room.roomName}`
+      : 'Auction Arena XI — Participant Arena Lobby';
     return () => {
       document.title = previousTitle;
     };
-  }, []);
+  }, [room?.roomName]);
+
+  useEffect(() => {
+    if (slots.length > 0 && activeIndex >= slots.length) {
+      setActiveIndex(Math.max(0, slots.length - 1));
+    }
+  }, [activeIndex, slots.length]);
+
+  useEffect(() => {
+    if (room?.status === 'LIVE' && room?.roomCode && !isCountingDownRef.current) {
+      navigate(`/rooms/${room.roomCode}/auction`, { replace: true });
+    }
+  }, [navigate, room?.roomCode, room?.status]);
+
+  useEffect(() => {
+    if (!accessToken || !room?.roomCode) return undefined;
+    const sock = connectSocketWithToken(accessToken);
+    if (!sock) return undefined;
+
+    const joinChannel = () => {
+      sock.emit('room:join', room.roomCode);
+    };
+    const handleUpdated = () => {
+      refetchRoom();
+    };
+    const handleAuctionStarting = (payload) => {
+      beginStartCountdown(payload?.roomCode || room.roomCode, payload?.countdownSeconds || 3);
+    };
+    const handleRemoved = () => {
+      navigate('/dashboard', { replace: true });
+    };
+    const handleClosed = () => {
+      navigate('/dashboard', { replace: true });
+    };
+
+    if (sock.connected) {
+      joinChannel();
+    }
+    sock.on('connect', joinChannel);
+    sock.on('room:updated', handleUpdated);
+    sock.on('room:auctionStarting', handleAuctionStarting);
+    sock.on('room:participantRemoved', handleRemoved);
+    sock.on('room:closed', handleClosed);
+
+    return () => {
+      sock.off('connect', joinChannel);
+      sock.off('room:updated', handleUpdated);
+      sock.off('room:auctionStarting', handleAuctionStarting);
+      sock.off('room:participantRemoved', handleRemoved);
+      sock.off('room:closed', handleClosed);
+      sock.emit('room:leave', room.id);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accessToken, room?.id, room?.roomCode, refetchRoom, navigate]);
 
   useEffect(() => {
     return () => {
       window.clearTimeout(toastTimerRef.current);
+      window.clearInterval(countdownIntervalRef.current);
     };
   }, []);
 
   useEffect(() => {
     const handleKeyDown = (event) => {
-      if (event.target.tagName === 'INPUT') return;
+      if (event.key === 'Escape' && showLeaveModal) {
+        setShowLeaveModal(false);
+        return;
+      }
+      if (event.target.tagName === 'INPUT' || slots.length === 0) return;
       if (event.key === 'ArrowLeft') {
         setActiveIndex((prev) => (prev - 1 + slots.length) % slots.length);
       } else if (event.key === 'ArrowRight') {
@@ -52,56 +288,158 @@ function ParticipantLobbyPage() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [slots.length]);
+  }, [showLeaveModal, slots.length]);
 
   const showToast = (message) => {
     setToast(message);
     window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2400);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
   };
 
-  const updateOwnSlot = (patch) => {
-    setSlots((prev) =>
-      prev.map((slot, idx) => (idx === 3 ? { ...slot, ...patch } : slot))
+  const getApiError = (err, fallback) =>
+    err?.data?.error?.details?.[0]?.message || err?.data?.message || fallback;
+
+  if (isLoading) {
+    return (
+      <ParticipantStatusCard
+        title="Loading Arena..."
+        message="Syncing room details, players, and available team colours."
+      />
     );
-    setActiveIndex(3);
+  }
+
+  if (queryError) {
+    return (
+      <ParticipantStatusCard
+        title="Room Unavailable"
+        message={getApiError(queryError, 'Could not load this auction room.')}
+      />
+    );
+  }
+
+  if (!room) {
+    return (
+      <ParticipantStatusCard
+        title="No Active Room"
+        message="Enter a room code on your dashboard to request entry into a private auction room."
+      />
+    );
+  }
+
+  if (room.status === 'CLOSED' || room.status === 'COMPLETED' || room.status === 'CLEANUP') {
+    return (
+      <ParticipantStatusCard
+        title="Room Closed"
+        message={`"${room.roomName}" (#${room.roomCode}) is no longer active.`}
+      />
+    );
+  }
+
+  if (room.role === 'HOST') {
+    return (
+      <ParticipantStatusCard
+        title="You Are the Host"
+        message="Open the Host Arena Lobby to manage requests and start the auction."
+        actionLabel="Go to Host Lobby"
+        actionTo={`/rooms/${room.roomCode}`}
+      />
+    );
+  }
+
+  const displayRoomCode = `#${room.roomCode}`;
+  const isBusy = isSavingFranchise || isSettingReady || isStarting;
+
+  const focusOwnSlot = () => {
+    const idx = slots.findIndex((s) => s.userId === currentUser?.id);
+    if (idx >= 0) setActiveIndex(idx);
   };
 
-  const handleCopyCode = () => {
+  const handleCopyCode = async () => {
     try {
-      navigator.clipboard?.writeText(ROOM_CODE);
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard API unavailable');
+      }
+      await navigator.clipboard.writeText(displayRoomCode);
+      showToast(`COPIED TO CLIPBOARD · ${displayRoomCode}`);
     } catch {
-      // Clipboard may be blocked in non-secure contexts.
+      showToast(`COPY FAILED — COPY ${displayRoomCode} MANUALLY`);
     }
-    showToast(`COPIED TO CLIPBOARD · ${ROOM_CODE}`);
   };
 
   const handleSelectColor = (colorKey) => {
-    if (isReady || TAKEN_COLOR_KEYS.includes(colorKey)) return;
+    if (isReady || isStarting || takenColorKeys.has(colorKey)) return;
     setSelectedColor(colorKey);
-    updateOwnSlot({ color: colorKey });
+    focusOwnSlot();
   };
 
   const handleNameChange = (event) => {
     const val = event.target.value;
     setTeamName(val);
-    updateOwnSlot({ team: val.trim() || 'Royal Strikers' });
+    if (!abbrEdited) {
+      setTeamAbbr(generateAbbreviation(val));
+    }
+    focusOwnSlot();
   };
 
   const handleAbbrChange = (event) => {
-    const val = event.target.value.toUpperCase().slice(0, 3);
+    const val = event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
     setTeamAbbr(val);
-    updateOwnSlot({ abbr: val.trim() || 'RS' });
+    setAbbrEdited(val.length > 0);
+    focusOwnSlot();
   };
 
-  const handleToggleReady = () => {
-    const nextReady = !isReady;
-    setIsReady(nextReady);
-    const resolvedTeam = teamName.trim() || 'Royal Strikers';
-    const resolvedAbbr = teamAbbr.trim().toUpperCase() || 'RS';
-    updateOwnSlot({ ready: nextReady, team: resolvedTeam, abbr: resolvedAbbr });
-    if (nextReady) {
-      showToast(`${resolvedTeam} (${resolvedAbbr}) LOCKED IN READY`);
+  const handleToggleReady = async () => {
+    if (isBusy) return;
+
+    if (isReady) {
+      try {
+        await setReady({ roomIdentifier: room.roomCode, ready: false }).unwrap();
+        showToast('UNLOCKED — YOU CAN EDIT YOUR FRANCHISE');
+      } catch (err) {
+        showToast(getApiError(err, 'Unable to update ready status.'));
+      }
+      return;
+    }
+
+    const trimmedName = teamName.trim();
+    const trimmedAbbr = teamAbbr.trim().toUpperCase();
+    if (trimmedName.length < 2) {
+      showToast('ENTER A FRANCHISE NAME (MIN 2 CHARACTERS)');
+      return;
+    }
+    if (!/^[A-Z0-9]{2,4}$/.test(trimmedAbbr)) {
+      showToast('ABBREVIATION MUST BE 2 TO 4 LETTERS/NUMBERS');
+      return;
+    }
+    if (takenColorKeys.has(selectedColor)) {
+      showToast('COLOUR ALREADY TAKEN — CHOOSE ANOTHER');
+      return;
+    }
+
+    try {
+      await saveFranchise({
+        roomIdentifier: room.roomCode,
+        teamName: trimmedName,
+        abbreviation: trimmedAbbr,
+        teamColour: selectedColorMeta.hex,
+        ready: true,
+      }).unwrap();
+      focusOwnSlot();
+      showToast(`${trimmedName} (${trimmedAbbr}) LOCKED IN READY`);
+    } catch (err) {
+      showToast(getApiError(err, 'Unable to lock franchise right now.'));
+    }
+  };
+
+  const handleConfirmLeave = async () => {
+    if (isLeaving || isStarting) return;
+    try {
+      await leaveRoom(room.roomCode).unwrap();
+      setShowLeaveModal(false);
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      setShowLeaveModal(false);
+      showToast(getApiError(err, 'Unable to leave room right now.'));
     }
   };
 
@@ -115,12 +453,14 @@ function ParticipantLobbyPage() {
       />
 
       <ArenaHudHeader
-        roomName="CHAMPIONS NIGHT"
-        hostUsername="@harshad"
+        roomName={room.roomName.toUpperCase()}
+        hostUsername={`@${room.hostUsername}`}
         slots={slots}
         readyCount={readyCount}
         totalCount={totalCount}
         isHost={false}
+        disableExit={isStarting}
+        onLeaveRoom={() => setShowLeaveModal(true)}
       />
 
       <main className="relative z-10 flex-1 min-h-0 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-2.5 sm:py-3.5 flex flex-col justify-center">
@@ -146,7 +486,7 @@ function ParticipantLobbyPage() {
               </div>
               <div>
                 <p className="font-headline text-[16px] text-[#F8FAFC] uppercase tracking-wider leading-tight">
-                  WAITING FOR HOST TO START
+                  {isStarting ? 'AUCTION STARTING...' : 'WAITING FOR HOST TO START'}
                 </p>
                 <p className="font-mono text-[11px] text-[#00D4FF] tabular-nums">
                   {readyCount}/{totalCount} Franchises Ready
@@ -157,7 +497,6 @@ function ParticipantLobbyPage() {
 
           {/* Right (4 cols): Compact Party Keycard (Code Only) + Franchise & 10-Colour Lock Dock */}
           <div className="lg:col-span-4 flex flex-col justify-center gap-2.5">
-            {/* Compact Party Keycard (No Invite Link) */}
             <div className="w-full chamfer-lg bg-[#08101E]/90 backdrop-blur-md border border-[#00D4FF]/40 p-3 shadow-2xl space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-[11px] text-[#00D4FF] uppercase tracking-widest">
@@ -167,7 +506,7 @@ function ParticipantLobbyPage() {
               </div>
               <div className="flex items-center justify-between gap-2 bg-[#050912]/90 border border-[#00D4FF]/25 px-3 py-1.5 chamfer-sm">
                 <span className="font-mono text-[16px] font-bold text-[#00D4FF] tabular-nums shrink-0">
-                  {ROOM_CODE}
+                  {displayRoomCode}
                 </span>
                 <button
                   type="button"
@@ -179,7 +518,6 @@ function ParticipantLobbyPage() {
               </div>
             </div>
 
-            {/* Valorant-Style Franchise & 10-Colour Lock Dock */}
             <aside className="w-full chamfer-lg bg-[#08101E]/92 backdrop-blur-md border border-[#00D4FF]/40 p-4 space-y-3 shadow-2xl">
               <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#38BDF8]/20">
                 <div>
@@ -191,11 +529,10 @@ function ParticipantLobbyPage() {
                   </h1>
                 </div>
                 <span className="chamfer-sm px-2 py-0.5 bg-[#00D4FF]/15 border border-[#00D4FF]/40 text-[#00D4FF] font-mono text-[11px]">
-                  @neha_r
+                  @{currentUser?.username || 'player'}
                 </span>
               </div>
 
-              {/* Inputs */}
               <div className="grid grid-cols-12 gap-2">
                 <div className="col-span-8">
                   <label
@@ -209,8 +546,9 @@ function ParticipantLobbyPage() {
                     type="text"
                     value={teamName}
                     onChange={handleNameChange}
-                    disabled={isReady}
-                    maxLength={24}
+                    disabled={isReady || isStarting}
+                    maxLength={40}
+                    placeholder="e.g. Royal Strikers"
                     className="arena-input chamfer-sm w-full px-2.5 py-1.5 border font-body text-[14px] disabled:opacity-60"
                   />
                 </div>
@@ -226,14 +564,14 @@ function ParticipantLobbyPage() {
                     type="text"
                     value={teamAbbr}
                     onChange={handleAbbrChange}
-                    disabled={isReady}
-                    maxLength={3}
+                    disabled={isReady || isStarting}
+                    maxLength={4}
+                    placeholder="RS"
                     className="arena-input chamfer-sm w-full px-2 py-1.5 border font-mono text-[14px] uppercase text-center disabled:opacity-60"
                   />
                 </div>
               </div>
 
-              {/* 10 Distinct Chamfered Colour Lock Tiles */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-[11px] text-[#CBD5E1] uppercase">Team Colour</span>
@@ -247,7 +585,7 @@ function ParticipantLobbyPage() {
 
                 <div className="grid grid-cols-2 gap-1.5">
                   {ARENA_COLOR_LIST.map((colour) => {
-                    const isTaken = TAKEN_COLOR_KEYS.includes(colour.key);
+                    const isTaken = takenColorKeys.has(colour.key);
                     const isSelected = !isTaken && selectedColor === colour.key;
 
                     if (isTaken) {
@@ -278,13 +616,13 @@ function ParticipantLobbyPage() {
                       <button
                         key={colour.key}
                         type="button"
-                        disabled={isReady}
+                        disabled={isReady || isStarting}
                         onClick={() => handleSelectColor(colour.key)}
                         className={`chamfer-sm px-2 py-1.5 flex items-center gap-1.5 text-left transition-all ${
                           isSelected
                             ? 'bg-[#0D1A2E] border-2 border-[#00D4FF]'
                             : 'bg-[#050912] border border-[#38BDF8]/25 hover:border-[#00D4FF]'
-                        } disabled:cursor-not-allowed`}
+                        } disabled:cursor-not-allowed disabled:opacity-65`}
                       >
                         <span
                           className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -305,22 +643,76 @@ function ParticipantLobbyPage() {
 
               <button
                 type="button"
+                disabled={isBusy}
                 onClick={handleToggleReady}
                 className={
                   isReady
-                    ? 'chamfer-md w-full py-2.5 px-4 bg-[#00E676] text-[#041A14] hover:brightness-110 font-headline text-[16px] uppercase tracking-widest inline-flex items-center justify-center gap-2 transition-all'
-                    : 'chamfer-md w-full py-2.5 px-4 bg-[#00D4FF] text-[#050912] hover:brightness-110 font-headline text-[16px] uppercase tracking-widest inline-flex items-center justify-center gap-2 transition-all'
+                    ? 'chamfer-md w-full py-2.5 px-4 bg-[#00E676] text-[#041A14] hover:brightness-110 disabled:opacity-60 disabled:cursor-not-allowed font-headline text-[16px] uppercase tracking-widest inline-flex items-center justify-center gap-2 transition-all'
+                    : 'chamfer-md w-full py-2.5 px-4 bg-[#00D4FF] text-[#050912] hover:brightness-110 disabled:opacity-60 disabled:cursor-not-allowed font-headline text-[16px] uppercase tracking-widest inline-flex items-center justify-center gap-2 transition-all'
                 }
               >
                 <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
                   {isReady ? 'lock' : 'verified'}
                 </span>
-                <span>{isReady ? 'READY — LOCKED IN' : 'LOCK IN & READY UP'}</span>
+                <span>
+                  {isStarting
+                    ? 'STARTING...'
+                    : isReady
+                      ? 'READY — LOCKED IN'
+                      : isSavingFranchise
+                        ? 'LOCKING...'
+                        : 'LOCK IN & READY UP'}
+                </span>
               </button>
             </aside>
           </div>
         </div>
       </main>
+
+      {/* Leave Room Confirmation Modal */}
+      {showLeaveModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="leave-modal-title"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !isLeaving) setShowLeaveModal(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/80 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-sm chamfer-lg bg-[#08101E] border border-[#FF3B5C]/60 p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center gap-2.5">
+              <span className="material-symbols-outlined text-[20px] text-[#FF3B5C]" aria-hidden="true">
+                logout
+              </span>
+              <h2 id="leave-modal-title" className="font-headline text-[20px] text-[#F8FAFC] uppercase">
+                LEAVE ROOM?
+              </h2>
+            </div>
+            <p className="font-body text-[15px] text-[#CBD5E1]">
+              Leave &ldquo;{room.roomName}&rdquo; ({displayRoomCode})? Your franchise name and colour will be released.
+            </p>
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={isLeaving}
+                onClick={() => setShowLeaveModal(false)}
+                className="chamfer-sm px-4 py-2 bg-[#141E33] border border-[#38BDF8]/30 text-[#F8FAFC] font-mono text-[12px] uppercase"
+              >
+                CANCEL
+              </button>
+              <button
+                type="button"
+                disabled={isLeaving}
+                onClick={handleConfirmLeave}
+                className="chamfer-sm px-4 py-2 bg-[#FF3B5C] text-white font-mono text-[12px] uppercase hover:brightness-110 disabled:opacity-60"
+              >
+                {isLeaving ? 'LEAVING...' : 'LEAVE ROOM'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Toast Feedback */}
       {toast && (
@@ -332,6 +724,8 @@ function ParticipantLobbyPage() {
           {toast}
         </div>
       )}
+
+      <AuctionCountdownOverlay seconds={countdown} />
     </div>
   );
 }

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSelector } from 'react-redux';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { selectAccessToken } from '../features/auth/authSlice';
 import {
   useAcceptJoinRequestMutation,
   useCloseRoomMutation,
@@ -15,6 +17,8 @@ import {
   ArenaHudHeader,
 } from '../features/rooms/components/ArenaHudHeader';
 import ArenaTotemStage from '../features/rooms/components/ArenaTotemStage';
+import AuctionCountdownOverlay from '../features/rooms/components/AuctionCountdownOverlay';
+import { connectSocketWithToken, socket } from '../services/socket/socketClient';
 
 const HEX_TO_KEY = new Map(
   ARENA_COLOR_LIST.map((colour) => [colour.hex.toUpperCase(), colour.key])
@@ -72,18 +76,21 @@ function HostLobbyStatusCard({ title, message, actionLabel = 'Back to Dashboard'
 function HostLobbyPage() {
   const { roomCode } = useParams();
   const navigate = useNavigate();
+  const accessToken = useSelector(selectAccessToken);
 
   const {
     data: roomByCodeResponse,
     isLoading: isLoadingByCode,
     error: errorByCode,
-  } = useGetRoomByIdQuery(roomCode, { skip: !roomCode });
+    refetch: refetchByCode,
+  } = useGetRoomByIdQuery(roomCode, { skip: !roomCode, pollingInterval: 5000 });
 
   const {
     data: currentRoomResponse,
     isLoading: isLoadingCurrent,
     error: errorCurrent,
-  } = useGetCurrentRoomQuery(undefined, { skip: Boolean(roomCode) });
+    refetch: refetchCurrent,
+  } = useGetCurrentRoomQuery(undefined, { skip: Boolean(roomCode), pollingInterval: 5000 });
 
   const [acceptJoinRequest] = useAcceptJoinRequestMutation();
   const [rejectJoinRequest] = useRejectJoinRequestMutation();
@@ -102,8 +109,30 @@ function HostLobbyPage() {
   const [showCloseModal, setShowCloseModal] = useState(false);
   const [busyRequestId, setBusyRequestId] = useState(null);
   const [isRemoving, setIsRemoving] = useState(false);
+  const [countdown, setCountdown] = useState(null);
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
+  const countdownIntervalRef = useRef(null);
+  const isCountingDownRef = useRef(false);
+
+  const refetchRoom = roomCode ? refetchByCode : refetchCurrent;
+
+  const beginStartCountdown = (targetRoomCode, seconds = 3) => {
+    if (isCountingDownRef.current) return;
+    isCountingDownRef.current = true;
+    setCountdown(seconds);
+    let remaining = seconds;
+    window.clearInterval(countdownIntervalRef.current);
+    countdownIntervalRef.current = window.setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        window.clearInterval(countdownIntervalRef.current);
+        navigate(`/rooms/${targetRoomCode}/auction`, { replace: true });
+        return;
+      }
+      setCountdown(remaining);
+    }, 1000);
+  };
 
   const slots = useMemo(
     () => mapParticipantsToSlots(room?.participants || []),
@@ -136,14 +165,54 @@ function HostLobbyPage() {
   }, [activeIndex, slots.length]);
 
   useEffect(() => {
-    if (room?.status === 'LIVE' && room?.roomCode) {
+    if (room?.status === 'LIVE' && room?.roomCode && !isCountingDownRef.current) {
       navigate(`/rooms/${room.roomCode}/auction`, { replace: true });
     }
   }, [navigate, room?.roomCode, room?.status]);
 
   useEffect(() => {
+    if (!accessToken || !room?.roomCode) return undefined;
+    const sock = connectSocketWithToken(accessToken);
+    if (!sock) return undefined;
+
+    const joinChannel = () => {
+      sock.emit('room:join', room.roomCode);
+    };
+    const handleUpdated = () => {
+      refetchRoom();
+    };
+    const handleJoinRequest = (payload) => {
+      refetchRoom();
+      if (payload?.request?.username) {
+        showToast(`NEW REQUEST FROM @${payload.request.username}`);
+      }
+    };
+    const handleAuctionStarting = (payload) => {
+      beginStartCountdown(payload?.roomCode || room.roomCode, payload?.countdownSeconds || 3);
+    };
+
+    if (sock.connected) {
+      joinChannel();
+    }
+    sock.on('connect', joinChannel);
+    sock.on('room:updated', handleUpdated);
+    sock.on('room:joinRequest', handleJoinRequest);
+    sock.on('room:auctionStarting', handleAuctionStarting);
+
+    return () => {
+      sock.off('connect', joinChannel);
+      sock.off('room:updated', handleUpdated);
+      sock.off('room:joinRequest', handleJoinRequest);
+      sock.off('room:auctionStarting', handleAuctionStarting);
+      sock.emit('room:leave', room.id);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accessToken, room?.id, room?.roomCode, refetchRoom]);
+
+  useEffect(() => {
     return () => {
       window.clearTimeout(toastTimerRef.current);
+      window.clearInterval(countdownIntervalRef.current);
     };
   }, []);
 
@@ -293,10 +362,13 @@ function HostLobbyPage() {
   };
 
   const handleStartAuction = async () => {
-    if (!canStart || isStartingAuction) return;
+    if (!canStart || isStartingAuction || isCountingDownRef.current) return;
     try {
-      await startAuction(room.roomCode).unwrap();
-      navigate(`/rooms/${room.roomCode}/auction`, { replace: true });
+      const result = await startAuction(room.roomCode).unwrap();
+      beginStartCountdown(
+        result?.data?.room?.roomCode || room.roomCode,
+        result?.data?.room?.countdownSeconds || 3
+      );
     } catch (err) {
       showToast(getApiError(err, 'Unable to start the auction right now.'));
     }
@@ -328,6 +400,7 @@ function HostLobbyPage() {
         readyCount={readyCount}
         totalCount={totalCount}
         isHost
+        disableExit={countdown !== null}
         onCloseRoom={() => setShowCloseModal(true)}
       />
 
@@ -409,7 +482,7 @@ function HostLobbyPage() {
 
             <button
               type="button"
-              disabled={!canStart || isStartingAuction}
+              disabled={!canStart || isStartingAuction || countdown !== null}
               onClick={handleStartAuction}
               className={
                 canStart
@@ -589,6 +662,8 @@ function HostLobbyPage() {
           {toast}
         </div>
       )}
+
+      <AuctionCountdownOverlay seconds={countdown} />
     </div>
   );
 }
