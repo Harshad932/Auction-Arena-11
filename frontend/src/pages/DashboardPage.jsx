@@ -5,7 +5,7 @@ import dashboardMarkup from './dashboardMarkup.html?raw';
 import { useLogoutUserMutation } from '../features/auth/authApi';
 import { clearCredentials, selectCurrentUser } from '../features/auth/authSlice';
 import { useChangePasswordMutation, useGetMyProfileQuery } from '../features/users/usersApi';
-import { useCreateRoomMutation } from '../features/rooms/roomsApi';
+import { useCreateRoomMutation, useGetCurrentRoomQuery } from '../features/rooms/roomsApi';
 import { useHomepageMotion } from '../hooks/useHomepageMotion';
 
 function getInitials(fullName, username) {
@@ -52,6 +52,11 @@ function DashboardPage() {
   const { data: profileResponse } = useGetMyProfileQuery();
   const profile = profileResponse?.data?.user || currentUser;
 
+  const { data: currentRoomResponse } = useGetCurrentRoomQuery();
+  const activeRoom = currentRoomResponse?.data?.room || null;
+  const activeRoomRef = useRef(activeRoom);
+  activeRoomRef.current = activeRoom;
+
   useHomepageMotion(rootRef);
 
   useEffect(() => {
@@ -96,6 +101,61 @@ function DashboardPage() {
         : 'READY TO OWN THE NIGHT?';
     });
   }, [profile]);
+
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+
+    const hasActiveRoom = Boolean(activeRoom);
+    const createBtn = root.querySelector('#open-create-room-btn');
+    const joinBtn = root.querySelector('#join-room-submit-btn');
+    const inviteInput = root.querySelector('#invite-code-input');
+    const createNote = root.querySelector('#create-room-active-note');
+    const joinNote = root.querySelector('#join-active-note');
+
+    if (createBtn) {
+      createBtn.disabled = hasActiveRoom;
+      createBtn.setAttribute('aria-disabled', String(hasActiveRoom));
+      createBtn.title = hasActiveRoom
+        ? `Already in #${activeRoom.roomCode}. Close or leave it first.`
+        : '';
+    }
+    if (joinBtn) {
+      joinBtn.disabled = hasActiveRoom;
+      joinBtn.setAttribute('aria-disabled', String(hasActiveRoom));
+      joinBtn.title = hasActiveRoom
+        ? `Already in #${activeRoom.roomCode}. Close or leave it first.`
+        : '';
+    }
+    if (inviteInput) {
+      inviteInput.disabled = hasActiveRoom;
+    }
+
+    const renderActiveRoomNote = (el, linkClass) => {
+      if (!el) return;
+      el.replaceChildren();
+      if (!hasActiveRoom) {
+        el.classList.add('hidden');
+        return;
+      }
+      el.classList.remove('hidden');
+      const text = document.createTextNode(
+        `Already in #${activeRoom.roomCode} (${activeRoom.roomName}). `
+      );
+      const link = document.createElement('a');
+      link.href = `/rooms/${activeRoom.roomCode}`;
+      link.textContent = 'Return to room';
+      link.className = `underline font-semibold ${linkClass}`;
+      link.addEventListener('click', (event) => {
+        event.preventDefault();
+        navigate(`/rooms/${activeRoom.roomCode}`);
+      });
+      el.append(text, link);
+    };
+
+    renderActiveRoomNote(createNote, 'text-primary hover:text-on-surface');
+    renderActiveRoomNote(joinNote, 'text-secondary hover:text-on-surface');
+  }, [activeRoom, navigate]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -241,6 +301,7 @@ function DashboardPage() {
     const joinFeedback = byId('join-feedback');
     listen(joinForm, 'submit', (event) => {
       event.preventDefault();
+      if (activeRoomRef.current) return;
       const invite = inviteInput.value.trim();
       joinFeedback.classList.remove('hidden');
       joinFeedback.textContent = invite
@@ -275,7 +336,10 @@ function DashboardPage() {
       modals[id]?.classList.remove('hidden');
       modals[id]?.querySelector('input, button')?.focus();
     };
-    listen(byId('open-create-room-btn'), 'click', (event) => openModal('create-room-modal', event.currentTarget));
+    listen(byId('open-create-room-btn'), 'click', (event) => {
+      if (activeRoomRef.current) return;
+      openModal('create-room-modal', event.currentTarget);
+    });
     listen(byId('open-change-pw-btn'), 'click', (event) => openModal('change-pw-modal', event.currentTarget));
     root.querySelectorAll('[data-close-modal]').forEach((button) => {
       listen(button, 'click', () => closeModal(button.dataset.closeModal));

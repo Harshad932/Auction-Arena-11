@@ -115,7 +115,7 @@ function HostLobbyPage() {
   const unreadyOwners = slots.filter((slot) => !slot.ready).map((slot) => slot.owner);
   const minParticipants = room?.minParticipants || 2;
   const canStart =
-    room?.status !== 'CLOSED' &&
+    (room?.status === 'WAITING' || room?.status === 'READY') &&
     totalCount >= minParticipants &&
     readyCount === totalCount;
 
@@ -221,13 +221,16 @@ function HostLobbyPage() {
 
   const displayRoomCode = `#${room.roomCode}`;
 
-  const handleCopyCode = () => {
+  const handleCopyCode = async () => {
     try {
-      navigator.clipboard?.writeText(displayRoomCode);
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard API unavailable');
+      }
+      await navigator.clipboard.writeText(displayRoomCode);
+      showToast(`COPIED TO CLIPBOARD · ${displayRoomCode}`);
     } catch {
-      // Clipboard may be blocked in non-secure contexts.
+      showToast(`COPY FAILED — COPY ${displayRoomCode} MANUALLY`);
     }
-    showToast(`COPIED TO CLIPBOARD · ${displayRoomCode}`);
   };
 
   const handleRequestAction = async (request, action) => {
@@ -300,11 +303,14 @@ function HostLobbyPage() {
   };
 
   const removeTarget = removeTargetIdx !== null ? slots[removeTargetIdx] : null;
-  const startLabelText = canStart
-    ? `${readyCount}/${totalCount} LOCKED IN • ALL CHALLENGERS READY`
-    : totalCount < minParticipants
-      ? `${totalCount}/${minParticipants} MIN PLAYERS • WAITING FOR MORE`
-      : `${readyCount}/${totalCount} LOCKED IN • WAITING FOR ${unreadyOwners.join(', ')}`;
+  const startLabelText =
+    room?.status === 'PAUSED'
+      ? 'ROOM PAUSED • CANNOT START'
+      : canStart
+        ? `${readyCount}/${totalCount} LOCKED IN • ALL CHALLENGERS READY`
+        : totalCount < minParticipants
+          ? `${totalCount}/${minParticipants} MIN PLAYERS • WAITING FOR MORE`
+          : `${readyCount}/${totalCount} LOCKED IN • WAITING FOR ${unreadyOwners.join(', ')}`;
 
   return (
     <div className="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col relative overflow-x-clip bg-[#050912] text-[#F8FAFC] font-body">

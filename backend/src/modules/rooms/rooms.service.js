@@ -213,50 +213,79 @@ function ensureRoomHost(room, userId) {
   }
 }
 
+function isActiveRoomUniqueViolation(err) {
+  if (err?.code !== 'P2002') return false;
+  const target = Array.isArray(err.meta?.target)
+    ? err.meta.target.join(' ')
+    : String(err.meta?.target || '');
+  return (
+    target.includes('room_participants_one_active_per_user_idx') ||
+    target.includes('user_id') ||
+    String(err.message || '').includes('room_participants_one_active_per_user_idx')
+  );
+}
+
+async function acquireUserRoomLock(tx, userId) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 0))`;
+}
+
 export async function createRoom(userId, { roomName, franchiseName, abbreviation, teamColour }) {
-  const room = await prisma.$transaction(async (tx) => {
-    await ensureUserHasNoActiveRoom(tx, userId);
+  let room;
+  try {
+    room = await prisma.$transaction(async (tx) => {
+      await acquireUserRoomLock(tx, userId);
+      await ensureUserHasNoActiveRoom(tx, userId);
 
-    const roomCode = await generateUniqueRoomCode(tx);
+      const roomCode = await generateUniqueRoomCode(tx);
 
-    const createdRoom = await tx.room.create({
-      data: {
-        roomCode,
-        roomName,
-        hostUserId: userId,
-        status: 'WAITING',
-        minParticipants: DEFAULT_MIN_PARTICIPANTS,
-        maxParticipants: DEFAULT_MAX_PARTICIPANTS,
-      },
+      const createdRoom = await tx.room.create({
+        data: {
+          roomCode,
+          roomName,
+          hostUserId: userId,
+          status: 'WAITING',
+          minParticipants: DEFAULT_MIN_PARTICIPANTS,
+          maxParticipants: DEFAULT_MAX_PARTICIPANTS,
+        },
+      });
+
+      const hostParticipant = await tx.roomParticipant.create({
+        data: {
+          roomId: createdRoom.id,
+          userId,
+          status: 'ACTIVE',
+          joinOrder: 1,
+          ready: true,
+        },
+      });
+
+      await tx.franchise.create({
+        data: {
+          roomId: createdRoom.id,
+          participantId: hostParticipant.id,
+          teamName: franchiseName,
+          abbreviation,
+          teamColour,
+          initialPurse: INITIAL_PURSE_RUPEES,
+          remainingPurse: INITIAL_PURSE_RUPEES,
+        },
+      });
+
+      return tx.room.findUnique({
+        where: { id: createdRoom.id },
+        include: ROOM_FULL_INCLUDE,
+      });
     });
-
-    const hostParticipant = await tx.roomParticipant.create({
-      data: {
-        roomId: createdRoom.id,
-        userId,
-        status: 'ACTIVE',
-        joinOrder: 1,
-        ready: true,
-      },
-    });
-
-    await tx.franchise.create({
-      data: {
-        roomId: createdRoom.id,
-        participantId: hostParticipant.id,
-        teamName: franchiseName,
-        abbreviation,
-        teamColour,
-        initialPurse: INITIAL_PURSE_RUPEES,
-        remainingPurse: INITIAL_PURSE_RUPEES,
-      },
-    });
-
-    return tx.room.findUnique({
-      where: { id: createdRoom.id },
-      include: ROOM_FULL_INCLUDE,
-    });
-  });
+  } catch (err) {
+    if (isActiveRoomUniqueViolation(err)) {
+      throw new AppError(
+        409,
+        'You are already in an active room. Close or leave it before creating a new one.',
+        'ALREADY_IN_ACTIVE_ROOM'
+      );
+    }
+    throw err;
+  }
 
   return serializeRoom(room, userId);
 }
@@ -336,6 +365,7 @@ export async function acceptJoinRequest(hostUserId, rawIdentifier, requestId) {
       throw new AppError(409, 'Room capacity reached (10 franchises maximum).', 'ROOM_FULL');
     }
 
+    await acquireUserRoomLock(tx, request.userId);
     await ensureUserHasNoActiveRoom(tx, request.userId);
 
     const lastParticipant = await tx.roomParticipant.findFirst({
