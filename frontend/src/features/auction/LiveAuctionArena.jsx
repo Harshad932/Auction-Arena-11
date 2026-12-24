@@ -561,20 +561,13 @@ export default function LiveAuctionArena({
     <div className="aa-live-auction">
       <div className={`bx ${seconds <= 5 ? 'urgent' : ''}`}>
         <header className="mx-head">
-          <svg
-            viewBox="0 0 48 56"
-            width={48}
-            height={56}
-            fill="none"
-            stroke="#f4ca78"
-            strokeWidth={2.5}
-            aria-hidden="true"
-          >
-            <path d="M12 14h24v8c0 9-5 14-12 14s-12-5-12-14zM12 18H4c0 8 4 11 10 11M36 18h8c0 8-4 11-10 11M24 36v10M14 52h20l-3-6H17z" />
-            <circle cx={24} cy={8} r={6} fill="#f4ca78" />
-          </svg>
+          <img
+            src="/images/aa11-logo.png"
+            alt="Auction Arena XI Logo"
+            className="mx-logo"
+          />
           <div className="mx-title">
-            <h1 className="font-display">Auction Arena XI</h1>
+            <h1 className="mx-brand-name">AUCTION ARENA XI</h1>
             <small>{`${isHost ? 'Host arena' : 'Participant arena'} • Private room #${roomLabel}`}</small>
           </div>
           <nav>

@@ -155,7 +155,8 @@
 .aa-live-auction .bx,.aa-live-auction .intro{--cut:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);--cyan:#19d3f3}
 .aa-live-auction .bx{background:radial-gradient(ellipse 45% 10% at 50% 19%,transparent 62%,#19d3f355 65%,transparent 70%),conic-gradient(from 150deg at 50% -8%,transparent,#7fd8ff22 8deg,transparent 16deg,transparent 22deg,#7fd8ff33 30deg,transparent 38deg,transparent 46deg,#7fd8ff22 52deg,transparent 60deg),linear-gradient(#030a12d9,#030a12f2),#030a12 url(/images/arena/stadium.webp) center/cover}
 .aa-live-auction .mx-head,.aa-live-auction .mx-foot{background:#050d18f2;border-color:#12304a}
-.aa-live-auction .mx-title h1{color:#fff;font-size:clamp(1.5rem,2.4vw,2.1rem)}
+.aa-live-auction .bx .mx-head .mx-logo{width:40px;height:40px;flex:none;border-radius:8px;object-fit:contain;background:#0b1323;border:1px solid rgba(250,188,77,0.35);padding:2px}
+.aa-live-auction .bx .mx-title h1.mx-brand-name{font-family:"Alatsi",sans-serif;font-weight:400;letter-spacing:-0.01em;text-transform:uppercase;color:#dde2f8}
 .aa-live-auction .mx-head svg{stroke:var(--cyan)}
 .aa-live-auction .mx-head svg circle{fill:var(--cyan)}
 .aa-live-auction .mx-hbtn{display:inline-flex;align-items:center;border:1px solid #1d4565;border-radius:0;background:#0a1a2b;font-size:.8rem;clip-path:var(--cut)}
@@ -274,8 +275,8 @@
 @media(min-width:1101px){
   .aa-live-auction .bx{--u:min(100vw / 1900, 100dvh / 1176);min-height:0;background:linear-gradient(#061522aa,#08171ddd),url(/images/arena/stadium.webp) center/cover}
   .aa-live-auction .bx .mx-head{flex:none;height:calc(var(--u)*92);padding:0 calc(var(--u)*52);gap:calc(var(--u)*20);background:#0b1b2bee;border-bottom:1px solid #2b5874;flex-wrap:nowrap}
-  .aa-live-auction .bx .mx-head>svg{width:calc(var(--u)*50);height:calc(var(--u)*58);stroke:#4fe0f5}
-  .aa-live-auction .bx .mx-title h1{font-size:calc(var(--u)*44);font-weight:800;color:#fff}
+  .aa-live-auction .bx .mx-head .mx-logo{width:calc(var(--u)*56);height:calc(var(--u)*56);border-radius:calc(var(--u)*10)}
+  .aa-live-auction .bx .mx-title h1.mx-brand-name{font-size:calc(var(--u)*42);font-weight:400;color:#dde2f8}
   .aa-live-auction .bx .mx-title small{font-size:max(10px,calc(var(--u)*19));text-transform:uppercase}
   .aa-live-auction .bx .mx-head nav{flex-wrap:nowrap;gap:calc(var(--u)*18)}
   .aa-live-auction .bx .mx-hbtn{min-height:0;height:calc(var(--u)*46);padding:0 calc(var(--u)*18);font-size:max(10px,calc(var(--u)*19));clip-path:none;border-radius:calc(var(--u)*8);border:1px solid #356985;background:#12283b;color:#fff}
