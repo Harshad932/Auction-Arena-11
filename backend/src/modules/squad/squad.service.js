@@ -320,14 +320,13 @@ function buildSquadStatePayload(room, viewerUserId) {
       incompleteTeams,
       selectingTeams,
       allTeamsFinalized:
-        franchises.length > 0 && lockedTeams === franchises.length,
+        franchises.length > 0 && selectingTeams === 0,
       canBeginEvaluation:
         isHost &&
         room.status === 'COMPLETED' &&
         franchises.length > 0 &&
         selectingTeams === 0 &&
-        incompleteTeams === 0 &&
-        lockedTeams === franchises.length,
+        lockedTeams >= 1,
     },
   };
 }
@@ -483,18 +482,18 @@ export async function beginAiEvaluation(hostUserId, rawIdentifier) {
     }
 
     const activeState = buildSquadStatePayload(room, hostUserId);
-    if (activeState.stats.incompleteTeams > 0) {
-      throw new AppError(
-        409,
-        `Cannot begin AI evaluation while ${activeState.stats.incompleteTeams} team(s) have fewer than ${MIN_PLAYING_XI_PLAYERS} players.`,
-        'INCOMPLETE_TEAMS'
-      );
-    }
     if (activeState.stats.selectingTeams > 0) {
       throw new AppError(
         409,
-        `Waiting for ${activeState.stats.selectingTeams} team(s) to lock their Playing XI.`,
+        `Waiting for ${activeState.stats.selectingTeams} qualified team(s) to lock their Playing XI.`,
         'TEAMS_STILL_SELECTING'
+      );
+    }
+    if (activeState.stats.lockedTeams === 0) {
+      throw new AppError(
+        409,
+        `No qualified teams have locked a Playing XI (minimum ${MIN_PLAYING_XI_PLAYERS} players required).`,
+        'NO_QUALIFIED_TEAMS'
       );
     }
 

@@ -970,12 +970,24 @@ export async function placeBid(userId, rawIdentifier) {
 
     await addAuctionEvent(tx, session.id, message, franchise);
 
+    // If all other active teams already withdrew before this bid, immediately sell to this bidder!
+    const activeFranchiseIds = room.participants
+      .filter((p) => p.franchise)
+      .map((p) => p.franchise.id);
+    const autoSold = await tryUnsoldIfAllWithdrewTx(
+      tx,
+      updatedSession,
+      room.id,
+      activeFranchiseIds
+    );
+
     const state = await buildSerializedState(tx, room.id, userId);
     return {
       roomId: room.id,
       roomCode: room.roomCode,
-      phase: updatedSession.phase,
-      phaseEndsAt: updatedSession.phaseEndsAt,
+      phase: autoSold ? autoSold.phase : updatedSession.phase,
+      phaseEndsAt: autoSold ? autoSold.phaseEndsAt : updatedSession.phaseEndsAt,
+      autoSold,
       state,
       bidMeta: {
         franchiseId: franchise.id,
@@ -987,7 +999,13 @@ export async function placeBid(userId, rawIdentifier) {
   });
 
   scheduleFromSession(outcome.roomId, outcome.phaseEndsAt, false, outcome.phase);
-  broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:bidPlaced', outcome.bidMeta);
+  if (outcome.autoSold) {
+    broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:phaseChanged', {
+      phase: outcome.autoSold.phase,
+    });
+  } else {
+    broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:bidPlaced', outcome.bidMeta);
+  }
   return outcome.state;
 }
 

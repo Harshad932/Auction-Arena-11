@@ -149,17 +149,23 @@ export default function FinalizedTeamsPage() {
   }
 
   const allLocked = stats.totalTeams > 0 && stats.lockedTeams === stats.totalTeams;
+  const readyForEval =
+    stats.totalTeams > 0 && stats.selectingTeams === 0 && stats.lockedTeams >= 1;
   const allReadyLabel = allLocked
     ? `ALL ${stats.totalTeams} TEAMS LOCKED`
-    : stats.incompleteTeams > 0
-      ? `${stats.lockedTeams}/${stats.totalTeams} LOCKED • ${stats.incompleteTeams} INCOMPLETE`
-      : `${stats.lockedTeams}/${stats.totalTeams} TEAMS LOCKED`;
+    : readyForEval
+      ? `${stats.lockedTeams} LOCKED • ${stats.incompleteTeams} DISQUALIFIED`
+      : stats.incompleteTeams > 0
+        ? `${stats.lockedTeams}/${stats.totalTeams} LOCKED • ${stats.incompleteTeams} DISQUALIFIED`
+        : `${stats.lockedTeams}/${stats.totalTeams} TEAMS LOCKED`;
 
   const footerMessage = allLocked
     ? `All ${stats.totalTeams} franchises have locked their Playing XI.`
-    : stats.incompleteTeams > 0
-      ? `${stats.incompleteTeams} franchise(s) have fewer than 15 players — AI evaluation requires all teams locked.`
-      : `Waiting for ${stats.selectingTeams} franchise(s) to lock their Playing XI.`;
+    : readyForEval
+      ? `${stats.incompleteTeams} team(s) disqualified (< 15 players). All qualified teams are locked and ready for AI evaluation.`
+      : stats.selectingTeams === 0 && stats.lockedTeams === 0
+        ? 'No teams qualified with 15+ players for AI evaluation.'
+        : `Waiting for ${stats.selectingTeams} qualified franchise(s) to lock their Playing XI.`;
 
   return (
     <div className="xi-shell lg:h-screen lg:overflow-hidden overflow-x-hidden">
@@ -210,7 +216,7 @@ export default function FinalizedTeamsPage() {
               warning
             </span>
             <span>
-              Your squad has <strong>{myFranchise.squadCount}/15</strong> players (incomplete). You can view other locked teams below.
+              Your squad has <strong>{myFranchise.squadCount}/15</strong> players and has been <strong>disqualified</strong> from Playing XI selection and AI evaluation. You can still view other locked teams below.
             </span>
           </div>
         ) : null}
@@ -229,7 +235,7 @@ export default function FinalizedTeamsPage() {
                   ? '✓ LOCKED'
                   : '🔒 LOCKED'
                 : f.status === 'INCOMPLETE'
-                  ? `INCOMPLETE (${f.squadCount}/15)`
+                  ? `DISQUALIFIED (${f.squadCount}/15)`
                   : 'SELECTING...';
             return (
               <button
@@ -296,7 +302,7 @@ export default function FinalizedTeamsPage() {
                       : 'bg-sky-500/15 border border-sky-400/35 text-sky-300'
                 }`}
               >
-                {selectedTeam.status}
+                {selectedTeam.status === 'INCOMPLETE' ? 'DISQUALIFIED' : selectedTeam.status}
               </span>
             </div>
             <div className="text-[11px] font-semibold text-slate-300 tabular-nums uppercase">
@@ -427,12 +433,12 @@ export default function FinalizedTeamsPage() {
             </span>
             <h2 className="text-[18px] font-extrabold text-white uppercase">
               {selectedTeam?.status === 'INCOMPLETE'
-                ? `${selectedTeam.teamName} — Incomplete Squad (${selectedTeam.squadCount}/15)`
+                ? `${selectedTeam.teamName} — Disqualified (${selectedTeam.squadCount}/15)`
                 : `${selectedTeam?.teamName || 'Team'} — Still Selecting Playing XI`}
             </h2>
             <p className="text-[12.5px] text-slate-400 max-w-md">
               {selectedTeam?.status === 'INCOMPLETE'
-                ? 'This franchise finished the auction with fewer than 15 players and cannot form a Playing XI.'
+                ? 'This franchise finished the auction with fewer than 15 players and is disqualified from AI evaluation.'
                 : 'A team’s Playing XI stays hidden until they lock it in. Select another locked team above to view their squad.'}
             </p>
           </section>
@@ -444,11 +450,11 @@ export default function FinalizedTeamsPage() {
         <div className="flex items-center gap-2 text-[11.5px] text-slate-300 truncate">
           <span
             className={`material-symbols-outlined text-[16px] shrink-0 ${
-              allLocked ? 'text-emerald-400' : 'text-amber-300'
+              readyForEval ? 'text-emerald-400' : 'text-amber-300'
             }`}
             aria-hidden="true"
           >
-            {allLocked ? 'check' : 'hourglass_top'}
+            {readyForEval ? 'check' : 'hourglass_top'}
           </span>
           <span className="truncate">{footerMessage}</span>
         </div>
