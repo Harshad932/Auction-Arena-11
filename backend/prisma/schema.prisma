@@ -18,6 +18,7 @@ enum RoomStatus {
   LIVE
   PAUSED
   COMPLETED
+  EVALUATING
   CLOSED
   CLEANUP
 }
@@ -124,6 +125,7 @@ model Room {
   auctionSession  AuctionSession?
   auctionLots     AuctionLot[]
   squadPlayers    SquadPlayer[]
+  playingXis      PlayingXi[]
 
   @@index([hostUserId])
   @@index([status])
@@ -138,8 +140,9 @@ model RoomParticipant {
   joinOrder      Int               @map("join_order")
   admittedAt     DateTime          @default(now()) @map("admitted_at")
   ready          Boolean           @default(false)
-  disconnectedAt DateTime?         @map("disconnected_at")
-  removedAt      DateTime?         @map("removed_at")
+  disconnectedAt    DateTime?         @map("disconnected_at")
+  removedAt         DateTime?         @map("removed_at")
+  leftPostAuctionAt DateTime?         @map("left_post_auction_at")
   room           Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
   user           User              @relation(fields: [userId], references: [id])
   franchise      Franchise?
@@ -187,6 +190,7 @@ model Franchise {
   withdrawals    LotWithdrawal[]
   skipVotes      CategorySkipVote[]
   squadPlayers   SquadPlayer[]
+  playingXi      PlayingXi?
 
   @@unique([roomId, abbreviation])
   @@unique([roomId, teamColour])
@@ -338,6 +342,7 @@ model SquadPlayer {
   franchise     Franchise  @relation(fields: [franchiseId], references: [id], onDelete: Cascade)
   player        Player     @relation(fields: [playerId], references: [id])
   lot           AuctionLot @relation(fields: [lotId], references: [id], onDelete: Cascade)
+  playingXiSlot PlayingXiSlot?
 
   @@unique([roomId, playerId])
   @@index([franchiseId])
@@ -355,4 +360,37 @@ model AuctionEvent {
 
   @@index([sessionId, createdAt])
   @@map("auction_events")
+}
+
+model PlayingXi {
+  id                   String          @id @default(uuid()) @db.Uuid
+  roomId               String          @map("room_id") @db.Uuid
+  franchiseId          String          @unique @map("franchise_id") @db.Uuid
+  captainPlayerId      String          @map("captain_player_id") @db.Uuid
+  viceCaptainPlayerId  String          @map("vice_captain_player_id") @db.Uuid
+  wicketkeeperPlayerId String          @map("wicketkeeper_player_id") @db.Uuid
+  isLocked             Boolean         @default(true) @map("is_locked")
+  lockedAt             DateTime        @default(now()) @map("locked_at")
+  room                 Room            @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  franchise            Franchise       @relation(fields: [franchiseId], references: [id], onDelete: Cascade)
+  slots                PlayingXiSlot[]
+
+  @@index([roomId])
+  @@map("playing_xis")
+}
+
+model PlayingXiSlot {
+  id             String      @id @default(uuid()) @db.Uuid
+  playingXiId    String      @map("playing_xi_id") @db.Uuid
+  slotNumber     Int         @map("slot_number") @db.SmallInt
+  squadPlayerId  String      @unique @map("squad_player_id") @db.Uuid
+  playerId       String      @map("player_id") @db.Uuid
+  isCaptain      Boolean     @default(false) @map("is_captain")
+  isViceCaptain  Boolean     @default(false) @map("is_vice_captain")
+  isWicketkeeper Boolean     @default(false) @map("is_wicketkeeper")
+  playingXi      PlayingXi   @relation(fields: [playingXiId], references: [id], onDelete: Cascade)
+  squadPlayer    SquadPlayer @relation(fields: [squadPlayerId], references: [id], onDelete: Cascade)
+
+  @@unique([playingXiId, slotNumber])
+  @@map("playing_xi_slots")
 }

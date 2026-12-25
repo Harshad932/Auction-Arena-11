@@ -24,6 +24,7 @@ export default function LiveAuctionArena({
   onCloseRoom,
   onLeaveRoom,
   onExitArena,
+  onProceedToXi,
   busyAction,
 }) {
   const { room, session, currentLot, myFranchise, franchises, mySquad, feed } =
@@ -418,9 +419,20 @@ export default function LiveAuctionArena({
             ))}
           </div>
           <div className="bx-row" style={{ justifyContent: 'center' }}>
+            {onProceedToXi ? (
+              <button
+                type="button"
+                className="bx-btn on"
+                onClick={onProceedToXi}
+              >
+                {(myFranchise?.squadCount ?? 0) >= 11
+                  ? 'Select Playing XI →'
+                  : 'View Finalized Teams →'}
+              </button>
+            ) : null}
             <button
               type="button"
-              className="bx-btn on"
+              className="bx-btn"
               onClick={() => setOverlay(true)}
             >
               View My Squad
