@@ -12,24 +12,3 @@ export const ARENA_COLORS = {
 };
 
 export const ARENA_COLOR_LIST = Object.values(ARENA_COLORS);
-
-export const INITIAL_HOST_SLOTS = [
-  { id: 1, occupied: true, owner: '@harshad',  team: 'Mumbai Blasters',  abbr: 'MB', color: 'blue',    role: 'HOST',   ready: true },
-  { id: 2, occupied: true, owner: '@arjun_v',  team: 'Chennai Warriors', abbr: 'CW', color: 'gold',    role: 'PLAYER', ready: true },
-  { id: 3, occupied: true, owner: '@vikram_s', team: 'Delhi Strikers',   abbr: 'DS', color: 'crimson', role: 'PLAYER', ready: true },
-  { id: 4, occupied: true, owner: '@neha_r',   team: 'Setting up...',    abbr: '?',  color: null,      role: 'PLAYER', ready: false },
-];
-
-export const INITIAL_JOIN_REQUESTS = [
-  { id: 'req-1', user: '@rohan_k', abbr: 'RK', color: 'purple' },
-  { id: 'req-2', user: '@kabir_m', abbr: 'KM', color: 'cyan' },
-];
-
-export const INITIAL_PARTICIPANT_SLOTS = [
-  { id: 1, occupied: true, owner: '@harshad',  team: 'Mumbai Blasters',  abbr: 'MB', color: 'blue',    role: 'HOST',   ready: true },
-  { id: 2, occupied: true, owner: '@arjun_v',  team: 'Chennai Warriors', abbr: 'CW', color: 'gold',    role: 'PLAYER', ready: true },
-  { id: 3, occupied: true, owner: '@vikram_s', team: 'Delhi Strikers',   abbr: 'DS', color: 'crimson', role: 'PLAYER', ready: true },
-  { id: 4, occupied: true, owner: '@neha_r',   team: 'Royal Strikers',   abbr: 'RS', color: 'emerald', role: 'YOU',    ready: false },
-];
-
-export const TAKEN_COLOR_KEYS = ['blue', 'gold', 'crimson'];

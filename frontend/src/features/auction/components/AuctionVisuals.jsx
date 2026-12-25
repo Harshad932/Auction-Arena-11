@@ -1,50 +1,22 @@
-import { forwardRef, useEffect, useMemo, useState } from 'react';
+import { forwardRef, useEffect, useState } from 'react';
 import CountryFlag from './CountryFlag';
-
-const ARENA_LOCAL_PHOTO_MAP = {
-  'jasprit-bumrah': '/images/arena/bumrah.webp',
-  'sam-curran': '/images/arena/curran.webp',
-  'mohammed-shami': '/images/arena/shami.webp',
-};
-
-function getPhotoCandidates(player) {
-  const candidates = [];
-  const fullName = String(player?.fullName || '').trim().toLowerCase();
-  const slug = fullName.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-
-  if (ARENA_LOCAL_PHOTO_MAP[slug]) {
-    candidates.push(ARENA_LOCAL_PHOTO_MAP[slug]);
-  }
-  if (player?.photographKey) {
-    const key = String(player.photographKey).replace(/^\/+/, '');
-    candidates.push(`/${key}`);
-    candidates.push(`/images/${key}`);
-    const base = key.split('/').pop()?.replace(/\.(webp|png|jpe?g)$/i, '');
-    if (base && ARENA_LOCAL_PHOTO_MAP[base] && !candidates.includes(ARENA_LOCAL_PHOTO_MAP[base])) {
-      candidates.unshift(ARENA_LOCAL_PHOTO_MAP[base]);
-    }
-  }
-  return candidates;
-}
 
 export const formatMoneyCr = (val) => `₹${Number(val || 0).toFixed(2)}`;
 
 export function Portrait({ player, className = '' }) {
-  const candidates = useMemo(
-    () => getPhotoCandidates(player),
-    [player?.fullName, player?.photographKey]
-  );
-  const [attempt, setAttempt] = useState(0);
+  const src = player?.photographKey
+    ? `/${String(player.photographKey).replace(/^\/+/, '')}`
+    : null;
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    setAttempt(0);
-  }, [candidates.join('|')]);
+    setFailed(false);
+  }, [src]);
 
-  const src = candidates[attempt];
   const name = player?.fullName || 'Player';
   const initials = player?.initials || 'PL';
 
-  if (!src) {
+  if (!src || failed) {
     return (
       <div
         aria-label={name}
@@ -59,7 +31,7 @@ export function Portrait({ player, className = '' }) {
     <img
       src={src}
       alt={name}
-      onError={() => setAttempt((prev) => prev + 1)}
+      onError={() => setFailed(true)}
       className={`object-cover ${className}`}
     />
   );

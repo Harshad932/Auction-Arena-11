@@ -104,8 +104,6 @@
 .aa-live-auction .pc-info{position:absolute;inset:auto 8px 8px;padding:14cqw 5cqw 3cqw;background:linear-gradient(transparent,#0b1730 24%)}
 .aa-live-auction .pc-info h2{font-size:9.5cqw;font-weight:700;line-height:1;text-transform:uppercase}
 .aa-live-auction .pc-info p{display:flex;align-items:center;gap:2cqw;font-size:4.2cqw;text-transform:uppercase;margin:1cqw 0 2cqw}
-.aa-live-auction .flag{display:inline-block;width:6cqw;height:4cqw;background:linear-gradient(#f93 33%,#fff 33% 66%,#138808 66%)}
-.aa-live-auction .flag.en{background:linear-gradient(90deg,transparent 42%,#ce1124 42% 58%,transparent 58%),linear-gradient(transparent 38%,#ce1124 38% 62%,#fff 62%) #fff}
 .aa-live-auction .flag-svg{display:inline-block;width:6.2cqw;height:4.2cqw;border-radius:0.7cqw;box-shadow:0 0 0 1px rgba(255,255,255,0.22);flex:none;vertical-align:middle}
 .aa-live-auction .flag-fallback{display:inline-grid;place-items:center;font-size:2.4cqw;font-weight:800;background:#1b3656;color:#9fd8ff}
 .aa-live-auction .bx-err{padding:6px 12px;border-radius:6px;background:#3a101b;border:1px solid #ff5c7a88;color:#ffb3bd;font-size:.78rem;text-align:center}
