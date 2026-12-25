@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSelector } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { auctionApi } from '../features/auction/auctionApi';
 import { selectAccessToken, selectCurrentUser } from '../features/auth/authSlice';
 import {
   useGetCurrentRoomQuery,
@@ -61,6 +62,7 @@ function ParticipantStatusCard({ title, message, actionLabel = 'Back to Dashboar
 
 function ParticipantLobbyPage() {
   const { roomCode } = useParams();
+  const dispatch = useDispatch();
   const navigate = useNavigate();
   const accessToken = useSelector(selectAccessToken);
   const currentUser = useSelector(selectCurrentUser);
@@ -185,22 +187,31 @@ function ParticipantLobbyPage() {
   const readyCount = slots.filter((slot) => slot.ready).length;
   const selectedColorMeta = ARENA_COLORS[selectedColor] || ARENA_COLORS.emerald;
 
-  const beginStartCountdown = (targetRoomCode, seconds = 3) => {
+  const beginStartCountdown = (targetRoomCode, seconds = 3, startsAt = null) => {
     if (isCountingDownRef.current) return;
     isCountingDownRef.current = true;
     setShowLeaveModal(false);
-    setCountdown(seconds);
-    let remaining = seconds;
-    window.clearInterval(countdownIntervalRef.current);
-    countdownIntervalRef.current = window.setInterval(() => {
-      remaining -= 1;
-      if (remaining <= 0) {
+
+    // Preload route chunk, arena backdrop, and initial auction state during the 3s countdown
+    import('./AuctionStartedPage').catch(() => {});
+    dispatch(auctionApi.util.prefetch('getAuctionState', targetRoomCode, { force: true }));
+    const bgImg = new Image();
+    bgImg.src = '/images/arena/stadium.webp';
+
+    const targetMs = startsAt && startsAt > Date.now() ? startsAt : Date.now() + seconds * 1000;
+    const tick = () => {
+      const remainingMs = targetMs - Date.now();
+      if (remainingMs <= 0) {
         window.clearInterval(countdownIntervalRef.current);
         navigate(`/rooms/${targetRoomCode}/auction`, { replace: true });
         return;
       }
-      setCountdown(remaining);
-    }, 1000);
+      setCountdown(Math.ceil(remainingMs / 1000));
+    };
+
+    tick();
+    window.clearInterval(countdownIntervalRef.current);
+    countdownIntervalRef.current = window.setInterval(tick, 200);
   };
 
   useEffect(() => {
@@ -237,7 +248,11 @@ function ParticipantLobbyPage() {
       refetchRoom();
     };
     const handleAuctionStarting = (payload) => {
-      beginStartCountdown(payload?.roomCode || room.roomCode, payload?.countdownSeconds || 3);
+      beginStartCountdown(
+        payload?.roomCode || room.roomCode,
+        payload?.countdownSeconds || 3,
+        payload?.startsAt || null
+      );
     };
     const handleRemoved = () => {
       navigate('/dashboard', { replace: true });

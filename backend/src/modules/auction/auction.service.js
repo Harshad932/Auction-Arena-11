@@ -10,6 +10,7 @@ import {
   BOWLING_STYLE_LABELS,
   CATEGORY_LABELS,
   CATEGORY_ORDER,
+  FIRST_INTRO_DURATION_MS,
   HAMMER_DURATION_MS,
   INTRO_DURATION_MS,
   MAX_OVERSEAS,
@@ -545,7 +546,7 @@ export async function initializeAuctionSession(tx, roomId, startsAtMs = Date.now
       categoryIndex: firstCategoryIndex,
       phase: 'INTRO',
       isPaused: false,
-      phaseEndsAt: new Date(startsAtMs + INTRO_DURATION_MS),
+      phaseEndsAt: new Date(startsAtMs + FIRST_INTRO_DURATION_MS),
       version: 1,
     },
   });

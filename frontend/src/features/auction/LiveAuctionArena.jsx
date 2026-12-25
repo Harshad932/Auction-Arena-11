@@ -71,6 +71,9 @@ export default function LiveAuctionArena({
   // Smooth countdown timer derived from authoritative server phaseEndsAt
   useEffect(() => {
     const computeSeconds = () => {
+      if (phase === 'INTRO') {
+        return 15;
+      }
       if (paused) {
         return Math.max(0, Math.ceil((session?.remainingMs ?? 0) / 1000));
       }
