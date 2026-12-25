@@ -90,14 +90,7 @@ export function InfoList({ player, className }) {
           style={{ '--i': i }}
         >
           <dt>{name}</dt>
-          <dd style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {name === 'Nationality' ? (
-              <span style={{ display: 'inline-flex', width: '24px', height: '16px' }}>
-                <CountryFlag flagCode={player.flagCode} nationality={player.nationality} />
-              </span>
-            ) : null}
-            <span>{value}</span>
-          </dd>
+          <dd>{value}</dd>
         </div>
       ))}
     </dl>

@@ -990,6 +990,69 @@ export async function placeBid(userId, rawIdentifier) {
   return outcome.state;
 }
 
+async function tryUnsoldIfAllWithdrewTx(tx, session, roomId, activeFranchiseIds) {
+  if (
+    !session ||
+    session.phase !== 'BIDDING' ||
+    !session.currentLotId ||
+    session.highestBidderFranchiseId !== null ||
+    activeFranchiseIds.length === 0
+  ) {
+    return null;
+  }
+
+  const withdrawalsCount = await tx.lotWithdrawal.count({
+    where: {
+      lotId: session.currentLotId,
+      franchiseId: { in: activeFranchiseIds },
+    },
+  });
+
+  if (withdrawalsCount < activeFranchiseIds.length) {
+    return null;
+  }
+
+  const lot = await tx.auctionLot.findUnique({
+    where: { id: session.currentLotId },
+    include: { player: true },
+  });
+  if (!lot) return null;
+
+  const now = new Date();
+  await tx.auctionLot.update({
+    where: { id: lot.id },
+    data: {
+      status: 'UNSOLD',
+      resolvedAt: now,
+    },
+  });
+
+  await addAuctionEvent(
+    tx,
+    session.id,
+    `All teams withdrew — ${lot.player.fullName} goes unsold`
+  );
+
+  const endsAt = new Date(now.getTime() + HAMMER_DURATION_MS);
+  await tx.auctionSession.update({
+    where: { id: session.id },
+    data: {
+      phase: 'HAMMER',
+      phaseEndsAt: endsAt,
+      isPaused: false,
+      pausedRemainingMs: null,
+      version: { increment: 1 },
+    },
+  });
+
+  await tx.room.update({
+    where: { id: roomId },
+    data: { status: 'LIVE' },
+  });
+
+  return { phase: 'HAMMER', phaseEndsAt: endsAt, isPaused: false };
+}
+
 export async function withdrawFromLot(userId, rawIdentifier) {
   const outcome = await prisma.$transaction(async (tx) => {
     const roomRef = await findRoomForAuction(tx, rawIdentifier);
@@ -1030,11 +1093,29 @@ export async function withdrawFromLot(userId, rawIdentifier) {
     });
 
     await addAuctionEvent(tx, session.id, `${franchise.abbreviation} withdrew from this player`, franchise);
+
+    const activeFranchiseIds = room.participants
+      .filter((p) => p.franchise)
+      .map((p) => p.franchise.id);
+    const autoUnsold = await tryUnsoldIfAllWithdrewTx(tx, session, room.id, activeFranchiseIds);
+
     const state = await buildSerializedState(tx, room.id, userId);
-    return { roomId: room.id, roomCode: room.roomCode, state };
+    return { roomId: room.id, roomCode: room.roomCode, state, autoUnsold };
   });
 
-  broadcastUpdate(outcome.roomId, outcome.roomCode);
+  if (outcome.autoUnsold) {
+    scheduleFromSession(
+      outcome.roomId,
+      outcome.autoUnsold.phaseEndsAt,
+      outcome.autoUnsold.isPaused,
+      outcome.autoUnsold.phase
+    );
+    broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:phaseChanged', {
+      phase: outcome.autoUnsold.phase,
+    });
+  } else {
+    broadcastUpdate(outcome.roomId, outcome.roomCode);
+  }
   return outcome.state;
 }
 
@@ -1455,7 +1536,25 @@ export async function handleLiveParticipantRemovalTx(tx, room, targetUserId, hos
     franchise
   );
 
-  return updatedTimer;
+  // If removing this participant leaves only withdrawn teams with no highest bid, immediately mark UNSOLD.
+  const remainingFranchiseIds = room.participants
+    .filter(
+      (p) =>
+        p.userId !== targetUserId &&
+        ACTIVE_PARTICIPANT_STATUSES.includes(p.status) &&
+        p.franchise
+    )
+    .map((p) => p.franchise.id);
+
+  const refreshedSession = await tx.auctionSession.findUnique({ where: { id: session.id } });
+  const autoUnsold = await tryUnsoldIfAllWithdrewTx(
+    tx,
+    refreshedSession,
+    room.id,
+    remainingFranchiseIds
+  );
+
+  return autoUnsold || updatedTimer;
 }
 
 export async function removeLiveParticipant(hostUserId, rawIdentifier, targetUserId) {
