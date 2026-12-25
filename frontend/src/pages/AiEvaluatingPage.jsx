@@ -72,6 +72,11 @@ export default function AiEvaluatingPage() {
       await deleteRoom(activeRoomCode).unwrap();
       navigate('/dashboard', { replace: true });
     } catch (err) {
+      // If all participants already left and auto-cleanup deleted the room, return cleanly.
+      if (err?.status === 404 || err?.data?.error?.code === 'ROOM_NOT_FOUND') {
+        navigate('/dashboard', { replace: true });
+        return;
+      }
       setShowCloseConfirm(false);
       setErrorMsg(err?.data?.message || 'Unable to close room right now.');
     }

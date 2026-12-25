@@ -18,6 +18,14 @@ export const COLOUR_META_BY_HEX = new Map(
 );
 
 export const ACTIVE_ROOM_STATUSES = ['WAITING', 'READY', 'LIVE', 'PAUSED'];
+export const DASHBOARD_ACTIVE_ROOM_STATUSES = [
+  'WAITING',
+  'READY',
+  'LIVE',
+  'PAUSED',
+  'COMPLETED',
+  'EVALUATING',
+];
 export const ACTIVE_PARTICIPANT_STATUSES = ['ACTIVE', 'DISCONNECTED'];
 
 export const INITIAL_PURSE_RUPEES = 1200000000n;

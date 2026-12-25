@@ -163,10 +163,25 @@ function DashboardPage() {
 
     const hasActiveRoom = Boolean(activeRoom);
     const roomTargetPath = activeRoom
-      ? activeRoom.role === 'HOST'
-        ? `/rooms/${activeRoom.roomCode}`
-        : `/rooms/${activeRoom.roomCode}/participant`
+      ? activeRoom.status === 'EVALUATING'
+        ? `/rooms/${activeRoom.roomCode}/evaluating`
+        : activeRoom.status === 'COMPLETED'
+          ? `/rooms/${activeRoom.roomCode}/playing-xi`
+          : activeRoom.status === 'LIVE' || activeRoom.status === 'PAUSED'
+            ? `/rooms/${activeRoom.roomCode}/auction`
+            : activeRoom.role === 'HOST'
+              ? `/rooms/${activeRoom.roomCode}`
+              : `/rooms/${activeRoom.roomCode}/participant`
       : '/dashboard';
+    const roomLinkLabel = activeRoom
+      ? activeRoom.status === 'EVALUATING'
+        ? 'Return to AI evaluation'
+        : activeRoom.status === 'COMPLETED'
+          ? 'Return to Playing XI'
+          : activeRoom.status === 'LIVE' || activeRoom.status === 'PAUSED'
+            ? 'Return to live auction'
+            : 'Return to room'
+      : 'Return to room';
     const createBtn = root.querySelector('#open-create-room-btn');
     const joinBtn = root.querySelector('#join-room-submit-btn');
     const inviteInput = root.querySelector('#invite-code-input');
@@ -204,7 +219,7 @@ function DashboardPage() {
       );
       const link = document.createElement('a');
       link.href = roomTargetPath;
-      link.textContent = 'Return to room';
+      link.textContent = roomLinkLabel;
       link.className = `underline font-semibold ${linkClass}`;
       link.addEventListener('click', (event) => {
         event.preventDefault();

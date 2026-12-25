@@ -49,15 +49,20 @@ function AuctionStartedPage() {
   const [busyAction, setBusyAction] = useState(null);
   const [liveState, setLiveState] = useState(null);
 
-  // Keep latest authoritative state synced from query response
+  // Keep latest authoritative state synced from query response & auto-redirect after auction ends
   useEffect(() => {
-    if (auctionResponse?.data) {
-      setLiveState(auctionResponse.data);
-      if (auctionResponse.data.room?.status === 'EVALUATING') {
-        navigate(`/rooms/${auctionResponse.data.room.roomCode || roomCode}/evaluating`, {
-          replace: true,
-        });
-      }
+    const state = auctionResponse?.data;
+    if (!state) return;
+    setLiveState(state);
+    const targetCode = state.room?.roomCode || roomCode;
+    if (state.room?.status === 'EVALUATING') {
+      navigate(`/rooms/${targetCode}/evaluating`, { replace: true });
+    } else if (state.room?.status === 'COMPLETED' || state.session?.phase === 'COMPLETED') {
+      const hasMin = (state.myFranchise?.squadCount ?? 0) >= 15;
+      navigate(
+        hasMin ? `/rooms/${targetCode}/playing-xi` : `/rooms/${targetCode}/finalized`,
+        { replace: true }
+      );
     }
   }, [auctionResponse?.data, navigate, roomCode]);
 

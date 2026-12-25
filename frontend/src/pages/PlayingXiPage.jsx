@@ -43,7 +43,6 @@ export default function PlayingXiPage() {
   const [wicketkeeperId, setWicketkeeperId] = useState(null);
   const [dragPayload, setDragPayload] = useState(null); // { source: 'squad' | 'slot', id, fromSlot }
   const [hoverSlot, setHoverSlot] = useState(null);
-  const [hoverBench, setHoverBench] = useState(false);
   const [selectedCardPlayer, setSelectedCardPlayer] = useState(null);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [toast, setToast] = useState(null);
@@ -220,6 +219,9 @@ export default function PlayingXiPage() {
     });
   };
 
+  const isEligibleWk = (player) =>
+    player?.primaryRole === 'WICKETKEEPER' || player?.secondaryRole === 'WICKETKEEPER';
+
   const toggleRole = (role, playerId) => {
     if (role === 'C') {
       if (captainId === playerId) {
@@ -236,6 +238,11 @@ export default function PlayingXiPage() {
         if (captainId === playerId) setCaptainId(null);
       }
     } else if (role === 'WK') {
+      const player = squadById.get(playerId);
+      if (!isEligibleWk(player)) {
+        showToast('Only a Wicketkeeper can be assigned the WK role.');
+        return;
+      }
       setWicketkeeperId((prev) => (prev === playerId ? null : playerId));
     }
   };
@@ -257,17 +264,6 @@ export default function PlayingXiPage() {
     } else {
       placeInSlot(dragPayload.id, targetIdx);
     }
-    setDragPayload(null);
-  };
-
-  const handleDropOnBench = (e) => {
-    e.preventDefault();
-    setHoverBench(false);
-    if (!dragPayload || dragPayload.source !== 'slot') {
-      setDragPayload(null);
-      return;
-    }
-    removeFromSlot(dragPayload.fromSlot);
     setDragPayload(null);
   };
 
@@ -410,7 +406,7 @@ export default function PlayingXiPage() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-2.5 items-start">
-            {ROLE_COLUMNS.map((col, colIdx) => {
+            {ROLE_COLUMNS.map((col) => {
               const colPlayers = mySquad.filter((p) => p.primaryRole === col.key);
               return (
                 <div key={col.key} className="flex flex-col gap-2 min-w-0">
@@ -485,26 +481,6 @@ export default function PlayingXiPage() {
                       </div>
                     );
                   })}
-
-                  {/* Show bench dropzone inside the Wicketkeepers column (or bottom of 2nd col) matching screenshot */}
-                  {colIdx === 1 ? (
-                    <div
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        setHoverBench(true);
-                      }}
-                      onDragLeave={() => setHoverBench(false)}
-                      onDrop={handleDropOnBench}
-                      className={`xi-bench-zone p-4 text-center flex flex-col items-center justify-center gap-1.5 min-h-[108px] ${
-                        hoverBench ? 'drag-over' : ''
-                      }`}
-                    >
-                      <span className="text-[11px] font-semibold text-slate-300">+ Drag / Drop</span>
-                      <span className="px-2 py-0.5 rounded bg-[#182336] border border-[#2c3f5e] text-[9.5px] font-bold text-slate-400 uppercase tracking-wider">
-                        Bench
-                      </span>
-                    </div>
-                  ) : null}
                 </div>
               );
             })}
@@ -602,9 +578,10 @@ export default function PlayingXiPage() {
                         </button>
                         <button
                           type="button"
+                          disabled={!isEligibleWk(p)}
                           onClick={() => toggleRole('WK', p.id)}
-                          className={`xi-role-btn ${isWk ? 'wk-on' : ''}`}
-                          title="Wicketkeeper"
+                          className={`xi-role-btn ${isWk ? 'wk-on' : ''} ${!isEligibleWk(p) ? 'opacity-35 cursor-not-allowed' : ''}`}
+                          title={isEligibleWk(p) ? 'Wicketkeeper' : 'Only Wicketkeepers can be assigned WK'}
                         >
                           WK
                         </button>

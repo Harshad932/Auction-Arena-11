@@ -20,7 +20,7 @@ import {
 import { ACTIVE_PARTICIPANT_STATUSES } from '../rooms/rooms.constants.js';
 import { isUuid, normalizeRoomIdentifier } from '../rooms/rooms.validation.js';
 
-export const MIN_PLAYING_XI_PLAYERS = 11;
+export const MIN_PLAYING_XI_PLAYERS = 15;
 export const MAX_XI_OVERSEAS = 4;
 const POST_AUCTION_STATUSES = ['COMPLETED', 'EVALUATING'];
 
@@ -319,12 +319,15 @@ function buildSquadStatePayload(room, viewerUserId) {
       lockedTeams,
       incompleteTeams,
       selectingTeams,
-      allTeamsFinalized: franchises.length > 0 && selectingTeams === 0,
+      allTeamsFinalized:
+        franchises.length > 0 && lockedTeams === franchises.length,
       canBeginEvaluation:
         isHost &&
         room.status === 'COMPLETED' &&
         franchises.length > 0 &&
-        selectingTeams === 0,
+        selectingTeams === 0 &&
+        incompleteTeams === 0 &&
+        lockedTeams === franchises.length,
     },
   };
 }
@@ -405,6 +408,17 @@ export async function lockPlayingXi(userId, rawIdentifier, payload) {
     const vcEntry = squadById.get(payload.viceCaptainSquadPlayerId);
     const wkEntry = squadById.get(payload.wicketkeeperSquadPlayerId);
 
+    const isEligibleWk =
+      wkEntry.player.primaryRole === 'WICKETKEEPER' ||
+      wkEntry.player.secondaryRole === 'WICKETKEEPER';
+    if (!isEligibleWk) {
+      throw new AppError(
+        400,
+        `${wkEntry.player.fullName} is not a wicketkeeper. Please assign WK to a player with the Wicketkeeper role.`,
+        'INVALID_WICKETKEEPER'
+      );
+    }
+
     const xi = await tx.playingXi.create({
       data: {
         roomId: room.id,
@@ -469,6 +483,13 @@ export async function beginAiEvaluation(hostUserId, rawIdentifier) {
     }
 
     const activeState = buildSquadStatePayload(room, hostUserId);
+    if (activeState.stats.incompleteTeams > 0) {
+      throw new AppError(
+        409,
+        `Cannot begin AI evaluation while ${activeState.stats.incompleteTeams} team(s) have fewer than ${MIN_PLAYING_XI_PLAYERS} players.`,
+        'INCOMPLETE_TEAMS'
+      );
+    }
     if (activeState.stats.selectingTeams > 0) {
       throw new AppError(
         409,
