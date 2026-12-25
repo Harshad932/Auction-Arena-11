@@ -11,6 +11,12 @@ import {
   INITIAL_PURSE_RUPEES,
 } from './rooms.constants.js';
 import { isUuid, normalizeRoomIdentifier } from './rooms.validation.js';
+import { clearAuctionTimer } from '../auction/auction.scheduler.js';
+import {
+  handleLiveParticipantRemovalTx,
+  initializeAuctionSession,
+  scheduleFromSession,
+} from '../auction/auction.service.js';
 
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
@@ -520,11 +526,14 @@ export async function removeParticipant(hostUserId, rawIdentifier, participantUs
       throw new AppError(404, 'Active participant not found in this room.', 'PARTICIPANT_NOT_FOUND');
     }
 
+    let auctionTimerUpdate = null;
     // While waiting in the lobby, release their franchise so their colour & abbreviation become available again.
     if (participant.franchise && (room.status === 'WAITING' || room.status === 'READY')) {
       await tx.franchise.delete({
         where: { id: participant.franchise.id },
       });
+    } else if (room.status === 'LIVE' || room.status === 'PAUSED') {
+      auctionTimerUpdate = await handleLiveParticipantRemovalTx(tx, room, participantUserId, hostUserId);
     }
 
     await tx.roomParticipant.update({
@@ -536,18 +545,30 @@ export async function removeParticipant(hostUserId, rawIdentifier, participantUs
       },
     });
 
-    return tx.room.findUnique({
+    const refreshed = await tx.room.findUnique({
       where: { id: room.id },
       include: ROOM_FULL_INCLUDE,
     });
+    return { room: refreshed, auctionTimerUpdate };
   });
 
-  const serialized = serializeRoom(updatedRoom, hostUserId);
+  const serialized = serializeRoom(updatedRoom.room, hostUserId);
+  if (updatedRoom.auctionTimerUpdate) {
+    scheduleFromSession(
+      serialized.id,
+      updatedRoom.auctionTimerUpdate.phaseEndsAt,
+      updatedRoom.auctionTimerUpdate.isPaused,
+      updatedRoom.auctionTimerUpdate.phase
+    );
+  }
   emitToUser(participantUserId, 'room:participantRemoved', {
     roomCode: serialized.roomCode,
     roomName: serialized.roomName,
   });
   emitToRoom(serialized.id, 'room:updated', { roomCode: serialized.roomCode });
+  if (updatedRoom.room.status === 'LIVE' || updatedRoom.room.status === 'PAUSED') {
+    emitToRoom(serialized.id, 'auction:updated', { roomCode: serialized.roomCode, timestamp: Date.now() });
+  }
   return serialized;
 }
 
@@ -595,6 +616,7 @@ export async function closeRoom(hostUserId, rawIdentifier) {
     });
   });
 
+  clearAuctionTimer(closedRoom.id);
   emitToRoom(closedRoom.id, 'room:closed', {
     roomCode: closedRoom.roomCode,
     roomName: closedRoom.roomName,
@@ -610,12 +632,14 @@ export async function closeRoom(hostUserId, rawIdentifier) {
 }
 
 export async function startAuction(hostUserId, rawIdentifier) {
-  const startedRoom = await prisma.$transaction(async (tx) => {
+  const startsAt = Date.now() + 3000;
+  const startedResult = await prisma.$transaction(async (tx) => {
     const room = await findRoomByIdentifier(tx, rawIdentifier);
     ensureRoomHost(room, hostUserId);
 
     if (room.status === 'LIVE') {
-      return room;
+      const existingSession = await tx.auctionSession.findUnique({ where: { roomId: room.id } });
+      return { room, session: existingSession, alreadyLive: true };
     }
 
     if (room.status !== 'WAITING' && room.status !== 'READY') {
@@ -644,7 +668,9 @@ export async function startAuction(hostUserId, rawIdentifier) {
       );
     }
 
-    return tx.room.update({
+    const session = await initializeAuctionSession(tx, room.id, startsAt);
+
+    const updatedRoom = await tx.room.update({
       where: { id: room.id },
       data: {
         status: 'LIVE',
@@ -652,10 +678,19 @@ export async function startAuction(hostUserId, rawIdentifier) {
       },
       include: ROOM_FULL_INCLUDE,
     });
+
+    return { room: updatedRoom, session, alreadyLive: false };
   });
 
-  const serialized = serializeRoom(startedRoom, hostUserId);
-  const startsAt = Date.now() + 3000;
+  const serialized = serializeRoom(startedResult.room, hostUserId);
+  if (startedResult.session && !startedResult.alreadyLive) {
+    scheduleFromSession(
+      serialized.id,
+      startedResult.session.phaseEndsAt,
+      startedResult.session.isPaused,
+      startedResult.session.phase
+    );
+  }
   emitToRoom(serialized.id, 'room:auctionStarting', {
     roomCode: serialized.roomCode,
     roomName: serialized.roomName,
@@ -866,6 +901,7 @@ export async function deleteAuctionRoom(hostUserId, rawIdentifier) {
     };
   });
 
+  clearAuctionTimer(deletedRoom.id);
   emitToRoom(deletedRoom.id, 'room:closed', {
     roomCode: deletedRoom.roomCode,
     roomName: deletedRoom.roomName,

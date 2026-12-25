@@ -1,11 +1,50 @@
-import { forwardRef, useState } from 'react';
-import { details, getAge, money, profiles, users } from '../auctionData';
+import { forwardRef, useEffect, useMemo, useState } from 'react';
+import CountryFlag from './CountryFlag';
 
-export function Portrait({ image, initials, name, className = '' }) {
-  const [failedImage, setFailedImage] = useState(null);
-  const showImage = image && failedImage !== image;
+const ARENA_LOCAL_PHOTO_MAP = {
+  'jasprit-bumrah': '/images/arena/bumrah.webp',
+  'sam-curran': '/images/arena/curran.webp',
+  'mohammed-shami': '/images/arena/shami.webp',
+};
 
-  if (!showImage) {
+function getPhotoCandidates(player) {
+  const candidates = [];
+  const fullName = String(player?.fullName || '').trim().toLowerCase();
+  const slug = fullName.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+  if (ARENA_LOCAL_PHOTO_MAP[slug]) {
+    candidates.push(ARENA_LOCAL_PHOTO_MAP[slug]);
+  }
+  if (player?.photographKey) {
+    const key = String(player.photographKey).replace(/^\/+/, '');
+    candidates.push(`/${key}`);
+    candidates.push(`/images/${key}`);
+    const base = key.split('/').pop()?.replace(/\.(webp|png|jpe?g)$/i, '');
+    if (base && ARENA_LOCAL_PHOTO_MAP[base] && !candidates.includes(ARENA_LOCAL_PHOTO_MAP[base])) {
+      candidates.unshift(ARENA_LOCAL_PHOTO_MAP[base]);
+    }
+  }
+  return candidates;
+}
+
+export const formatMoneyCr = (val) => `₹${Number(val || 0).toFixed(2)}`;
+
+export function Portrait({ player, className = '' }) {
+  const candidates = useMemo(
+    () => getPhotoCandidates(player),
+    [player?.fullName, player?.photographKey]
+  );
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    setAttempt(0);
+  }, [candidates.join('|')]);
+
+  const src = candidates[attempt];
+  const name = player?.fullName || 'Player';
+  const initials = player?.initials || 'PL';
+
+  if (!src) {
     return (
       <div
         aria-label={name}
@@ -18,18 +57,33 @@ export function Portrait({ image, initials, name, className = '' }) {
 
   return (
     <img
-      src={`/images/arena/${image}.webp`}
+      src={src}
       alt={name}
-      onError={() => setFailedImage(image)}
+      onError={() => setAttempt((prev) => prev + 1)}
       className={`object-cover ${className}`}
     />
   );
 }
 
-export function InfoList({ lot, className }) {
+export function InfoList({ player, className }) {
+  if (!player) return null;
+  const rows = [
+    ['Full name', player.fullName],
+    ['Age', player.age !== null && player.age !== undefined ? `${player.age} years` : 'N/A'],
+    ['Nationality', player.nationality],
+    ['Player type', player.playerType || (player.isIndian ? 'Indian' : 'Overseas')],
+    ['Primary role', player.primaryRoleLabel],
+    ['Secondary role', player.secondaryRoleLabel],
+    ['Batting style', player.battingStyleLabel],
+    ['Bowling style', player.bowlingStyleLabel],
+    ['Player status', player.statusLabel || 'Capped'],
+    ['Auction category', player.categoryLabel],
+    ['Base price', `${formatMoneyCr(player.basePriceCrores)} Cr`],
+  ].filter(([, value]) => Boolean(value));
+
   return (
     <dl className={className}>
-      {details(lot).map(([name, value], i) => (
+      {rows.map(([name, value], i) => (
         <div
           key={name}
           className={`info info-${name.toLowerCase().replace(' ', '-')}`}
@@ -43,9 +97,8 @@ export function InfoList({ lot, className }) {
   );
 }
 
-export function PlayerCard({ lot }) {
-  const p = profiles[lot.image];
-  const india = lot.country === 'India';
+export function PlayerCard({ player }) {
+  if (!player) return null;
   const fact = (name, value) =>
     value ? (
       <div key={name}>
@@ -56,58 +109,53 @@ export function PlayerCard({ lot }) {
 
   return (
     <div className="pc">
-      <Portrait
-        key={lot.image}
-        image={lot.image}
-        initials={lot.initials}
-        name={`${lot.first} ${lot.last}`}
-        className="pc-photo"
-      />
+      <Portrait player={player} className="pc-photo" />
       <div className="pc-tab">
-        <strong className="font-display">Marquee</strong>
-        <span>{`${india ? 'Indian' : 'Overseas'} • Capped`}</span>
+        <strong className="font-display">{player.categoryLabel || 'Marquee'}</strong>
+        <span>{`${player.playerType || (player.isIndian ? 'Indian' : 'Overseas')} • ${player.statusLabel || 'Capped'}`}</span>
       </div>
       <div className="pc-info">
-        <h2 className="font-display">{`${lot.first} ${lot.last}`}</h2>
+        <h2 className="font-display">{player.fullName}</h2>
         <p>
-          {lot.country}
-          <i className={india ? 'flag in' : 'flag en'} aria-hidden="true" />
-          {`• Age: ${getAge(p.born)}`}
+          {player.nationality}
+          <CountryFlag flagCode={player.flagCode} nationality={player.nationality} />
+          {player.age !== null && player.age !== undefined ? `• Age: ${player.age}` : ''}
         </p>
         <div className="pc-grid">
-          {fact('Primary role', p.primary)}
-          {fact('Secondary role', p.secondary)}
-          {fact('Batting style', p.bat)}
-          {fact('Bowling style', p.bowl)}
+          {fact('Primary role', player.primaryRoleLabel)}
+          {fact('Secondary role', player.secondaryRoleLabel)}
+          {fact('Batting style', player.battingStyleLabel)}
+          {fact('Bowling style', player.bowlingStyleLabel)}
         </div>
         <div className="pc-base">
           {'Base price: '}
-          <b className="font-display">{`${money(lot.base)} CR`}</b>
+          <b className="font-display">{`${formatMoneyCr(player.basePriceCrores)} CR`}</b>
         </div>
       </div>
     </div>
   );
 }
 
-export const Entrance = forwardRef(function Entrance({ lot, cardRef }, ref) {
+export const Entrance = forwardRef(function Entrance({ player, cardRef }, ref) {
+  if (!player) return null;
   return (
     <div
       ref={ref}
       className="intro"
       role="dialog"
-      aria-label={`Introducing ${lot.first} ${lot.last}`}
+      aria-label={`Introducing ${player.fullName}`}
     >
       <div className="intro-bg" />
       <div className="intro-stage">
         <div ref={cardRef} className="intro-card">
           <div className="intro-flip">
             <div className="intro-face intro-front">
-              <PlayerCard lot={lot} />
+              <PlayerCard player={player} />
             </div>
             <div className="intro-face intro-back font-display">XI</div>
           </div>
         </div>
-        <InfoList lot={lot} className="intro-info" />
+        <InfoList player={player} className="intro-info" />
       </div>
     </div>
   );
@@ -133,22 +181,21 @@ export function Stamp({ sold }) {
   );
 }
 
-export function Reveal({ lot, bid, leader }) {
+export function Reveal({ lot }) {
+  if (!lot?.player) return null;
+  const sold = lot.status === 'SOLD' && Boolean(lot.winningFranchise);
+  const winner = lot.winningFranchise;
+
   return (
-    <div className={`rv ${bid ? '' : 'unsold'}`} role="status">
+    <div className={`rv ${sold ? '' : 'unsold'}`} role="status">
       <div className="rv-card">
         <div className="pc">
-          <Portrait
-            image={lot.image}
-            initials={lot.initials}
-            name={`${lot.first} ${lot.last}`}
-            className="rv-photo"
-          />
+          <Portrait player={lot.player} className="rv-photo" />
         </div>
-        <Stamp sold={Boolean(bid)} />
+        <Stamp sold={sold} />
       </div>
       <div className="rv-card rv-second">
-        {!bid ? (
+        {!sold ? (
           <div className="pc">
             <div className="pc-tab">
               <strong className="font-display">Unsold</strong>
@@ -166,11 +213,11 @@ export function Reveal({ lot, bid, leader }) {
                 <circle cx="50" cy="50" r="42" />
                 <path d="M21 21l58 58" />
               </svg>
-              <h2 className="font-display">{`${lot.first} ${lot.last}`}</h2>
+              <h2 className="font-display">{lot.player.fullName}</h2>
               <p>No franchise placed a bid</p>
               <div className="pc-base">
                 {'Base price: '}
-                <b className="font-display">{`${money(lot.base)} CR`}</b>
+                <b className="font-display">{`${formatMoneyCr(lot.basePriceCrores)} CR`}</b>
               </div>
             </div>
           </div>
@@ -182,15 +229,15 @@ export function Reveal({ lot, bid, leader }) {
             </div>
             <div
               className="gone"
-              style={{ '--team': leader?.color ?? '#ff5c7a' }}
+              style={{ '--team': winner?.teamColour ?? '#19d3f3' }}
             >
-              <i className="font-display">{leader.id}</i>
+              <i className="font-display">{winner.abbreviation}</i>
               <small>Sold to</small>
-              <h2 className="font-display">{leader.name}</h2>
-              <small>{`@${users[leader.id]}`}</small>
+              <h2 className="font-display">{winner.teamName}</h2>
+              <small>{`@${winner.username}`}</small>
               <div className="pc-base">
                 {'Winning bid: '}
-                <b className="font-display">{`${money(bid.value)} CR`}</b>
+                <b className="font-display">{`${formatMoneyCr(lot.winningPriceCrores)} CR`}</b>
               </div>
             </div>
           </div>

@@ -1,0 +1,132 @@
+import { validateUuidParam } from '../rooms/rooms.validation.js';
+import {
+  getAuctionState,
+  getMySquad,
+  pauseAuction,
+  placeBid,
+  removeLiveParticipant,
+  resumeAuction,
+  skipCategory,
+  toggleSkipVote,
+  withdrawFromLot,
+} from './auction.service.js';
+import { validateSquadQuery } from './auction.validation.js';
+
+export async function getAuctionStateController(req, res, next) {
+  try {
+    const state = await getAuctionState(req.user.id, req.params.roomIdentifier);
+    res.status(200).json({
+      success: true,
+      message: 'Live auction state loaded.',
+      data: state,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function placeBidController(req, res, next) {
+  try {
+    const state = await placeBid(req.user.id, req.params.roomIdentifier);
+    res.status(200).json({
+      success: true,
+      message: 'Bid placed successfully.',
+      data: state,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function withdrawFromLotController(req, res, next) {
+  try {
+    const state = await withdrawFromLot(req.user.id, req.params.roomIdentifier);
+    res.status(200).json({
+      success: true,
+      message: 'Withdrawn from this player.',
+      data: state,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function toggleSkipVoteController(req, res, next) {
+  try {
+    const state = await toggleSkipVote(req.user.id, req.params.roomIdentifier);
+    res.status(200).json({
+      success: true,
+      message: 'Category skip status updated.',
+      data: state,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getMySquadController(req, res, next) {
+  try {
+    const query = validateSquadQuery(req.query);
+    const result = await getMySquad(req.user.id, req.params.roomIdentifier, query);
+    res.status(200).json({
+      success: true,
+      message: 'Squad loaded.',
+      data: result,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function pauseAuctionController(req, res, next) {
+  try {
+    const state = await pauseAuction(req.user.id, req.params.roomIdentifier);
+    res.status(200).json({
+      success: true,
+      message: 'Auction paused.',
+      data: state,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function resumeAuctionController(req, res, next) {
+  try {
+    const state = await resumeAuction(req.user.id, req.params.roomIdentifier);
+    res.status(200).json({
+      success: true,
+      message: 'Auction resumed.',
+      data: state,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function skipCategoryController(req, res, next) {
+  try {
+    const state = await skipCategory(req.user.id, req.params.roomIdentifier);
+    res.status(200).json({
+      success: true,
+      message: 'Category skipped.',
+      data: state,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function removeLiveParticipantController(req, res, next) {
+  try {
+    const targetUserId = validateUuidParam(req.params.participantUserId, 'participant user ID');
+    const state = await removeLiveParticipant(req.user.id, req.params.roomIdentifier, targetUserId);
+    res.status(200).json({
+      success: true,
+      message: 'Participant removed from the auction.',
+      data: state,
+    });
+  } catch (err) {
+    next(err);
+  }
+}

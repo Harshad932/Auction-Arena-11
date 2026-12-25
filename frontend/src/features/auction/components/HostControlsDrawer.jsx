@@ -1,24 +1,20 @@
-import { categories, extraTeams, teams, users } from '../auctionData';
-
 export default function HostControlsDrawer({
   roomLabel,
   hostHandle,
-  paused,
-  view,
+  session,
+  franchises,
   seconds,
-  cat,
-  done,
-  ready,
-  removed,
-  bid,
-  togglePause,
+  busyAction,
+  onPause,
+  onResume,
   askHost,
   closeHost,
 }) {
-  const all = [...teams, ...extraTeams].filter((t) => !removed.includes(t.id));
-  const isDone = (t) => (t.id === 'MUM' ? done : Boolean(ready[t.id]));
-  const count = all.filter(isDone).length;
-  const everyone = all.length > 0 && count === all.length;
+  const paused = Boolean(session?.isPaused);
+  const phase = session?.phase;
+  const count = session?.skipVotesCount ?? 0;
+  const total = session?.activeFranchiseCount ?? franchises.length;
+  const canSkip = Boolean(session?.canSkipCategory);
 
   return (
     <aside className="sq hp" aria-label="Host controls">
@@ -41,26 +37,30 @@ export default function HostControlsDrawer({
         <span>
           {paused
             ? '❚❚ Paused'
-            : view === 'live'
+            : phase === 'BIDDING'
               ? `● Live ${seconds}s`
-              : '● Between lots'}
+              : phase === 'COMPLETED'
+                ? '✓ Completed'
+                : '● Between lots'}
         </span>
-        {`${categories[cat] ?? 'All done'} category`}
+        {phase === 'COMPLETED'
+          ? 'All done'
+          : `${session?.currentCategoryLabel || 'Marquee'} category`}
       </p>
       <div className="hp-switch">
         <button
           type="button"
           className="stop"
-          onClick={togglePause}
-          disabled={paused || view !== 'live'}
+          onClick={onPause}
+          disabled={paused || phase !== 'BIDDING' || Boolean(busyAction)}
         >
           ❚❚ Pause
         </button>
         <button
           type="button"
           className="go"
-          onClick={togglePause}
-          disabled={!paused}
+          onClick={onResume}
+          disabled={!paused || Boolean(busyAction)}
         >
           ▶ Resume
         </button>
@@ -68,7 +68,7 @@ export default function HostControlsDrawer({
       <div className="hp-title">
         <div>
           <h3 className="font-display">Participants</h3>
-          <small>{`${count}/${all.length} want to skip`}</small>
+          <small>{`${count}/${total} want to skip`}</small>
         </div>
         <button
           type="button"
@@ -76,61 +76,58 @@ export default function HostControlsDrawer({
           onClick={() =>
             askHost({
               type: 'skip',
-              text: `Skip the ${categories[cat]} category?`,
+              text: `Skip the ${session?.currentCategoryLabel || 'current'} category?`,
               yes: 'Skip',
             })
           }
-          disabled={!everyone || !categories[cat]}
+          disabled={!canSkip || Boolean(busyAction)}
         >
           ⏭ Skip category
         </button>
       </div>
       <div className="hp-meter">
-        <u style={{ width: `${all.length ? (count / all.length) * 100 : 0}%` }} />
+        <u style={{ width: `${total > 0 ? (count / total) * 100 : 0}%` }} />
       </div>
       <div className="sq-list">
-        {all.map((t) => {
-          const leading = bid && teams[bid.team]?.id === t.id;
-          return (
-            <div
-              key={t.id}
-              className={`hp-row ${isDone(t) ? 'done' : ''}`}
-              style={{ '--team': t.color }}
-            >
-              <i className="hp-badge font-display">{t.id}</i>
-              <span>
-                <strong className="font-display">{t.name}</strong>
-                <small>
-                  {`@${users[t.id]}${t.id === 'MUM' ? ' • You' : ''}`}
-                </small>
-              </span>
-              <em>{isDone(t) ? '⏭ Skip' : ''}</em>
-              {t.id === 'MUM' ? (
-                <b />
-              ) : (
-                <button
-                  type="button"
-                  title="Remove participant"
-                  aria-label={`Remove ${t.name}`}
-                  onClick={() =>
-                    askHost({
-                      type: 'remove',
-                      id: t.id,
-                      text: `Remove ${t.name} (@${users[t.id]}) from the room?${leading ? ' Their highest bid will be cancelled.' : ''}`,
-                      yes: 'Remove',
-                    })
-                  }
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-          );
-        })}
+        {franchises.map((f) => (
+          <div
+            key={f.id}
+            className={`hp-row ${f.isDoneWithCategory ? 'done' : ''}`}
+            style={{ '--team': f.teamColour }}
+          >
+            <i className="hp-badge font-display">{f.abbreviation}</i>
+            <span>
+              <strong className="font-display">{f.teamName}</strong>
+              <small>{`@${f.username}${f.isHost ? ' • You' : ''}`}</small>
+            </span>
+            <em>{f.isDoneWithCategory ? '⏭ Skip' : ''}</em>
+            {f.isHost ? (
+              <b />
+            ) : (
+              <button
+                type="button"
+                title="Remove participant"
+                aria-label={`Remove ${f.teamName}`}
+                disabled={Boolean(busyAction)}
+                onClick={() =>
+                  askHost({
+                    type: 'remove',
+                    userId: f.userId,
+                    text: `Remove ${f.teamName} (@${f.username}) from the room?${f.isLeading ? ' Their highest bid will be cancelled.' : ''}`,
+                    yes: 'Remove',
+                  })
+                }
+              >
+                ✕
+              </button>
+            )}
+          </div>
+        ))}
       </div>
       <button
         type="button"
         className="hp-end"
+        disabled={Boolean(busyAction)}
         onClick={() =>
           askHost({
             type: 'close',

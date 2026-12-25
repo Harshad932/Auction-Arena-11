@@ -36,6 +36,39 @@ enum JoinRequestStatus {
   CANCELLED
 }
 
+enum PlayerRole {
+  BATTER
+  WICKETKEEPER
+  ALL_ROUNDER
+  FAST_BOWLER
+  SPINNER
+}
+
+enum PlayerCategory {
+  MARQUEE
+  BATTERS
+  ALL_ROUNDERS
+  WICKETKEEPERS
+  FAST_BOWLERS
+  SPINNERS
+}
+
+enum AuctionPhase {
+  INTRO
+  BIDDING
+  HAMMER
+  REVEAL
+  COMPLETED
+}
+
+enum AuctionLotStatus {
+  PENDING
+  ACTIVE
+  SOLD
+  UNSOLD
+  SKIPPED
+}
+
 model User {
   id                  String            @id @default(uuid()) @db.Uuid
   username            String            @unique @db.VarChar(30)
@@ -50,6 +83,9 @@ model User {
   roomMemberships     RoomParticipant[]
   joinRequests        RoomJoinRequest[] @relation("JoinRequestUser")
   respondedRequests   RoomJoinRequest[] @relation("JoinRequestResponder")
+  auctionBids         AuctionBid[]
+  lotWithdrawals      LotWithdrawal[]
+  categorySkipVotes   CategorySkipVote[]
 
   @@map("users")
 }
@@ -85,6 +121,9 @@ model Room {
   participants    RoomParticipant[]
   joinRequests    RoomJoinRequest[]
   franchises      Franchise[]
+  auctionSession  AuctionSession?
+  auctionLots     AuctionLot[]
+  squadPlayers    SquadPlayer[]
 
   @@index([hostUserId])
   @@index([status])
@@ -143,8 +182,177 @@ model Franchise {
   updatedAt      DateTime        @updatedAt @map("updated_at")
   room           Room            @relation(fields: [roomId], references: [id], onDelete: Cascade)
   participant    RoomParticipant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  wonLots        AuctionLot[]    @relation("WinningFranchise")
+  bids           AuctionBid[]
+  withdrawals    LotWithdrawal[]
+  skipVotes      CategorySkipVote[]
+  squadPlayers   SquadPlayer[]
 
   @@unique([roomId, abbreviation])
   @@unique([roomId, teamColour])
   @@map("franchises")
+}
+
+model Player {
+  id            String         @id @default(uuid()) @db.Uuid
+  fullName      String         @map("full_name") @db.VarChar(150)
+  nationality   String         @db.VarChar(80)
+  dateOfBirth   DateTime       @map("date_of_birth") @db.Date
+  primaryRole   PlayerRole     @map("primary_role")
+  secondaryRole PlayerRole?    @map("secondary_role")
+  battingStyle  String?        @map("batting_style") @db.VarChar(50)
+  bowlingStyle  String?        @map("bowling_style") @db.VarChar(100)
+  category      PlayerCategory
+  basePrice     BigInt         @map("base_price")
+  emerging      Boolean        @default(false)
+  uncapped      Boolean        @default(false)
+  photographKey String?        @map("photograph_key") @db.Text
+  isActive      Boolean        @default(true) @map("is_active")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+  auctionLots   AuctionLot[]
+  squadPlayers  SquadPlayer[]
+
+  @@index([category])
+  @@index([primaryRole, category])
+  @@index([isActive])
+  @@map("players")
+}
+
+model AuctionSession {
+  id                       String             @id @default(uuid()) @db.Uuid
+  roomId                   String             @unique @map("room_id") @db.Uuid
+  currentCategory          PlayerCategory     @map("current_category")
+  categoryIndex            Int                @default(0) @map("category_index") @db.SmallInt
+  phase                    AuctionPhase       @default(INTRO)
+  currentLotId             String?            @unique @map("current_lot_id") @db.Uuid
+  currentBidAmount         BigInt?            @map("current_bid_amount")
+  highestBidderFranchiseId String?            @map("highest_bidder_franchise_id") @db.Uuid
+  highestBidderUserId      String?            @map("highest_bidder_user_id") @db.Uuid
+  bidCount                 Int                @default(0) @map("bid_count")
+  isPaused                 Boolean            @default(false) @map("is_paused")
+  pausedRemainingMs        Int?               @map("paused_remaining_ms")
+  phaseEndsAt              DateTime?          @map("phase_ends_at")
+  version                  Int                @default(0)
+  createdAt                DateTime           @default(now()) @map("created_at")
+  updatedAt                DateTime           @updatedAt @map("updated_at")
+  room                     Room               @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  lots                     AuctionLot[]
+  bids                     AuctionBid[]
+  skipVotes                CategorySkipVote[]
+  events                   AuctionEvent[]
+
+  @@index([phase, isPaused])
+  @@map("auction_sessions")
+}
+
+model AuctionLot {
+  id                 String           @id @default(uuid()) @db.Uuid
+  sessionId          String           @map("session_id") @db.Uuid
+  roomId             String           @map("room_id") @db.Uuid
+  playerId           String           @map("player_id") @db.Uuid
+  category           PlayerCategory
+  categoryOrder      Int              @map("category_order") @db.SmallInt
+  pickOrder          Int              @map("pick_order")
+  lotNumber          Int              @map("lot_number")
+  status             AuctionLotStatus @default(PENDING)
+  basePrice          BigInt           @map("base_price")
+  winningFranchiseId String?          @map("winning_franchise_id") @db.Uuid
+  winningPrice       BigInt?          @map("winning_price")
+  startedAt          DateTime?        @map("started_at")
+  resolvedAt         DateTime?        @map("resolved_at")
+  createdAt          DateTime         @default(now()) @map("created_at")
+  updatedAt          DateTime         @updatedAt @map("updated_at")
+  session            AuctionSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  room               Room             @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  player             Player           @relation(fields: [playerId], references: [id])
+  winningFranchise   Franchise?       @relation("WinningFranchise", fields: [winningFranchiseId], references: [id], onDelete: SetNull)
+  bids               AuctionBid[]
+  withdrawals        LotWithdrawal[]
+  squadEntry         SquadPlayer?
+
+  @@unique([sessionId, playerId])
+  @@index([sessionId, category, status])
+  @@index([roomId, status])
+  @@map("auction_lots")
+}
+
+model AuctionBid {
+  id          String         @id @default(uuid()) @db.Uuid
+  sessionId   String         @map("session_id") @db.Uuid
+  lotId       String         @map("lot_id") @db.Uuid
+  franchiseId String         @map("franchise_id") @db.Uuid
+  userId      String         @map("user_id") @db.Uuid
+  amount      BigInt
+  isCancelled Boolean        @default(false) @map("is_cancelled")
+  createdAt   DateTime       @default(now()) @map("created_at")
+  session     AuctionSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  lot         AuctionLot     @relation(fields: [lotId], references: [id], onDelete: Cascade)
+  franchise   Franchise      @relation(fields: [franchiseId], references: [id], onDelete: Cascade)
+  user        User           @relation(fields: [userId], references: [id])
+
+  @@index([lotId, createdAt])
+  @@index([sessionId])
+  @@map("auction_bids")
+}
+
+model LotWithdrawal {
+  id          String     @id @default(uuid()) @db.Uuid
+  lotId       String     @map("lot_id") @db.Uuid
+  franchiseId String     @map("franchise_id") @db.Uuid
+  userId      String     @map("user_id") @db.Uuid
+  createdAt   DateTime   @default(now()) @map("created_at")
+  lot         AuctionLot @relation(fields: [lotId], references: [id], onDelete: Cascade)
+  franchise   Franchise  @relation(fields: [franchiseId], references: [id], onDelete: Cascade)
+  user        User       @relation(fields: [userId], references: [id])
+
+  @@unique([lotId, franchiseId])
+  @@map("lot_withdrawals")
+}
+
+model CategorySkipVote {
+  id          String         @id @default(uuid()) @db.Uuid
+  sessionId   String         @map("session_id") @db.Uuid
+  category    PlayerCategory
+  franchiseId String         @map("franchise_id") @db.Uuid
+  userId      String         @map("user_id") @db.Uuid
+  createdAt   DateTime       @default(now()) @map("created_at")
+  session     AuctionSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  franchise   Franchise      @relation(fields: [franchiseId], references: [id], onDelete: Cascade)
+  user        User           @relation(fields: [userId], references: [id])
+
+  @@unique([sessionId, category, franchiseId])
+  @@map("category_skip_votes")
+}
+
+model SquadPlayer {
+  id            String     @id @default(uuid()) @db.Uuid
+  roomId        String     @map("room_id") @db.Uuid
+  franchiseId   String     @map("franchise_id") @db.Uuid
+  playerId      String     @map("player_id") @db.Uuid
+  lotId         String     @unique @map("lot_id") @db.Uuid
+  purchasePrice BigInt     @map("purchase_price")
+  isOverseas    Boolean    @map("is_overseas")
+  acquiredAt    DateTime   @default(now()) @map("acquired_at")
+  room          Room       @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  franchise     Franchise  @relation(fields: [franchiseId], references: [id], onDelete: Cascade)
+  player        Player     @relation(fields: [playerId], references: [id])
+  lot           AuctionLot @relation(fields: [lotId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, playerId])
+  @@index([franchiseId])
+  @@map("squad_players")
+}
+
+model AuctionEvent {
+  id        String         @id @default(uuid()) @db.Uuid
+  sessionId String         @map("session_id") @db.Uuid
+  teamAbbr  String?        @map("team_abbr") @db.VarChar(8)
+  teamColor String?        @map("team_color") @db.VarChar(20)
+  message   String         @db.VarChar(240)
+  createdAt DateTime       @default(now()) @map("created_at")
+  session   AuctionSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+  @@map("auction_events")
 }

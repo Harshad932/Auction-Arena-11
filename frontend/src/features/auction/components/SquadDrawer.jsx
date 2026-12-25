@@ -1,26 +1,27 @@
-import {
-  born,
-  getAge,
-  money,
-  profiles,
-  roles,
-  sorters,
-  teams,
-} from '../auctionData';
-import { Portrait } from './AuctionVisuals';
+import { useMemo } from 'react';
+import { formatMoneyCr, Portrait } from './AuctionVisuals';
+import CountryFlag from './CountryFlag';
 
-function PopCard({ player, close }) {
-  const p = player.born ? player : profiles[player.image] ?? {};
-  const india = player.country === 'India';
+const SQUAD_ROLES = [
+  'All',
+  'Batter',
+  'All-rounder',
+  'Wicketkeeper',
+  'Fast Bowler',
+  'Spinner',
+];
+
+function PopCard({ entry, close }) {
+  const player = entry.player;
   const facts = [
-    ['Age', p.born && getAge(p.born)],
-    ['Nationality', player.country],
-    ['Player type', india ? 'Indian' : 'Overseas'],
-    ['Primary role', player.role],
-    ['Secondary role', p.secondary],
-    ['Batting style', p.bat],
-    ['Bowling style', p.bowl],
-    ['Status', 'Capped'],
+    ['Age', player.age !== null && player.age !== undefined ? `${player.age} yrs` : null],
+    ['Nationality', player.nationality],
+    ['Player type', player.playerType || (player.isIndian ? 'Indian' : 'Overseas')],
+    ['Primary role', player.primaryRoleLabel],
+    ['Secondary role', player.secondaryRoleLabel],
+    ['Batting style', player.battingStyleLabel],
+    ['Bowling style', player.bowlingStyleLabel],
+    ['Status', player.statusLabel || 'Capped'],
   ];
 
   return (
@@ -30,20 +31,18 @@ function PopCard({ player, close }) {
         if (e.target === e.currentTarget) close();
       }}
     >
-      <div className="sq-popcard" role="dialog" aria-label={player.name}>
+      <div className="sq-popcard" role="dialog" aria-label={player.fullName}>
         <div className="pc">
-          <Portrait
-            key={player.name}
-            image={player.image}
-            initials={player.initials}
-            name={player.name}
-            className="pc-photo"
-          />
+          <Portrait player={player} className="pc-photo" />
           <div className="pc-info">
-            <h2 className="font-display">{player.name}</h2>
+            <h2 className="font-display">{player.fullName}</h2>
+            <p>
+              {player.nationality}
+              <CountryFlag flagCode={player.flagCode} nationality={player.nationality} />
+            </p>
             <div className="pc-grid">
               {facts
-                .filter(([, v]) => v)
+                .filter(([, v]) => Boolean(v))
                 .map(([name, value]) => (
                   <div key={name}>
                     <small>{name}</small>
@@ -53,7 +52,7 @@ function PopCard({ player, close }) {
             </div>
             <div className="pc-base">
               {'Bought for: '}
-              <b className="font-display">{`₹${player.price.toFixed(2)} CR`}</b>
+              <b className="font-display">{`${formatMoneyCr(entry.purchasePriceCrores)} CR`}</b>
             </div>
           </div>
         </div>
@@ -71,14 +70,11 @@ function PopCard({ player, close }) {
 }
 
 export default function SquadDrawer({
+  myFranchise,
   squad,
-  purse,
-  overseas,
-  view,
-  paused,
+  session,
+  currentLot,
   seconds,
-  lot,
-  bid,
   hostHandle,
   search,
   setSearch,
@@ -92,31 +88,43 @@ export default function SquadDrawer({
   pick,
   closeSquad,
 }) {
-  const q = search.trim().toLowerCase();
-  const { key, dir } = sort;
-  const list = squad
-    .filter(
-      (x) =>
-        (filter === 'All' || x.role.toLowerCase() === filter.toLowerCase()) &&
-        `${x.name} ${x.country}`.toLowerCase().includes(q)
-    )
-    .sort((a, b) => sorters[key](a, b) * dir);
+  const list = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const { key, dir } = sort;
+    return [...(squad || [])]
+      .filter((entry) => {
+        const p = entry.player;
+        const roleMatch =
+          filter === 'All' ||
+          String(p.primaryRoleLabel || '').toLowerCase() === filter.toLowerCase();
+        const searchMatch =
+          !q || `${p.fullName} ${p.nationality}`.toLowerCase().includes(q);
+        return roleMatch && searchMatch;
+      })
+      .sort((a, b) => {
+        if (key === 'name') return a.player.fullName.localeCompare(b.player.fullName) * dir;
+        if (key === 'age') return (a.player.dateOfBirth < b.player.dateOfBirth ? 1 : -1) * dir;
+        return (a.purchasePriceCrores - b.purchasePriceCrores) * dir;
+      });
+  }, [filter, search, sort, squad]);
 
-  const selected = squad.find((x) => x.name === picked);
+  const selected = (squad || []).find((x) => x.id === picked);
 
   const sortBtn = (id, text) => (
     <button
       type="button"
-      className={key === id ? 'on' : ''}
-      aria-pressed={key === id}
+      className={sort.key === id ? 'on' : ''}
+      aria-pressed={sort.key === id}
       onClick={() =>
         setSort(
-          key === id ? { key: id, dir: -dir } : { key: id, dir: id === 'cost' ? -1 : 1 }
+          sort.key === id
+            ? { key: id, dir: -sort.dir }
+            : { key: id, dir: id === 'cost' ? -1 : 1 }
         )
       }
     >
       {text}
-      {key === id ? <i>{dir === 1 ? '↑' : '↓'}</i> : null}
+      {sort.key === id ? <i>{sort.dir === 1 ? '↑' : '↓'}</i> : null}
     </button>
   );
 
@@ -127,13 +135,24 @@ export default function SquadDrawer({
     </div>
   );
 
+  const livePrice = session?.currentBidCrores ?? currentLot?.basePriceCrores ?? 0;
+
   return (
     <aside className="sq" aria-label="My squad">
       <header className="sq-head">
-        <span className="sq-crest font-display">{teams[0].id}</span>
+        <span
+          className="sq-crest font-display"
+          style={
+            myFranchise?.teamColour
+              ? { background: myFranchise.teamColour, color: '#04101c' }
+              : undefined
+          }
+        >
+          {myFranchise?.abbreviation || 'XI'}
+        </span>
         <div>
           <h2 className="font-display">My Squad</h2>
-          <small>{`${teams[0].name} • @${hostHandle}`}</small>
+          <small>{`${myFranchise?.teamName || 'My Franchise'} • @${hostHandle}`}</small>
         </div>
         <button
           type="button"
@@ -146,19 +165,23 @@ export default function SquadDrawer({
       </header>
       <p className="sq-live" role="status">
         <span>
-          {view === 'live'
-            ? paused
+          {session?.phase === 'BIDDING'
+            ? session.isPaused
               ? '❚❚ Paused'
               : `● Live ${seconds}s`
-            : '● Next lot'}
+            : session?.phase === 'COMPLETED'
+              ? '✓ Completed'
+              : '● Next lot'}
         </span>
-        {`${lot.last} • ${money(bid?.value ?? lot.base)} Cr`}
+        {currentLot?.player
+          ? `${currentLot.player.lastName || currentLot.player.fullName} • ${formatMoneyCr(livePrice)} Cr`
+          : session?.currentCategoryLabel || ''}
       </p>
       <div className="sq-figures">
-        {figure('Purse left', `₹${purse.toFixed(2)}`)}
-        {figure('Spent', `₹${(120 - purse).toFixed(2)}`)}
-        {figure('Squad', `${squad.length}/20`)}
-        {figure('Overseas', `${overseas}/8`)}
+        {figure('Purse left', formatMoneyCr(myFranchise?.remainingPurseCrores ?? 120))}
+        {figure('Spent', formatMoneyCr(myFranchise?.spentCrores ?? 0))}
+        {figure('Squad', `${myFranchise?.squadCount ?? 0}/20`)}
+        {figure('Overseas', `${myFranchise?.overseasCount ?? 0}/8`)}
       </div>
       <div className="sq-tools">
         <label className="sq-search">
@@ -182,7 +205,7 @@ export default function SquadDrawer({
           </button>
           {menu ? (
             <ul>
-              {roles.map((r) => (
+              {SQUAD_ROLES.map((r) => (
                 <li key={r}>
                   <button
                     type="button"
@@ -208,38 +231,35 @@ export default function SquadDrawer({
       </div>
       <div className="sq-list">
         {list.length ? (
-          list.map((x) => (
-            <button
-              key={x.name}
-              type="button"
-              className="sq-row"
-              onClick={() => pick(x.name)}
-            >
-              <Portrait
-                key={x.name}
-                image={x.image}
-                initials={x.initials}
-                name={x.name}
-                className="sq-face"
-              />
-              <span>
-                <strong className="font-display">{x.name}</strong>
-                <small>{`${x.role} • ${getAge(born(x))} yrs`}</small>
-                <em className={x.country === 'India' ? '' : 'os'}>
-                  {x.country === 'India' ? 'Indian' : 'Overseas'}
-                </em>
-              </span>
-              <b className="font-display">
-                {`₹${x.price.toFixed(2)}`}
-                <small>Crore</small>
-              </b>
-            </button>
-          ))
+          list.map((entry) => {
+            const p = entry.player;
+            return (
+              <button
+                key={entry.id}
+                type="button"
+                className="sq-row"
+                onClick={() => pick(entry.id)}
+              >
+                <Portrait player={p} className="sq-face" />
+                <span>
+                  <strong className="font-display">{p.fullName}</strong>
+                  <small>{`${p.primaryRoleLabel} • ${p.age ?? '-'} yrs`}</small>
+                  <em className={p.isIndian ? '' : 'os'}>
+                    {p.playerType || (p.isIndian ? 'Indian' : 'Overseas')}
+                  </em>
+                </span>
+                <b className="font-display">
+                  {formatMoneyCr(entry.purchasePriceCrores)}
+                  <small>Crore</small>
+                </b>
+              </button>
+            );
+          })
         ) : (
-          <p>No players match your search.</p>
+          <p>{squad?.length ? 'No players match your search.' : 'No players bought yet.'}</p>
         )}
       </div>
-      {selected ? <PopCard player={selected} close={() => pick(null)} /> : null}
+      {selected ? <PopCard entry={selected} close={() => pick(null)} /> : null}
     </aside>
   );
 }

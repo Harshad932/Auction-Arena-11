@@ -1,22 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { knock, resumeAudio, tone } from './auctionAudio';
-import {
-  INITIAL_READY,
-  INITIAL_RIVAL_PURSES,
-  categories,
-  extraTeams,
-  increment,
-  lots,
-  money,
-  startingSquad,
-  teams,
-  tiltCard,
-  turn,
-  untiltCard,
-  users,
-} from './auctionData';
+import { tiltCard, turn, untiltCard } from './auctionData';
 import {
   Entrance,
+  formatMoneyCr,
   Gavel,
   PlayerCard,
   Reveal,
@@ -26,89 +13,87 @@ import SquadDrawer from './components/SquadDrawer';
 import './liveAuction.css';
 
 export default function LiveAuctionArena({
-  isHost = false,
-  roomLabel = '402B',
-  hostHandle = 'harshad',
+  auctionState,
+  onPlaceBid,
+  onWithdraw,
+  onToggleSkipVote,
+  onPause,
+  onResume,
+  onSkipCategory,
+  onRemoveParticipant,
   onCloseRoom,
-  isClosingRoom = false,
+  onLeaveRoom,
   onExitArena,
+  busyAction,
 }) {
-  const [view, setView] = useState('entrance');
-  const [index, setIndex] = useState(0);
-  const [bid, setBid] = useState(null);
-  const [seconds, setSeconds] = useState(15);
-  const [running, setRunning] = useState(false);
-  const [paused, setPaused] = useState(false);
-  const [withdrawn, setWithdrawn] = useState(false);
-  const [squad, setSquad] = useState(startingSquad);
-  const [overlay, setOverlay] = useState(false);
-  const [pulse, setPulse] = useState(0);
-  const [feed, setFeed] = useState([
-    { id: 0, text: `${lots[0].first} ${lots[0].last} enters the arena` },
-  ]);
+  const { room, session, currentLot, myFranchise, franchises, mySquad, feed } =
+    auctionState;
+
+  const isHost = Boolean(room?.isHost);
+  const roomLabel = room?.roomCode || 'ARENA';
+  const hostHandle = room?.hostUsername || 'host';
+  const phase = session?.phase || 'INTRO';
+  const paused = Boolean(session?.isPaused);
+  const player = currentLot?.player || null;
+  const leader = session?.highestBidder || null;
+
   const [sound, setSound] = useState(true);
-  const [done, setDone] = useState(false);
-  const [left, setLeft] = useState(false);
+  const [overlay, setOverlay] = useState(false);
+  const [hostOpen, setHostOpen] = useState(false);
+  const [hostAsk, setHostAsk] = useState(null);
   const [confirm, ask] = useState(null);
+  const [actionError, setActionError] = useState('');
+  const [modalError, setModalError] = useState('');
   const [filter, setFilter] = useState('All');
-  const [purses, setPurses] = useState(INITIAL_RIVAL_PURSES);
-  const [offset, setOffset] = useState(0);
-  const [phase, setPhase] = useState('hammer');
   const [search, setSearch] = useState('');
   const [picked, pick] = useState(null);
   const [sort, setSort] = useState({ key: 'cost', dir: -1 });
   const [menu, setMenu] = useState(false);
-  const [hostOpen, setHostOpen] = useState(false);
-  const [hostAsk, setHostAsk] = useState(null);
-  const [closeError, setCloseError] = useState('');
-  const [removed, setRemoved] = useState([]);
-  const [cat, setCat] = useState(0);
-  const [ready, setReady] = useState(INITIAL_READY);
+  const [offset, setOffset] = useState(0);
+  const [seconds, setSeconds] = useState(15);
 
-  const feedIdRef = useRef(1);
+  const serverOffsetRef = useRef(0);
+  const prevBidRef = useRef({ lotId: null, bidCount: 0 });
+  const prevHammerLotRef = useRef(null);
+  const prevSecondRef = useRef(null);
   const introRef = useRef(null);
   const introCardRef = useRef(null);
   const playerCardRef = useRef(null);
   const teamsRowRef = useRef(null);
 
-  const lot = lots[index];
-  const leader = bid ? teams[bid.team] : null;
-  const purse = 120 - squad.reduce((sum, entry) => sum + entry.price, 0);
-  const overseas = squad.filter((entry) => entry.country !== 'India').length;
-  const nextBid = bid
-    ? Math.round((bid.value + increment(bid.value)) * 100) / 100
-    : lot.base;
-  const spent = 120 - purse;
-  const me = teams[0];
-  const mine = bid?.team === 0;
-  const state = paused
-    ? 'Paused'
-    : withdrawn
-      ? 'Withdrawn'
-      : mine
-        ? 'Highest bidder'
-        : bid?.outbid
-          ? 'Outbid'
-          : 'Live';
-  const inc = bid ? Math.round((nextBid - bid.value) * 100) : 0;
-  const totalRivals = teams.length - 1 + extraTeams.length - removed.length;
-  const over = view === 'sold' || view === 'unsold';
+  // Sync clock offset with server
+  useEffect(() => {
+    if (auctionState?.serverNow) {
+      serverOffsetRef.current = auctionState.serverNow - Date.now();
+    }
+  }, [auctionState?.serverNow]);
 
-  const track = useCallback((text) => {
-    const id = feedIdRef.current++;
-    setFeed((old) => [{ id, text }, ...old].slice(0, 4));
-  }, []);
+  // Smooth countdown timer derived from authoritative server phaseEndsAt
+  useEffect(() => {
+    const computeSeconds = () => {
+      if (phase === 'INTRO') {
+        return 15;
+      }
+      if (paused) {
+        return Math.max(0, Math.ceil((session?.remainingMs ?? 0) / 1000));
+      }
+      if (!session?.phaseEndsAt || phase !== 'BIDDING') {
+        return Math.max(0, Math.ceil((session?.remainingMs ?? 0) / 1000));
+      }
+      const approxServerNow = Date.now() + serverOffsetRef.current;
+      return Math.max(0, Math.ceil((session.phaseEndsAt - approxServerNow) / 1000));
+    };
 
-  const askHost = useCallback(
-    (payload) => {
-      if (!isHost) return;
-      setCloseError('');
-      setHostAsk(payload);
-    },
-    [isHost]
-  );
+    setSeconds(computeSeconds());
+    if (paused || phase !== 'BIDDING') return undefined;
 
-  // Close host panel automatically if host flag ever becomes false
+    const timer = window.setInterval(() => {
+      setSeconds(computeSeconds());
+    }, 200);
+    return () => window.clearInterval(timer);
+  }, [paused, phase, session?.phaseEndsAt, session?.remainingMs]);
+
+  // Ensure host controls cannot remain open if not host
   useEffect(() => {
     if (!isHost) {
       setHostOpen(false);
@@ -116,7 +101,7 @@ export default function LiveAuctionArena({
     }
   }, [isHost]);
 
-  // Unlock Web Audio on first pointer interaction
+  // Unlock Web Audio on pointer down
   useEffect(() => {
     window.addEventListener('pointerdown', resumeAudio);
     return () => {
@@ -125,13 +110,15 @@ export default function LiveAuctionArena({
     };
   }, []);
 
-  // Keyboard Escape closes open modals/drawers
+  // Escape closes drawers and modals
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key !== 'Escape') return;
-      if (confirm) {
+      if (confirm && !busyAction) {
+        setModalError('');
         ask(null);
-      } else if (hostAsk && !isClosingRoom) {
+      } else if (hostAsk && !busyAction) {
+        setModalError('');
         setHostAsk(null);
       } else if (picked) {
         pick(null);
@@ -147,132 +134,19 @@ export default function LiveAuctionArena({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [confirm, hostAsk, hostOpen, isClosingRoom, menu, overlay, picked]);
+  }, [busyAction, confirm, hostAsk, hostOpen, menu, overlay, picked]);
 
-  const startBidding = useCallback(() => {
-    setView('live');
-    setRunning(true);
-    track('Bidding is open');
-  }, [track]);
-
-  const restart = useCallback(() => {
-    setView('entrance');
-    setIndex(0);
-    setBid(null);
-    setSeconds(15);
-    setPaused(false);
-    setRunning(false);
-    setWithdrawn(false);
-    setPulse(0);
-    setSquad(startingSquad);
-    setPurses(INITIAL_RIVAL_PURSES);
-    track(`${lots[0].first} ${lots[0].last} is in the tunnel`);
-  }, [track]);
-
-  const advance = useCallback(() => {
-    if (index === lots.length - 1) {
-      restart();
-      return;
-    }
-    const nextIdx = index + 1;
-    setIndex(nextIdx);
-    setView('entrance');
-    setBid(null);
-    setSeconds(15);
-    setPaused(false);
-    setWithdrawn(false);
-    setRunning(false);
-    setPulse(0);
-    track(`${lots[nextIdx].first} ${lots[nextIdx].last} is in the tunnel`);
-  }, [index, restart, track]);
-
-  // Countdown tick
+  // Intro 3D flip fly-to-card animation
   useEffect(() => {
-    if (!running || paused || view !== 'live') return undefined;
-    const timer = window.setInterval(
-      () => setSeconds((s) => Math.max(s - 1, 0)),
-      1000
-    );
-    return () => window.clearInterval(timer);
-  }, [running, paused, view]);
-
-  // Lot resolution when timer reaches 0
-  useEffect(() => {
-    if (view !== 'live' || seconds !== 0) return;
-    setRunning(false);
-    if (!bid) {
-      setView('unsold');
-      setOverlay(false);
-      track(`${lot.first} ${lot.last} goes unsold`);
-    } else {
-      setView('sold');
-      setOverlay(false);
-      ask(null);
-      if (bid.team > 0) {
-        setPurses((old) =>
-          old.map((v, i) => (i === bid.team - 1 ? v - bid.value : v))
-        );
-      }
-      if (bid.team === 0) {
-        setSquad((old) => [
-          ...old,
-          {
-            name: `${lot.first} ${lot.last}`,
-            initials: lot.initials,
-            role: lot.role,
-            country: lot.country,
-            style: lot.style,
-            price: bid.value,
-            image: lot.image,
-          },
-        ]);
-      }
-      track(`${teams[bid.team].id} wins ${lot.last} for ${money(bid.value)} Cr`);
-    }
-  }, [bid, lot, seconds, track, view]);
-
-  // Simulated rival bids (frontend-only prototype behavior)
-  useEffect(() => {
-    if (
-      view !== 'live' ||
-      paused ||
-      !running ||
-      (bid && bid.team !== 0) ||
-      (withdrawn && bid) ||
-      pulse > 3 ||
-      lot.image === 'curran'
-    ) {
-      return undefined;
-    }
-
-    const rival = window.setTimeout(
-      () => {
-        const team = (pulse % 2 || !bid ? [1, 2] : [2, 1]).find(
-          (n) => !removed.includes(teams[n].id)
-        );
-        if (!team) return;
-        const value = nextBid;
-        setBid({ team, value, outbid: bid?.team === 0 || bid?.outbid });
-        setSeconds(15);
-        setPulse((p) => p + 1);
-        track(
-          `${teams[team].id} bids ${money(value)} Cr${bid ? ' · MUM outbid' : ''}`
-        );
-      },
-      bid ? 3700 : 2200
-    );
-
-    return () => window.clearTimeout(rival);
-  }, [bid, lot.image, nextBid, paused, pulse, removed, running, track, view, withdrawn]);
-
-  // Player entrance animation
-  useEffect(() => {
-    if (view !== 'entrance') return undefined;
+    if (phase !== 'INTRO' || !currentLot?.id) return undefined;
     window.scrollTo(0, 0);
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let doneTimer;
+    const remain = session?.phaseEndsAt
+      ? session.phaseEndsAt - (Date.now() + serverOffsetRef.current)
+      : 2000;
+    const flyDelay = Math.max(250, remain - 550);
 
     const leaveTimer = window.setTimeout(() => {
       const intro = introRef.current;
@@ -282,7 +156,7 @@ export default function LiveAuctionArena({
         const from = card.getBoundingClientRect();
         const to = target.getBoundingClientRect();
         intro.classList.add('is-leaving');
-        if (!calm && from.width > 0 && from.height > 0) {
+        if (!calm && from.width > 0 && from.height > 0 && to.width > 0) {
           card.animate(
             [
               { transform: 'none' },
@@ -298,28 +172,44 @@ export default function LiveAuctionArena({
           );
         }
       }
-      doneTimer = window.setTimeout(startBidding, 550);
-    }, 2000);
+    }, flyDelay);
 
     return () => {
       window.clearTimeout(leaveTimer);
-      window.clearTimeout(doneTimer);
       document.body.style.overflow = prevOverflow;
     };
-  }, [index, startBidding, view]);
+  }, [currentLot?.id, phase, session?.phaseEndsAt]);
 
-  // Bid chime
+  // Close overlays when hammer/reveal hits
   useEffect(() => {
-    if (sound && view === 'live' && pulse) {
+    if (phase === 'HAMMER' || phase === 'REVEAL') {
+      setOverlay(false);
+      ask(null);
+    }
+  }, [phase]);
+
+  // Bid sound chime
+  useEffect(() => {
+    const lotId = currentLot?.id || null;
+    const bidCount = session?.bidCount ?? 0;
+    if (
+      prevBidRef.current.lotId === lotId &&
+      bidCount > prevBidRef.current.bidCount &&
+      sound &&
+      phase === 'BIDDING'
+    ) {
       tone(160, 0, 0.09, 'square');
       tone(660, 0.07);
       tone(990, 0.16, 0.2);
     }
-  }, [pulse, sound, view]);
+    prevBidRef.current = { lotId, bidCount };
+  }, [currentLot?.id, phase, session?.bidCount, sound]);
 
-  // Final 5-second countdown audio / speech
+  // Final 5-second beep / spoken countdown
   useEffect(() => {
-    if (!sound || view !== 'live' || paused || seconds > 5 || seconds < 1) return;
+    if (prevSecondRef.current === seconds) return;
+    prevSecondRef.current = seconds;
+    if (!sound || phase !== 'BIDDING' || paused || seconds > 5 || seconds < 1) return;
     if (seconds > 3 || !window.speechSynthesis) {
       tone(880, 0, 0.06, 'sine');
       return;
@@ -329,64 +219,48 @@ export default function LiveAuctionArena({
     voice.rate = 1.15;
     window.speechSynthesis.cancel();
     window.speechSynthesis.speak(voice);
-  }, [paused, seconds, sound, view]);
+  }, [paused, phase, seconds, sound]);
 
-  // Gavel -> reveal -> advance sequence
+  // Gavel knock & Sold/Unsold call
   useEffect(() => {
-    setPhase('hammer');
-    if (view !== 'sold' && view !== 'unsold') return undefined;
-    const say = window.setTimeout(() => {
+    if (phase !== 'HAMMER' || !currentLot?.id) return undefined;
+    if (prevHammerLotRef.current === currentLot.id) return undefined;
+    prevHammerLotRef.current = currentLot.id;
+
+    const sold = currentLot.status === 'SOLD';
+    const sayTimer = window.setTimeout(() => {
       if (!sound || !window.speechSynthesis) return;
-      const call = new SpeechSynthesisUtterance(
-        view === 'sold' ? 'Sold!' : 'Unsold.'
-      );
+      const call = new SpeechSynthesisUtterance(sold ? 'Sold!' : 'Unsold.');
       call.lang = 'en-IN';
       window.speechSynthesis.cancel();
       window.speechSynthesis.speak(call);
     }, 900);
     if (sound) knock(2.4);
-    const show = window.setTimeout(() => setPhase('reveal'), 3200);
-    const end = window.setTimeout(advance, 7300);
-    return () => {
-      window.clearTimeout(say);
-      window.clearTimeout(show);
-      window.clearTimeout(end);
-    };
-  }, [advance, index, sound, view]);
+    return () => window.clearTimeout(sayTimer);
+  }, [currentLot?.id, currentLot?.status, phase, sound]);
 
-  const placeBid = () => {
-    if (
-      paused ||
-      view !== 'live' ||
-      seconds === 0 ||
-      withdrawn ||
-      bid?.team === 0 ||
-      squad.length >= 20 ||
-      (lot.country !== 'India' && overseas >= 8) ||
-      purse - nextBid < Math.max(0, 15 - squad.length - 1) * 0.3
-    ) {
-      return;
+  // Reset offset if rival count drops
+  const rivals = useMemo(
+    () => (franchises || []).filter((f) => f.id !== myFranchise?.id),
+    [franchises, myFranchise?.id]
+  );
+
+  useEffect(() => {
+    if (rivals.length <= 4 && offset !== 0) {
+      setOffset(0);
+    } else if (rivals.length > 0 && offset >= rivals.length) {
+      setOffset(0);
     }
-    setBid({ team: 0, value: nextBid });
-    setSeconds(15);
-    setRunning(true);
-    setPulse((p) => p + 1);
-    track(`MUM bids ${money(nextBid)} Cr`);
-  };
+  }, [offset, rivals.length]);
 
-  const togglePause = () => {
-    if (!isHost) return;
-    setPaused((prev) => {
-      const next = !prev;
-      if (!next) setRunning(true);
-      track(next ? 'Host paused the auction' : 'Host resumed the auction');
-      return next;
-    });
-  };
+  const rivalCards = useMemo(
+    () => turn(rivals, offset).slice(0, 4),
+    [offset, rivals]
+  );
 
   const slideTeams = (dir) => {
-    if (totalRivals <= 4) return;
-    setOffset((old) => (old + dir + totalRivals) % totalRivals);
+    if (rivals.length <= 4) return;
+    setOffset((old) => (old + dir + rivals.length) % rivals.length);
     window.setTimeout(() => {
       const row = teamsRowRef.current;
       if (!row) return;
@@ -402,81 +276,107 @@ export default function LiveAuctionArena({
     }, 0);
   };
 
+  const handleBidClick = async () => {
+    setActionError('');
+    try {
+      await onPlaceBid();
+    } catch (err) {
+      setActionError(err?.data?.message || 'Unable to place bid.');
+    }
+  };
+
+  const handleSkipVoteClick = async () => {
+    setActionError('');
+    try {
+      await onToggleSkipVote();
+    } catch (err) {
+      setActionError(err?.data?.message || 'Unable to update skip status.');
+    }
+  };
+
+  const handlePauseClick = async () => {
+    if (!isHost) return;
+    setActionError('');
+    try {
+      await onPause();
+    } catch (err) {
+      setActionError(err?.data?.message || 'Unable to pause auction.');
+    }
+  };
+
+  const handleResumeClick = async () => {
+    if (!isHost) return;
+    setActionError('');
+    try {
+      await onResume();
+    } catch (err) {
+      setActionError(err?.data?.message || 'Unable to resume auction.');
+    }
+  };
+
+  const askHost = (payload) => {
+    if (!isHost) return;
+    setModalError('');
+    setHostAsk(payload);
+  };
+
   const confirmHostAction = async () => {
     if (!isHost || !hostAsk) return;
-    const { type, id } = hostAsk;
-
-    if (type === 'remove') {
-      setHostAsk(null);
-      setRemoved((old) => [...old, id]);
-      setOffset(0);
-      track(`${id} was removed from the room`);
-      if (view === 'live' && bid && teams[bid.team]?.id === id) {
-        setBid(null);
-        setSeconds(15);
+    setModalError('');
+    try {
+      if (hostAsk.type === 'remove') {
+        await onRemoveParticipant(hostAsk.userId);
+      } else if (hostAsk.type === 'skip') {
+        await onSkipCategory();
+      } else if (hostAsk.type === 'close') {
+        window.speechSynthesis?.cancel();
+        await onCloseRoom();
       }
-      return;
-    }
-
-    if (type === 'skip') {
       setHostAsk(null);
-      track(`${categories[cat]} category skipped`);
-      setCat((old) => old + 1);
-      setReady({});
-      setDone(false);
-      return;
+    } catch (err) {
+      setModalError(err?.data?.message || 'Action could not be completed.');
     }
+  };
 
-    if (type === 'close') {
-      window.speechSynthesis?.cancel();
-      if (onCloseRoom) {
-        setCloseError('');
-        try {
-          await onCloseRoom();
-        } catch (err) {
-          setCloseError(
-            err?.data?.message || 'Unable to close this room right now.'
-          );
-          return;
+  const acceptConfirmModal = async () => {
+    const action = confirm;
+    setModalError('');
+    try {
+      if (action === 'withdraw') {
+        await onWithdraw();
+      } else if (action === 'leave') {
+        window.speechSynthesis?.cancel();
+        if (isHost) {
+          onExitArena?.();
+        } else {
+          await onLeaveRoom();
         }
       }
-      setHostAsk(null);
-      setHostOpen(false);
-      setRunning(false);
-      setView('closed');
+      ask(null);
+    } catch (err) {
+      setModalError(err?.data?.message || 'Action could not be completed.');
     }
   };
 
-  const acceptModal = () => {
-    const action = confirm;
-    ask(null);
-    if (action === 'leave') {
-      window.speechSynthesis?.cancel();
-      setLeft(true);
-      setRunning(false);
-    } else if (action === 'withdraw') {
-      setWithdrawn(true);
-      track('MUM withdrew from this player');
-    }
-  };
-
-  const why = paused
-    ? 'Auction is paused.'
-    : view !== 'live' || seconds === 0
-      ? 'Bidding is not open yet.'
-      : withdrawn
-        ? 'You withdrew from this player.'
-        : bid?.team === 0
-          ? 'You are already the highest bidder.'
-          : squad.length >= 20
-            ? 'Your squad is full (20).'
-            : lot.country !== 'India' && overseas >= 8
-              ? 'Overseas limit of 8 reached.'
-              : purse < nextBid
-                ? "You can't afford this bid."
-                : purse - nextBid < Math.max(0, 15 - squad.length - 1) * 0.3
-                  ? 'You must keep enough purse to reach 15 players.'
-                  : '';
+  const mine = Boolean(myFranchise?.isLeading);
+  const withdrawn = Boolean(myFranchise?.isWithdrawn);
+  const done = Boolean(myFranchise?.isDoneWithCategory);
+  const why = myFranchise?.cannotBidReason || '';
+  const stateLabel = paused
+    ? 'Paused'
+    : withdrawn
+      ? 'Withdrawn'
+      : mine
+        ? 'Highest bidder'
+        : myFranchise?.isLeading === false &&
+            session?.bidCount > 0 &&
+            franchises?.some((f) => f.id === myFranchise?.id && f.hasBidOnCurrentLot)
+          ? 'Outbid'
+          : 'Live';
+  const currentPriceCrores =
+    session?.currentBidCrores ?? currentLot?.basePriceCrores ?? 0;
+  const nextBidCrores = session?.nextBidCrores ?? currentLot?.basePriceCrores ?? 0;
+  const incLakhs = session?.incrementLakhs ?? 0;
 
   const bar = (name, value, max) => (
     <div className="mx-bar">
@@ -485,7 +385,7 @@ export default function LiveAuctionArena({
         <b>{`${value} / ${max}`}</b>
       </p>
       <i>
-        <u style={{ width: `${(value / max) * 100}%` }} />
+        <u style={{ width: `${Math.min(100, (value / max) * 100)}%` }} />
       </i>
     </div>
   );
@@ -497,52 +397,111 @@ export default function LiveAuctionArena({
     </p>
   );
 
-  if (left) {
+  if (phase === 'COMPLETED') {
     return (
       <div className="aa-live-auction">
         <div className="bx bx-left">
-          <h1 className="font-display">You left the room</h1>
+          <h1 className="font-display">Auction Completed</h1>
+          <p>{`All categories in Room #${roomLabel} are finished.`}</p>
+          <div className="bx-done-summary">
+            {(franchises || []).map((f) => (
+              <div
+                key={f.id}
+                className="bx-done-card"
+                style={{ '--team': f.teamColour }}
+              >
+                <strong className="font-display">{f.abbreviation}</strong>
+                <span>{f.teamName}</span>
+                <small>{`${f.squadCount}/20 players • ${f.overseasCount} overseas`}</small>
+                <small>{`${formatMoneyCr(f.remainingPurseCrores)} Cr left`}</small>
+              </div>
+            ))}
+          </div>
           <div className="bx-row" style={{ justifyContent: 'center' }}>
             <button
               type="button"
               className="bx-btn on"
-              onClick={() => {
-                setLeft(false);
-                setRunning(view === 'live');
-              }}
+              onClick={() => setOverlay(true)}
             >
-              Rejoin
+              View My Squad
             </button>
-            {onExitArena ? (
+            <button
+              type="button"
+              className="bx-btn"
+              onClick={onExitArena}
+            >
+              Back to Dashboard
+            </button>
+            {isHost ? (
               <button
                 type="button"
-                className="bx-btn"
-                onClick={onExitArena}
+                className="bx-btn danger"
+                onClick={() =>
+                  askHost({
+                    type: 'close',
+                    text: 'Close this room permanently? All participants will return to the dashboard.',
+                    yes: 'Close room',
+                  })
+                }
               >
-                Back to Dashboard
+                Close Room
               </button>
             ) : null}
           </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (view === 'closed') {
-    return (
-      <div className="aa-live-auction">
-        <div className="bx bx-left">
-          <h1 className="font-display">Room closed</h1>
-          <p>This auction session has ended.</p>
-          {onExitArena ? (
-            <div className="bx-row" style={{ justifyContent: 'center' }}>
-              <button
-                type="button"
-                className="bx-btn on"
-                onClick={onExitArena}
-              >
-                Back to Dashboard
-              </button>
+          {overlay ? (
+            <SquadDrawer
+              myFranchise={myFranchise}
+              squad={mySquad}
+              session={session}
+              currentLot={currentLot}
+              seconds={0}
+              hostHandle={hostHandle}
+              search={search}
+              setSearch={setSearch}
+              filter={filter}
+              setFilter={setFilter}
+              sort={sort}
+              setSort={setSort}
+              menu={menu}
+              setMenu={setMenu}
+              picked={picked}
+              pick={pick}
+              closeSquad={() => {
+                setOverlay(false);
+                pick(null);
+                setSearch('');
+                setFilter('All');
+                setMenu(false);
+              }}
+            />
+          ) : null}
+          {isHost && hostAsk ? (
+            <div className="bx-modal">
+              <div role="alertdialog">
+                <p>{hostAsk.text}</p>
+                {modalError ? <p className="bx-err">{modalError}</p> : null}
+                <div className="bx-row">
+                  <button
+                    type="button"
+                    className="bx-btn"
+                    disabled={Boolean(busyAction)}
+                    onClick={() => {
+                      setModalError('');
+                      setHostAsk(null);
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="bx-btn danger"
+                    disabled={Boolean(busyAction)}
+                    onClick={confirmHostAction}
+                  >
+                    {busyAction ? 'Working...' : hostAsk.yes}
+                  </button>
+                </div>
+              </div>
             </div>
           ) : null}
         </div>
@@ -550,16 +509,9 @@ export default function LiveAuctionArena({
     );
   }
 
-  const rivalCards = turn(
-    [...teams.slice(1), ...extraTeams]
-      .map((t, i) => ({ t, i }))
-      .filter(({ t }) => !removed.includes(t.id)),
-    offset
-  ).slice(0, 4);
-
   return (
     <div className="aa-live-auction">
-      <div className={`bx ${seconds <= 5 ? 'urgent' : ''}`}>
+      <div className={`bx ${phase === 'BIDDING' && seconds <= 5 ? 'urgent' : ''}`}>
         <header className="mx-head">
           <img
             src="/images/aa11-logo.png"
@@ -568,7 +520,7 @@ export default function LiveAuctionArena({
           />
           <div className="mx-title">
             <h1 className="mx-brand-name">AUCTION ARENA XI</h1>
-            <small>{`${isHost ? 'Host arena' : 'Participant arena'} • Private room #${roomLabel}`}</small>
+            <small>{`${isHost ? 'Host arena' : 'Participant arena'} • Private room #${roomLabel} • ${session?.currentCategoryLabel || 'Marquee'}`}</small>
           </div>
           <nav>
             <span className="mx-hbtn host">{`⛨ Host @${hostHandle}`}</span>
@@ -605,12 +557,15 @@ export default function LiveAuctionArena({
                 setOverlay(true);
               }}
             >
-              {`Squad ${squad.length}/20`}
+              {`Squad ${myFranchise?.squadCount ?? 0}/20`}
             </button>
             <button
               type="button"
               className="mx-hbtn red"
-              onClick={() => ask('leave')}
+              onClick={() => {
+                setModalError('');
+                ask('leave');
+              }}
             >
               Leave room →
             </button>
@@ -626,9 +581,9 @@ export default function LiveAuctionArena({
               onMouseMove={tiltCard}
               onMouseLeave={untiltCard}
             >
-              <PlayerCard lot={lot} />
+              <PlayerCard player={player} />
             </div>
-            {over && phase === 'hammer' ? <Gavel /> : null}
+            {phase === 'HAMMER' ? <Gavel /> : null}
           </div>
 
           <section className="mx-center">
@@ -640,7 +595,7 @@ export default function LiveAuctionArena({
                   cy={20}
                   r={17}
                   pathLength={100}
-                  strokeDasharray={`${(seconds / 15) * 100} 100`}
+                  strokeDasharray={`${phase === 'BIDDING' ? (seconds / 15) * 100 : 100} 100`}
                 />
               </svg>
               <div>
@@ -650,28 +605,28 @@ export default function LiveAuctionArena({
                 <small>{paused ? 'Frozen' : 'Resets to 15s'}</small>
               </div>
             </div>
-            {state !== 'Live' ? (
+            {stateLabel !== 'Live' ? (
               <span
-                className={`bx-state ${state.split(' ')[0].toLowerCase()}`}
+                className={`bx-state ${stateLabel.split(' ')[0].toLowerCase()}`}
                 role="status"
               >
-                {state}
+                {stateLabel}
               </span>
             ) : null}
-            <h2>{bid ? 'Current highest bid' : 'Starting price'}</h2>
-            <div key={pulse} className="mx-price font-display">
-              {`${money(bid?.value ?? lot.base)} CR`}
+            <h2>{session?.currentBidCrores !== null ? 'Current highest bid' : 'Starting price'}</h2>
+            <div key={session?.version ?? 0} className="mx-price font-display">
+              {`${formatMoneyCr(currentPriceCrores)} CR`}
             </div>
             <div
-              key={`lead${pulse}`}
+              key={`lead-${session?.version ?? 0}`}
               className="mx-leader"
-              style={{ '--team': leader?.color ?? '#3a5472' }}
+              style={{ '--team': leader?.teamColour ?? '#3a5472' }}
             >
-              <strong className="font-display">{leader?.id ?? '?'}</strong>
+              <strong className="font-display">{leader?.abbreviation ?? '?'}</strong>
               <div>
-                <b>{leader?.name ?? 'No bids yet'}</b>
+                <b>{leader?.teamName ?? 'No bids yet'}</b>
                 <small>
-                  {leader ? `@${users[leader.id]}` : 'Be the first to bid'}
+                  {leader ? `@${leader.username}` : 'Be the first to bid'}
                 </small>
               </div>
               {leader ? <em>Highest bid</em> : null}
@@ -680,24 +635,33 @@ export default function LiveAuctionArena({
 
           <aside className="mx-mine">
             <div className="mx-minehead">
-              <strong className="font-display">{me.id}</strong>
+              <strong
+                className="font-display"
+                style={
+                  myFranchise?.teamColour
+                    ? { color: myFranchise.teamColour }
+                    : undefined
+                }
+              >
+                {myFranchise?.abbreviation || 'XI'}
+              </strong>
               <div>
                 <small>My franchise</small>
-                <h3 className="font-display">{me.name}</h3>
-                <small>
-                  {done ? '(You) • Done with category' : '(You)'}
-                </small>
+                <h3 className="font-display">{myFranchise?.teamName || 'My Franchise'}</h3>
+                <small>{done ? '(You) • Done with category' : '(You)'}</small>
               </div>
             </div>
             <div className="mx-body">
-              {line('Total purse', '₹120.00 CR')}
-              {line('Spent', `${money(spent)} CR`)}
+              {line('Total purse', `${formatMoneyCr(myFranchise?.initialPurseCrores ?? 120)} CR`)}
+              {line('Spent', `${formatMoneyCr(myFranchise?.spentCrores ?? 0)} CR`)}
               <div className="mx-remain">
                 <small>Remaining purse</small>
-                <strong className="font-display">{`${money(purse)} CR`}</strong>
+                <strong className="font-display">
+                  {`${formatMoneyCr(myFranchise?.remainingPurseCrores ?? 120)} CR`}
+                </strong>
               </div>
-              {bar('Squad', squad.length, 20)}
-              {bar('Overseas', overseas, 8)}
+              {bar('Squad', myFranchise?.squadCount ?? 0, 20)}
+              {bar('Overseas', myFranchise?.overseasCount ?? 0, 8)}
               <button
                 type="button"
                 className="mx-view"
@@ -706,49 +670,50 @@ export default function LiveAuctionArena({
                   setOverlay(true);
                 }}
               >
-                {`My Squad (${squad.length}) →`}
+                {`My Squad (${myFranchise?.squadCount ?? 0}) →`}
               </button>
             </div>
             <div className="deck">
               <button
                 type="button"
                 className="mx-go font-display"
-                onClick={placeBid}
-                disabled={Boolean(why)}
+                onClick={handleBidClick}
+                disabled={!myFranchise?.canBid || Boolean(busyAction)}
               >
                 <span>{mine ? 'You are leading' : 'Place bid'}</span>
                 {!mine ? (
-                  <strong>{`₹${nextBid.toFixed(2)} Cr`}</strong>
+                  <strong>{`${formatMoneyCr(nextBidCrores)} Cr`}</strong>
                 ) : null}
-                {inc && !mine ? <em>{`+${inc}L`}</em> : null}
+                {incLakhs > 0 && !mine ? <em>{`+${incLakhs}L`}</em> : null}
               </button>
               <div className="deck-row">
                 <button
                   type="button"
                   className="deck-out"
-                  onClick={() => ask('withdraw')}
-                  disabled={withdrawn || mine}
+                  onClick={() => {
+                    setModalError('');
+                    ask('withdraw');
+                  }}
+                  disabled={
+                    withdrawn ||
+                    mine ||
+                    phase !== 'BIDDING' ||
+                    paused ||
+                    Boolean(busyAction)
+                  }
                 >
                   {withdrawn ? '✕ Withdrawn' : '✕ Withdraw'}
                 </button>
                 <button
                   type="button"
                   className={`deck-done ${done ? 'on' : ''}`}
-                  onClick={() => {
-                    setDone((prev) => {
-                      const next = !prev;
-                      track(
-                        next
-                          ? 'MUM is done with this category'
-                          : 'MUM is active again'
-                      );
-                      return next;
-                    });
-                  }}
+                  onClick={handleSkipVoteClick}
+                  disabled={Boolean(busyAction)}
                 >
                   {done ? '✓ Category done' : 'Done with category'}
                 </button>
               </div>
+              {actionError ? <p className="bx-err">{actionError}</p> : null}
               <p className="mx-note">
                 {why || '“Done” is only a signal. You can still bid.'}
               </p>
@@ -763,46 +728,51 @@ export default function LiveAuctionArena({
                 type="button"
                 className="mx-arrow"
                 onClick={() => slideTeams(-1)}
-                disabled={totalRivals <= 4}
+                disabled={rivals.length <= 4}
                 aria-label="Previous franchises"
               >
                 ‹
               </button>
               <div ref={teamsRowRef} className="mx-teams">
-                {rivalCards.map(({ t, i }) => {
-                  const isLead = bid?.team === i + 1;
-                  return (
+                {rivalCards.length > 0 ? (
+                  rivalCards.map((f) => (
                     <div
-                      key={t.id}
-                      className={`${isLead ? 'lead' : ''} ${ready[t.id] ? 'skipping' : ''}`}
-                      style={{ '--team': t.color }}
+                      key={f.id}
+                      className={`${f.isLeading ? 'lead' : ''} ${f.isDoneWithCategory ? 'skipping' : ''}`}
+                      style={{ '--team': f.teamColour }}
                     >
-                      <strong className="font-display">{t.id}</strong>
-                      <span className="font-display">{`${t.id} • ${t.name}`}</span>
-                      <small>{`@${users[t.id]}`}</small>
+                      <strong className="font-display">{f.abbreviation}</strong>
+                      <span className="font-display">{`${f.abbreviation} • ${f.teamName}`}</span>
+                      <small>{`@${f.username}`}</small>
                       <b>
                         {'Purse: '}
-                        <i>{`₹${(purses[i] ?? t.purse).toFixed(2)} CR`}</i>
+                        <i>{`${formatMoneyCr(f.remainingPurseCrores)} CR`}</i>
                       </b>
-                      {ready[t.id] ? (
-                        <mark className="hp-flag">⏭ Wants skip</mark>
-                      ) : null}
+                      {f.isDoneWithCategory ? <mark>⏭ Wants skip</mark> : null}
                       <em>
-                        {isLead
+                        {f.isLeading
                           ? 'Leading'
-                          : feed.some((x) => x.text.startsWith(t.id))
-                            ? 'Bidding'
-                            : 'Waiting'}
+                          : f.isWithdrawn
+                            ? 'Withdrawn'
+                            : f.hasBidOnCurrentLot
+                              ? 'Bidding'
+                              : 'Waiting'}
                       </em>
                     </div>
-                  );
-                })}
+                  ))
+                ) : (
+                  <div style={{ '--team': '#3a5472', gridColumn: '1 / -1' }}>
+                    <strong className="font-display">—</strong>
+                    <span className="font-display">Waiting for franchises</span>
+                    <small>Room #{roomLabel}</small>
+                  </div>
+                )}
               </div>
               <button
                 type="button"
                 className="mx-arrow"
                 onClick={() => slideTeams(1)}
-                disabled={totalRivals <= 4}
+                disabled={rivals.length <= 4}
                 aria-label="Next franchises"
               >
                 ›
@@ -812,21 +782,20 @@ export default function LiveAuctionArena({
           <section className="mx-feed">
             <h4>
               Live bidding feed
-              <em>● Live</em>
+              <em>{paused ? '❚❚ Paused' : '● Live'}</em>
             </h4>
-            {feed.map((item) => (
+            {(feed || []).slice(0, 4).map((item) => (
               <p key={item.id}>{item.text}</p>
             ))}
           </section>
         </footer>
 
         <div className="bx-toasts" aria-live="polite">
-          {feed.slice(0, 2).map((t) => (
+          {(feed || []).slice(0, 2).map((t) => (
             <div
               key={t.id}
               style={{
-                '--team':
-                  teams.find((x) => t.text.startsWith(x.id))?.color ?? '#f4ca78',
+                '--team': t.teamColor || '#f4ca78',
               }}
             >
               {t.text}
@@ -836,14 +805,11 @@ export default function LiveAuctionArena({
 
         {overlay ? (
           <SquadDrawer
-            squad={squad}
-            purse={purse}
-            overseas={overseas}
-            view={view}
-            paused={paused}
+            myFranchise={myFranchise}
+            squad={mySquad}
+            session={session}
+            currentLot={currentLot}
             seconds={seconds}
-            lot={lot}
-            bid={bid}
             hostHandle={hostHandle}
             search={search}
             setSearch={setSearch}
@@ -869,15 +835,12 @@ export default function LiveAuctionArena({
           <HostControlsDrawer
             roomLabel={roomLabel}
             hostHandle={hostHandle}
-            paused={paused}
-            view={view}
+            session={session}
+            franchises={franchises || []}
             seconds={seconds}
-            cat={cat}
-            done={done}
-            ready={ready}
-            removed={removed}
-            bid={bid}
-            togglePause={togglePause}
+            busyAction={busyAction}
+            onPause={handlePauseClick}
+            onResume={handleResumeClick}
             askHost={askHost}
             closeHost={() => setHostOpen(false)}
           />
@@ -887,18 +850,14 @@ export default function LiveAuctionArena({
           <div className="bx-modal">
             <div role="alertdialog">
               <p>{hostAsk.text}</p>
-              {closeError ? (
-                <p style={{ color: '#ff6b81', fontSize: '0.85rem' }}>
-                  {closeError}
-                </p>
-              ) : null}
+              {modalError ? <p className="bx-err">{modalError}</p> : null}
               <div className="bx-row">
                 <button
                   type="button"
                   className="bx-btn"
-                  disabled={isClosingRoom}
+                  disabled={Boolean(busyAction)}
                   onClick={() => {
-                    setCloseError('');
+                    setModalError('');
                     setHostAsk(null);
                   }}
                 >
@@ -907,12 +866,10 @@ export default function LiveAuctionArena({
                 <button
                   type="button"
                   className="bx-btn danger"
-                  disabled={isClosingRoom}
+                  disabled={Boolean(busyAction)}
                   onClick={confirmHostAction}
                 >
-                  {hostAsk.type === 'close' && isClosingRoom
-                    ? 'Closing...'
-                    : hostAsk.yes}
+                  {busyAction ? 'Working...' : hostAsk.yes}
                 </button>
               </div>
             </div>
@@ -924,39 +881,51 @@ export default function LiveAuctionArena({
             <div role="alertdialog">
               <p>
                 {confirm === 'leave'
-                  ? 'Leave this auction room?'
-                  : `Withdraw from ${lot.last}? You can't bid on this player again.`}
+                  ? isHost
+                    ? 'Leave the arena view? As host, use Host Controls → Close room to end the session for everyone.'
+                    : 'Leave this auction room? You will be removed from the live auction.'
+                  : `Withdraw from ${player?.lastName || player?.fullName}? You can't bid on this player again.`}
               </p>
+              {modalError ? <p className="bx-err">{modalError}</p> : null}
               <div className="bx-row">
                 <button
                   type="button"
                   className="bx-btn"
-                  onClick={() => ask(null)}
+                  disabled={Boolean(busyAction)}
+                  onClick={() => {
+                    setModalError('');
+                    ask(null);
+                  }}
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
                   className="bx-btn danger"
-                  onClick={acceptModal}
+                  disabled={Boolean(busyAction)}
+                  onClick={acceptConfirmModal}
                 >
-                  {confirm === 'leave' ? 'Leave room' : 'Withdraw'}
+                  {busyAction
+                    ? 'Working...'
+                    : confirm === 'leave'
+                      ? isHost
+                        ? 'Back to Dashboard'
+                        : 'Leave room'
+                      : 'Withdraw'}
                 </button>
               </div>
             </div>
           </div>
         ) : null}
 
-        {over && phase === 'reveal' ? (
-          <Reveal key="reveal" lot={lot} bid={bid} leader={leader} />
-        ) : null}
+        {phase === 'REVEAL' ? <Reveal key={`reveal-${currentLot?.id}`} lot={currentLot} /> : null}
 
-        {view === 'entrance' ? (
+        {phase === 'INTRO' ? (
           <Entrance
-            key={`intro-${index}`}
+            key={`intro-${currentLot?.id}`}
             ref={introRef}
             cardRef={introCardRef}
-            lot={lot}
+            player={player}
           />
         ) : null}
       </div>
