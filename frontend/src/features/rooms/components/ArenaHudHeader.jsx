@@ -46,7 +46,7 @@ function ArenaBackdrop({ imageSrc, imageAlt, scrimClass, sparkStep = 37 }) {
 
 function ArenaHudHeader({
   roomName = 'CHAMPIONS NIGHT',
-  hostUsername = '@harshad',
+  hostUsername = '',
   slots,
   readyCount,
   totalCount,
