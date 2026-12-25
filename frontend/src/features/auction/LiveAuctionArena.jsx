@@ -72,6 +72,9 @@ export default function LiveAuctionArena({
   // Smooth countdown timer derived from authoritative server phaseEndsAt
   useEffect(() => {
     const computeSeconds = () => {
+      if (phase === 'HAMMER' || phase === 'REVEAL') {
+        return 0;
+      }
       if (phase === 'INTRO') {
         return 15;
       }
@@ -79,7 +82,7 @@ export default function LiveAuctionArena({
         return Math.max(0, Math.ceil((session?.remainingMs ?? 0) / 1000));
       }
       if (!session?.phaseEndsAt || phase !== 'BIDDING') {
-        return Math.max(0, Math.ceil((session?.remainingMs ?? 0) / 1000));
+        return 0;
       }
       const approxServerNow = Date.now() + serverOffsetRef.current;
       return Math.max(0, Math.ceil((session.phaseEndsAt - approxServerNow) / 1000));
@@ -363,17 +366,41 @@ export default function LiveAuctionArena({
   const withdrawn = Boolean(myFranchise?.isWithdrawn);
   const done = Boolean(myFranchise?.isDoneWithCategory);
   const why = myFranchise?.cannotBidReason || '';
-  const stateLabel = paused
-    ? 'Paused'
-    : withdrawn
-      ? 'Withdrawn'
-      : mine
-        ? 'Highest bidder'
-        : myFranchise?.isLeading === false &&
-            session?.bidCount > 0 &&
-            franchises?.some((f) => f.id === myFranchise?.id && f.hasBidOnCurrentLot)
-          ? 'Outbid'
-          : 'Live';
+  const isLotResolved = phase === 'HAMMER' || phase === 'REVEAL';
+  const stateLabel = isLotResolved
+    ? currentLot?.status === 'SOLD'
+      ? 'Sold'
+      : 'Unsold'
+    : paused
+      ? 'Paused'
+      : withdrawn
+        ? 'Withdrawn'
+        : mine
+          ? 'Highest bidder'
+          : myFranchise?.isLeading === false &&
+              session?.bidCount > 0 &&
+              franchises?.some((f) => f.id === myFranchise?.id && f.hasBidOnCurrentLot)
+            ? 'Outbid'
+            : 'Live';
+  const clockSubtitle = isLotResolved
+    ? currentLot?.status === 'SOLD'
+      ? 'Sold • Frozen'
+      : 'Unsold • Frozen'
+    : phase === 'INTRO'
+      ? 'Starting'
+      : paused
+        ? 'Frozen'
+        : 'Resets to 15s';
+  const clockProgress =
+    phase === 'BIDDING'
+      ? (seconds / 15) * 100
+      : phase === 'INTRO'
+        ? 100
+        : isLotResolved
+          ? 0
+          : paused
+            ? (seconds / 15) * 100
+            : 0;
   const currentPriceCrores =
     session?.currentBidCrores ?? currentLot?.basePriceCrores ?? 0;
   const nextBidCrores = session?.nextBidCrores ?? currentLot?.basePriceCrores ?? 0;
@@ -499,14 +526,14 @@ export default function LiveAuctionArena({
                   cy={20}
                   r={17}
                   pathLength={100}
-                  strokeDasharray={`${phase === 'BIDDING' ? (seconds / 15) * 100 : 100} 100`}
+                  strokeDasharray={`${clockProgress} 100`}
                 />
               </svg>
               <div>
                 <strong key={seconds} className="font-display">
                   {`00:${String(seconds).padStart(2, '0')}s`}
                 </strong>
-                <small>{paused ? 'Frozen' : 'Resets to 15s'}</small>
+                <small>{clockSubtitle}</small>
               </div>
             </div>
             {stateLabel !== 'Live' ? (

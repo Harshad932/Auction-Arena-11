@@ -7,6 +7,7 @@ import {
   useLockPlayingXiMutation,
 } from '../features/squad/squadApi';
 import PlayerCardModal from '../features/squad/components/PlayerCardModal';
+import SquadHostControlsDrawer from '../features/squad/components/SquadHostControlsDrawer';
 import { Portrait, formatMoneyCr } from '../features/auction/components/AuctionVisuals';
 import { connectSocketWithToken } from '../services/socket/socketClient';
 import '../features/squad/squad.css';
@@ -45,6 +46,7 @@ export default function PlayingXiPage() {
   const [hoverSlot, setHoverSlot] = useState(null);
   const [selectedCardPlayer, setSelectedCardPlayer] = useState(null);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [hostOpen, setHostOpen] = useState(false);
   const [toast, setToast] = useState(null);
 
   const squadById = useMemo(
@@ -382,6 +384,15 @@ export default function PlayingXiPage() {
               {wicketkeeperId ? 'WK: SET ✓' : 'WK: UNSET'}
             </span>
           </div>
+          {room.isHost ? (
+            <button
+              type="button"
+              onClick={() => setHostOpen((prev) => !prev)}
+              className="px-2.5 py-1 rounded border border-amber-400/60 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-[10px] font-bold tracking-wider uppercase cursor-pointer transition-colors whitespace-nowrap"
+            >
+              ⚙ Host Controls
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={handleReset}
@@ -646,6 +657,19 @@ export default function PlayingXiPage() {
         player={selectedCardPlayer}
         onClose={() => setSelectedCardPlayer(null)}
       />
+
+      {/* HOST-ONLY CONTROLS DRAWER */}
+      {room.isHost ? (
+        <SquadHostControlsDrawer
+          isOpen={hostOpen}
+          onClose={() => setHostOpen(false)}
+          room={room}
+          franchises={squadState?.franchises || []}
+          stats={squadState?.stats || {}}
+          onRefetch={refetch}
+          onToast={showToast}
+        />
+      ) : null}
 
       {/* LOCK CONFIRMATION MODAL */}
       {showConfirmModal ? (

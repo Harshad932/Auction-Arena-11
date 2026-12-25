@@ -8,6 +8,7 @@ import {
   useLeavePostAuctionRoomMutation,
 } from '../features/squad/squadApi';
 import PlayerCardModal from '../features/squad/components/PlayerCardModal';
+import SquadHostControlsDrawer from '../features/squad/components/SquadHostControlsDrawer';
 import { Portrait, formatMoneyCr } from '../features/auction/components/AuctionVisuals';
 import { connectSocketWithToken } from '../services/socket/socketClient';
 import '../features/squad/squad.css';
@@ -33,6 +34,7 @@ export default function FinalizedTeamsPage() {
 
   const [selectedTeamId, setSelectedTeamId] = useState(null);
   const [selectedCard, setSelectedCard] = useState(null);
+  const [hostOpen, setHostOpen] = useState(false);
   const [toast, setToast] = useState(null);
 
   useEffect(() => {
@@ -195,17 +197,28 @@ export default function FinalizedTeamsPage() {
           </span>
         </span>
 
-        <button
-          type="button"
-          disabled={isLeaving}
-          onClick={handleBackToDashboard}
-          className="inline-flex items-center gap-1 px-3 py-1 rounded-md bg-[#152031] border border-[#2a3a52] hover:bg-[#1d2b42] text-slate-200 text-[11px] font-semibold tracking-wide uppercase transition-colors cursor-pointer shrink-0"
-        >
-          <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-            arrow_back
-          </span>
-          {isLeaving ? 'Leaving...' : 'Back'}
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {isHost ? (
+            <button
+              type="button"
+              onClick={() => setHostOpen((prev) => !prev)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-amber-400/60 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-[10.5px] font-bold tracking-wider uppercase transition-colors cursor-pointer whitespace-nowrap"
+            >
+              ⚙ Host Controls
+            </button>
+          ) : null}
+          <button
+            type="button"
+            disabled={isLeaving}
+            onClick={handleBackToDashboard}
+            className="inline-flex items-center gap-1 px-3 py-1 rounded-md bg-[#152031] border border-[#2a3a52] hover:bg-[#1d2b42] text-slate-200 text-[11px] font-semibold tracking-wide uppercase transition-colors cursor-pointer shrink-0"
+          >
+            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+              arrow_back
+            </span>
+            {isLeaving ? 'Leaving...' : 'Back'}
+          </button>
+        </div>
       </header>
 
       {/* SINGLE-SCREEN CONTENT */}
@@ -480,6 +493,20 @@ export default function FinalizedTeamsPage() {
         badge={selectedCard?.badge}
         onClose={() => setSelectedCard(null)}
       />
+
+      {isHost ? (
+        <SquadHostControlsDrawer
+          isOpen={hostOpen}
+          onClose={() => setHostOpen(false)}
+          room={room}
+          franchises={franchises}
+          stats={stats}
+          onRefetch={refetch}
+          onBeginEvaluation={handleBeginEvaluation}
+          isBeginningEval={isBeginningEval}
+          onToast={showToast}
+        />
+      ) : null}
 
       {toast ? (
         <div className="fixed bottom-14 right-5 z-50 px-4 py-2 rounded-lg bg-[#152031] border border-amber-400/50 text-amber-200 text-[12px] font-medium shadow-2xl">

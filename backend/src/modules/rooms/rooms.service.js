@@ -571,6 +571,8 @@ export async function removeParticipant(hostUserId, rawIdentifier, participantUs
   emitToRoom(serialized.id, 'room:updated', { roomCode: serialized.roomCode });
   if (updatedRoom.room.status === 'LIVE' || updatedRoom.room.status === 'PAUSED') {
     emitToRoom(serialized.id, 'auction:updated', { roomCode: serialized.roomCode, timestamp: Date.now() });
+  } else if (updatedRoom.room.status === 'COMPLETED' || updatedRoom.room.status === 'EVALUATING') {
+    emitToRoom(serialized.id, 'squad:updated', { roomCode: serialized.roomCode, timestamp: Date.now() });
   }
   return serialized;
 }

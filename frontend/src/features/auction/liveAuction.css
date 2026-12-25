@@ -17,7 +17,7 @@
 
 /* ===== Player entrance ===== */
 .aa-live-auction .intro{position:fixed;inset:0;z-index:100;color:#f2f6ff;overflow:hidden}
-.aa-live-auction .intro-bg{position:absolute;inset:0;background:linear-gradient(#030916cc,#030916f2),#030916 url(/images/arena/stadium.webp) center/cover;animation:intro-fade .25s both}
+.aa-live-auction .intro-bg{position:absolute;inset:0;background:linear-gradient(#030916d9,#030916f7),#030916 url(/images/arena/stadium.webp) center/cover}
 .aa-live-auction .intro-stage{position:relative;height:100%;display:flex;align-items:center;justify-content:center;gap:clamp(20px,5vw,80px);padding:24px}
 .aa-live-auction .intro-card{flex:none;height:min(82vh,720px);aspect-ratio:4/5;max-width:46vw;transform-origin:0 0;perspective:1600px}
 .aa-live-auction .intro-flip{position:relative;width:100%;height:100%;transform-style:preserve-3d;animation:intro-flip 1.2s cubic-bezier(.2,.8,.2,1) both}
@@ -63,6 +63,8 @@
 .aa-live-auction .bx-state.paused{background:#8a6416}
 .aa-live-auction .bx-state.outbid,.aa-live-auction .bx-state.withdrawn{background:#912f43}
 .aa-live-auction .bx-state.highest{background:#245ac4}
+.aa-live-auction .bx-state.sold{background:#15803d;color:#dcfce7}
+.aa-live-auction .bx-state.unsold{background:#9f1239;color:#ffe4e6}
 .aa-live-auction .bx-clock{position:relative;width:96px;height:96px;display:grid;place-items:center}
 .aa-live-auction .bx-clock svg{position:absolute;inset:0;transform:rotate(-90deg)}
 .aa-live-auction .bx-clock circle{fill:none;stroke:#223452;stroke-width:4}
