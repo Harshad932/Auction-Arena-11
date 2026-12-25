@@ -421,25 +421,28 @@ export default function FinalizedTeamsPage() {
                     </div>
                   </div>
                 </button>
-                <span className="absolute top-0 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-amber-400 text-[#1c1300] text-[10px] font-extrabold uppercase tracking-wider shadow-lg whitespace-nowrap pointer-events-none">
-                  ★ Captain
-                </span>
+                <div className="absolute top-0 left-1/2 -translate-x-1/2 flex items-center gap-1.5 whitespace-nowrap pointer-events-none">
+                  <span className="px-3 py-0.5 rounded-full bg-amber-400 text-[#1c1300] text-[10px] font-extrabold uppercase tracking-wider shadow-lg">
+                    ★ Captain
+                  </span>
+                  {captainSlot.isWicketkeeper ? (
+                    <span className="px-2 py-0.5 rounded-full bg-orange-400 text-[#1c0c00] text-[10px] font-extrabold uppercase tracking-wider shadow-lg">
+                      WK
+                    </span>
+                  ) : null}
+                </div>
               </div>
 
               {/* Right 5x2 Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 lg:grid-rows-2 gap-2.5 pt-2.5 min-h-0">
                 {otherSlots.map((slot) => {
                   const p = slot.player;
-                  const cornerBadge = slot.isViceCaptain
-                    ? { label: 'VC', cls: 'bg-sky-400 text-[#04101c]' }
-                    : slot.isWicketkeeper
-                      ? { label: 'WK', cls: 'bg-orange-400 text-[#1c0c00]' }
-                      : {
-                          label: p.natBadge,
-                          cls: p.isIndian
-                            ? 'bg-sky-500/25 text-sky-300 border border-sky-400/40'
-                            : 'bg-amber-500/25 text-amber-300 border border-amber-400/40',
-                        };
+                  const roleTitle = [
+                    slot.isViceCaptain ? 'VICE-CAPTAIN' : null,
+                    slot.isWicketkeeper ? 'WICKETKEEPER' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' • ');
                   return (
                     <button
                       key={slot.slotNumber}
@@ -447,22 +450,47 @@ export default function FinalizedTeamsPage() {
                       onClick={() =>
                         setSelectedCard({
                           player: p,
-                          badge: slot.isViceCaptain
-                            ? 'VICE-CAPTAIN'
-                            : slot.isWicketkeeper
-                              ? 'WICKETKEEPER'
-                              : `SLOT ${String(slot.slotNumber).padStart(2, '0')}`,
+                          badge: roleTitle || `SLOT ${String(slot.slotNumber).padStart(2, '0')}`,
                         })
                       }
-                      className="fin-mini-card flex flex-col text-left cursor-pointer min-h-0 overflow-hidden"
+                      className={`fin-mini-card flex flex-col text-left cursor-pointer min-h-0 overflow-hidden ${
+                        slot.isViceCaptain
+                          ? 'border-sky-400/50'
+                          : slot.isWicketkeeper
+                            ? 'border-orange-400/45'
+                            : ''
+                      }`}
                     >
                       <div className="fin-stage-bg flex-1 min-h-[120px] flex items-end justify-center relative overflow-hidden pt-2 px-1">
+                        {/* Top-left: slot number */}
                         <span className="absolute top-1.5 left-1.5 z-10 px-1.5 py-0.5 rounded bg-[#0c1626]/90 border border-[#2a3f5f] text-[9px] font-extrabold text-slate-200 tabular-nums">
                           {String(slot.slotNumber).padStart(2, '0')}
                         </span>
-                        <span className={`absolute top-1.5 right-1.5 z-10 px-1.5 py-0.5 rounded text-[8.5px] font-extrabold ${cornerBadge.cls}`}>
-                          {cornerBadge.label}
+                        {/* Top-right: country badge ALWAYS visible */}
+                        <span
+                          className={`absolute top-1.5 right-1.5 z-10 px-1.5 py-0.5 rounded text-[8.5px] font-extrabold ${
+                            p.isIndian
+                              ? 'bg-sky-500/25 text-sky-300 border border-sky-400/45'
+                              : 'bg-amber-500/25 text-amber-300 border border-amber-400/45'
+                          }`}
+                        >
+                          {p.natBadge}
                         </span>
+                        {/* Bottom-left: dedicated distinct role badges (supports VC + WK together) */}
+                        {slot.isViceCaptain || slot.isWicketkeeper ? (
+                          <div className="absolute bottom-1.5 left-1.5 z-10 flex items-center gap-1">
+                            {slot.isViceCaptain ? (
+                              <span className="px-1.5 py-0.5 rounded bg-sky-400 text-[#04101c] text-[8.5px] font-extrabold tracking-wide shadow">
+                                VC
+                              </span>
+                            ) : null}
+                            {slot.isWicketkeeper ? (
+                              <span className="px-1.5 py-0.5 rounded bg-orange-400 text-[#1c0c00] text-[8.5px] font-extrabold tracking-wide shadow">
+                                WK
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : null}
                         <Portrait
                           player={p}
                           className="w-full h-full max-h-full object-contain object-bottom drop-shadow-[0_6px_12px_rgba(0,0,0,0.65)]"
