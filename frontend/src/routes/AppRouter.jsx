@@ -12,6 +12,9 @@ const DashboardPage = lazy(() => import('../pages/DashboardPage'));
 const HostLobbyPage = lazy(() => import('../pages/HostLobbyPage'));
 const ParticipantLobbyPage = lazy(() => import('../pages/ParticipantLobbyPage'));
 const AuctionStartedPage = lazy(() => import('../pages/AuctionStartedPage'));
+const PlayingXiPage = lazy(() => import('../pages/PlayingXiPage'));
+const FinalizedTeamsPage = lazy(() => import('../pages/FinalizedTeamsPage'));
+const AiEvaluatingPage = lazy(() => import('../pages/AiEvaluatingPage'));
 
 function ScrollManager() {
   const { pathname, hash, key } = useLocation();
@@ -124,6 +127,30 @@ function AppRouter() {
             element={
               <Suspense fallback={<div className="min-h-screen bg-[#050912]" aria-label="Loading auction" />}>
                 <AuctionStartedPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/rooms/:roomCode/playing-xi"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-[#0b1220]" aria-label="Loading Playing XI selection" />}>
+                <PlayingXiPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/rooms/:roomCode/finalized"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-[#0b1220]" aria-label="Loading finalized teams" />}>
+                <FinalizedTeamsPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/rooms/:roomCode/evaluating"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-[#0b1220]" aria-label="Loading AI evaluation" />}>
+                <AiEvaluatingPage />
               </Suspense>
             }
           />

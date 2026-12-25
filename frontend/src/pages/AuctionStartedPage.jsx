@@ -13,6 +13,7 @@ import {
   useWithdrawFromLotMutation,
 } from '../features/auction/auctionApi';
 import LiveAuctionArena from '../features/auction/LiveAuctionArena';
+import { useLeavePostAuctionRoomMutation } from '../features/squad/squadApi';
 import {
   useDeleteRoomMutation,
   useLeaveRoomMutation,
@@ -43,16 +44,27 @@ function AuctionStartedPage() {
   const [removeLiveParticipant] = useRemoveLiveParticipantMutation();
   const [deleteRoom] = useDeleteRoomMutation();
   const [leaveRoom] = useLeaveRoomMutation();
+  const [leavePostAuction] = useLeavePostAuctionRoomMutation();
 
   const [busyAction, setBusyAction] = useState(null);
   const [liveState, setLiveState] = useState(null);
 
-  // Keep latest authoritative state synced from query response
+  // Keep latest authoritative state synced from query response & auto-redirect after auction ends
   useEffect(() => {
-    if (auctionResponse?.data) {
-      setLiveState(auctionResponse.data);
+    const state = auctionResponse?.data;
+    if (!state) return;
+    setLiveState(state);
+    const targetCode = state.room?.roomCode || roomCode;
+    if (state.room?.status === 'EVALUATING') {
+      navigate(`/rooms/${targetCode}/evaluating`, { replace: true });
+    } else if (state.room?.status === 'COMPLETED' || state.session?.phase === 'COMPLETED') {
+      const hasMin = (state.myFranchise?.squadCount ?? 0) >= 15;
+      navigate(
+        hasMin ? `/rooms/${targetCode}/playing-xi` : `/rooms/${targetCode}/finalized`,
+        { replace: true }
+      );
     }
-  }, [auctionResponse?.data]);
+  }, [auctionResponse?.data, navigate, roomCode]);
 
   const auctionState = liveState || auctionResponse?.data || null;
   const isHost = Boolean(auctionState?.room?.isHost);
@@ -185,7 +197,17 @@ function AuctionStartedPage() {
           setBusyAction(null);
         }
       }}
-      onExitArena={() => navigate('/dashboard', { replace: true })}
+      onExitArena={async () => {
+        if (auctionState?.room?.status === 'COMPLETED' || auctionState?.room?.status === 'EVALUATING') {
+          try {
+            await leavePostAuction(activeRoomCode).unwrap();
+          } catch {
+            // Proceed to dashboard cleanly
+          }
+        }
+        navigate('/dashboard', { replace: true });
+      }}
+      onProceedToXi={() => navigate(`/rooms/${activeRoomCode}/playing-xi`, { replace: true })}
     />
   );
 }

@@ -24,6 +24,7 @@ export default function LiveAuctionArena({
   onCloseRoom,
   onLeaveRoom,
   onExitArena,
+  onProceedToXi,
   busyAction,
 }) {
   const { room, session, currentLot, myFranchise, franchises, mySquad, feed } =
@@ -71,6 +72,9 @@ export default function LiveAuctionArena({
   // Smooth countdown timer derived from authoritative server phaseEndsAt
   useEffect(() => {
     const computeSeconds = () => {
+      if (phase === 'HAMMER' || phase === 'REVEAL') {
+        return 0;
+      }
       if (phase === 'INTRO') {
         return 15;
       }
@@ -78,7 +82,7 @@ export default function LiveAuctionArena({
         return Math.max(0, Math.ceil((session?.remainingMs ?? 0) / 1000));
       }
       if (!session?.phaseEndsAt || phase !== 'BIDDING') {
-        return Math.max(0, Math.ceil((session?.remainingMs ?? 0) / 1000));
+        return 0;
       }
       const approxServerNow = Date.now() + serverOffsetRef.current;
       return Math.max(0, Math.ceil((session.phaseEndsAt - approxServerNow) / 1000));
@@ -362,17 +366,41 @@ export default function LiveAuctionArena({
   const withdrawn = Boolean(myFranchise?.isWithdrawn);
   const done = Boolean(myFranchise?.isDoneWithCategory);
   const why = myFranchise?.cannotBidReason || '';
-  const stateLabel = paused
-    ? 'Paused'
-    : withdrawn
-      ? 'Withdrawn'
-      : mine
-        ? 'Highest bidder'
-        : myFranchise?.isLeading === false &&
-            session?.bidCount > 0 &&
-            franchises?.some((f) => f.id === myFranchise?.id && f.hasBidOnCurrentLot)
-          ? 'Outbid'
-          : 'Live';
+  const isLotResolved = phase === 'HAMMER' || phase === 'REVEAL';
+  const stateLabel = isLotResolved
+    ? currentLot?.status === 'SOLD'
+      ? 'Sold'
+      : 'Unsold'
+    : paused
+      ? 'Paused'
+      : withdrawn
+        ? 'Withdrawn'
+        : mine
+          ? 'Highest bidder'
+          : myFranchise?.isLeading === false &&
+              session?.bidCount > 0 &&
+              franchises?.some((f) => f.id === myFranchise?.id && f.hasBidOnCurrentLot)
+            ? 'Outbid'
+            : 'Live';
+  const clockSubtitle = isLotResolved
+    ? currentLot?.status === 'SOLD'
+      ? 'Sold • Frozen'
+      : 'Unsold • Frozen'
+    : phase === 'INTRO'
+      ? 'Starting'
+      : paused
+        ? 'Frozen'
+        : 'Resets to 15s';
+  const clockProgress =
+    phase === 'BIDDING'
+      ? (seconds / 15) * 100
+      : phase === 'INTRO'
+        ? 100
+        : isLotResolved
+          ? 0
+          : paused
+            ? (seconds / 15) * 100
+            : 0;
   const currentPriceCrores =
     session?.currentBidCrores ?? currentLot?.basePriceCrores ?? 0;
   const nextBidCrores = session?.nextBidCrores ?? currentLot?.basePriceCrores ?? 0;
@@ -402,108 +430,11 @@ export default function LiveAuctionArena({
       <div className="aa-live-auction">
         <div className="bx bx-left">
           <h1 className="font-display">Auction Completed</h1>
-          <p>{`All categories in Room #${roomLabel} are finished.`}</p>
-          <div className="bx-done-summary">
-            {(franchises || []).map((f) => (
-              <div
-                key={f.id}
-                className="bx-done-card"
-                style={{ '--team': f.teamColour }}
-              >
-                <strong className="font-display">{f.abbreviation}</strong>
-                <span>{f.teamName}</span>
-                <small>{`${f.squadCount}/20 players • ${f.overseasCount} overseas`}</small>
-                <small>{`${formatMoneyCr(f.remainingPurseCrores)} Cr left`}</small>
-              </div>
-            ))}
-          </div>
-          <div className="bx-row" style={{ justifyContent: 'center' }}>
-            <button
-              type="button"
-              className="bx-btn on"
-              onClick={() => setOverlay(true)}
-            >
-              View My Squad
-            </button>
-            <button
-              type="button"
-              className="bx-btn"
-              onClick={onExitArena}
-            >
-              Back to Dashboard
-            </button>
-            {isHost ? (
-              <button
-                type="button"
-                className="bx-btn danger"
-                onClick={() =>
-                  askHost({
-                    type: 'close',
-                    text: 'Close this room permanently? All participants will return to the dashboard.',
-                    yes: 'Close room',
-                  })
-                }
-              >
-                Close Room
-              </button>
-            ) : null}
-          </div>
-          {overlay ? (
-            <SquadDrawer
-              myFranchise={myFranchise}
-              squad={mySquad}
-              session={session}
-              currentLot={currentLot}
-              seconds={0}
-              hostHandle={hostHandle}
-              search={search}
-              setSearch={setSearch}
-              filter={filter}
-              setFilter={setFilter}
-              sort={sort}
-              setSort={setSort}
-              menu={menu}
-              setMenu={setMenu}
-              picked={picked}
-              pick={pick}
-              closeSquad={() => {
-                setOverlay(false);
-                pick(null);
-                setSearch('');
-                setFilter('All');
-                setMenu(false);
-              }}
-            />
-          ) : null}
-          {isHost && hostAsk ? (
-            <div className="bx-modal">
-              <div role="alertdialog">
-                <p>{hostAsk.text}</p>
-                {modalError ? <p className="bx-err">{modalError}</p> : null}
-                <div className="bx-row">
-                  <button
-                    type="button"
-                    className="bx-btn"
-                    disabled={Boolean(busyAction)}
-                    onClick={() => {
-                      setModalError('');
-                      setHostAsk(null);
-                    }}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    className="bx-btn danger"
-                    disabled={Boolean(busyAction)}
-                    onClick={confirmHostAction}
-                  >
-                    {busyAction ? 'Working...' : hostAsk.yes}
-                  </button>
-                </div>
-              </div>
-            </div>
-          ) : null}
+          <p>
+            {(myFranchise?.squadCount ?? 0) >= 15
+              ? 'Opening Playing XI selection...'
+              : 'Opening finalized teams...'}
+          </p>
         </div>
       </div>
     );
@@ -595,14 +526,14 @@ export default function LiveAuctionArena({
                   cy={20}
                   r={17}
                   pathLength={100}
-                  strokeDasharray={`${phase === 'BIDDING' ? (seconds / 15) * 100 : 100} 100`}
+                  strokeDasharray={`${clockProgress} 100`}
                 />
               </svg>
               <div>
                 <strong key={seconds} className="font-display">
                   {`00:${String(seconds).padStart(2, '0')}s`}
                 </strong>
-                <small>{paused ? 'Frozen' : 'Resets to 15s'}</small>
+                <small>{clockSubtitle}</small>
               </div>
             </div>
             {stateLabel !== 'Live' ? (

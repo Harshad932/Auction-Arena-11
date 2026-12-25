@@ -74,7 +74,7 @@ export function initSocketServer(httpServer) {
         const room = await prisma.room.findFirst({
           where: {
             ...where,
-            status: { in: ACTIVE_ROOM_STATUSES },
+            status: { in: [...ACTIVE_ROOM_STATUSES, 'COMPLETED', 'EVALUATING'] },
           },
           select: {
             id: true,

@@ -6,6 +6,7 @@ import {
   ACTIVE_PARTICIPANT_STATUSES,
   ACTIVE_ROOM_STATUSES,
   COLOUR_META_BY_HEX,
+  DASHBOARD_ACTIVE_ROOM_STATUSES,
   DEFAULT_MAX_PARTICIPANTS,
   DEFAULT_MIN_PARTICIPANTS,
   INITIAL_PURSE_RUPEES,
@@ -182,8 +183,9 @@ async function ensureUserHasNoActiveRoom(tx, userId) {
     where: {
       userId,
       status: { in: ACTIVE_PARTICIPANT_STATUSES },
+      leftPostAuctionAt: null,
       room: {
-        status: { in: ACTIVE_ROOM_STATUSES },
+        status: { in: DASHBOARD_ACTIVE_ROOM_STATUSES },
       },
     },
     include: {
@@ -302,8 +304,9 @@ export async function getCurrentActiveRoom(userId) {
     where: {
       userId,
       status: { in: ACTIVE_PARTICIPANT_STATUSES },
+      leftPostAuctionAt: null,
       room: {
-        status: { in: ACTIVE_ROOM_STATUSES },
+        status: { in: DASHBOARD_ACTIVE_ROOM_STATUSES },
       },
     },
     orderBy: { admittedAt: 'desc' },
@@ -568,6 +571,8 @@ export async function removeParticipant(hostUserId, rawIdentifier, participantUs
   emitToRoom(serialized.id, 'room:updated', { roomCode: serialized.roomCode });
   if (updatedRoom.room.status === 'LIVE' || updatedRoom.room.status === 'PAUSED') {
     emitToRoom(serialized.id, 'auction:updated', { roomCode: serialized.roomCode, timestamp: Date.now() });
+  } else if (updatedRoom.room.status === 'COMPLETED' || updatedRoom.room.status === 'EVALUATING') {
+    emitToRoom(serialized.id, 'squad:updated', { roomCode: serialized.roomCode, timestamp: Date.now() });
   }
   return serialized;
 }

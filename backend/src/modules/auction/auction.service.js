@@ -970,12 +970,24 @@ export async function placeBid(userId, rawIdentifier) {
 
     await addAuctionEvent(tx, session.id, message, franchise);
 
+    // If all other active teams already withdrew before this bid, immediately sell to this bidder!
+    const activeFranchiseIds = room.participants
+      .filter((p) => p.franchise)
+      .map((p) => p.franchise.id);
+    const autoSold = await tryUnsoldIfAllWithdrewTx(
+      tx,
+      updatedSession,
+      room.id,
+      activeFranchiseIds
+    );
+
     const state = await buildSerializedState(tx, room.id, userId);
     return {
       roomId: room.id,
       roomCode: room.roomCode,
-      phase: updatedSession.phase,
-      phaseEndsAt: updatedSession.phaseEndsAt,
+      phase: autoSold ? autoSold.phase : updatedSession.phase,
+      phaseEndsAt: autoSold ? autoSold.phaseEndsAt : updatedSession.phaseEndsAt,
+      autoSold,
       state,
       bidMeta: {
         franchiseId: franchise.id,
@@ -987,7 +999,13 @@ export async function placeBid(userId, rawIdentifier) {
   });
 
   scheduleFromSession(outcome.roomId, outcome.phaseEndsAt, false, outcome.phase);
-  broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:bidPlaced', outcome.bidMeta);
+  if (outcome.autoSold) {
+    broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:phaseChanged', {
+      phase: outcome.autoSold.phase,
+    });
+  } else {
+    broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:bidPlaced', outcome.bidMeta);
+  }
   return outcome.state;
 }
 
@@ -996,20 +1014,35 @@ async function tryUnsoldIfAllWithdrewTx(tx, session, roomId, activeFranchiseIds)
     !session ||
     session.phase !== 'BIDDING' ||
     !session.currentLotId ||
-    session.highestBidderFranchiseId !== null ||
     activeFranchiseIds.length === 0
   ) {
     return null;
   }
 
-  const withdrawalsCount = await tx.lotWithdrawal.count({
-    where: {
-      lotId: session.currentLotId,
-      franchiseId: { in: activeFranchiseIds },
-    },
-  });
+  const leadingFranchiseId = session.highestBidderFranchiseId;
+  const hasActiveLeader = Boolean(
+    leadingFranchiseId &&
+      session.currentBidAmount !== null &&
+      activeFranchiseIds.includes(leadingFranchiseId)
+  );
 
-  if (withdrawalsCount < activeFranchiseIds.length) {
+  // If someone leads, check whether ALL OTHER active franchises have withdrawn.
+  // If nobody leads, check whether ALL active franchises have withdrawn.
+  const requiredWithdrawals = hasActiveLeader
+    ? activeFranchiseIds.filter((id) => id !== leadingFranchiseId)
+    : activeFranchiseIds;
+
+  if (requiredWithdrawals.length > 0) {
+    const withdrawalsCount = await tx.lotWithdrawal.count({
+      where: {
+        lotId: session.currentLotId,
+        franchiseId: { in: requiredWithdrawals },
+      },
+    });
+    if (withdrawalsCount < requiredWithdrawals.length) {
+      return null;
+    }
+  } else if (!hasActiveLeader) {
     return null;
   }
 
@@ -1020,19 +1053,67 @@ async function tryUnsoldIfAllWithdrewTx(tx, session, roomId, activeFranchiseIds)
   if (!lot) return null;
 
   const now = new Date();
-  await tx.auctionLot.update({
-    where: { id: lot.id },
-    data: {
-      status: 'UNSOLD',
-      resolvedAt: now,
-    },
-  });
 
-  await addAuctionEvent(
-    tx,
-    session.id,
-    `All teams withdrew — ${lot.player.fullName} goes unsold`
-  );
+  if (hasActiveLeader) {
+    // Immediate SOLD to the sole remaining leading bidder!
+    const winner = await tx.franchise.findUnique({
+      where: { id: leadingFranchiseId },
+    });
+    const overseas = !isIndianNationality(lot.player.nationality);
+
+    await tx.auctionLot.update({
+      where: { id: lot.id },
+      data: {
+        status: 'SOLD',
+        winningFranchiseId: leadingFranchiseId,
+        winningPrice: session.currentBidAmount,
+        resolvedAt: now,
+      },
+    });
+
+    await tx.franchise.update({
+      where: { id: leadingFranchiseId },
+      data: {
+        remainingPurse: { decrement: session.currentBidAmount },
+        squadCount: { increment: 1 },
+        overseasCount: overseas ? { increment: 1 } : undefined,
+      },
+    });
+
+    await tx.squadPlayer.create({
+      data: {
+        roomId,
+        franchiseId: leadingFranchiseId,
+        playerId: lot.playerId,
+        lotId: lot.id,
+        purchasePrice: session.currentBidAmount,
+        isOverseas: overseas,
+      },
+    });
+
+    const { lastName } = splitPlayerName(lot.player.fullName);
+    await addAuctionEvent(
+      tx,
+      session.id,
+      `All other teams withdrew — ${winner?.abbreviation || 'TEAM'} wins ${lastName || lot.player.fullName} for ${formatCrores(session.currentBidAmount)} Cr`,
+      winner
+    );
+  } else {
+    // Immediate UNSOLD when all teams withdrew with no bids
+    await tx.auctionLot.update({
+      where: { id: lot.id },
+      data: {
+        status: 'UNSOLD',
+        resolvedAt: now,
+      },
+    });
+
+    await addAuctionEvent(
+      tx,
+      session.id,
+      `All teams withdrew — ${lot.player.fullName} goes unsold`
+    );
+  }
 
   const endsAt = new Date(now.getTime() + HAMMER_DURATION_MS);
   await tx.auctionSession.update({

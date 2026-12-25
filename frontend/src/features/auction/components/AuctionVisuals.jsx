@@ -27,12 +27,16 @@ export function Portrait({ player, className = '' }) {
     );
   }
 
+  const fitClass = /\bobject-(contain|cover|fill|none|scale-down)\b/.test(className)
+    ? ''
+    : 'object-cover';
+
   return (
     <img
       src={src}
       alt={name}
       onError={() => setFailed(true)}
-      className={`object-cover ${className}`}
+      className={`${fitClass} ${className}`.trim()}
     />
   );
 }

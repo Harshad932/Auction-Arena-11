@@ -82,6 +82,7 @@ Desktop.ini
 # Local Runtime / Uploads / Artifacts
 uploads/
 *.stitch
+Work images/
 auction-arena/
 frontend/public/images/arena/
 frontend/public/players/
