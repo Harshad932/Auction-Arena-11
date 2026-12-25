@@ -171,21 +171,21 @@ export default function FinalizedTeamsPage() {
 
   return (
     <div className="xi-shell lg:h-screen lg:overflow-hidden overflow-x-hidden">
-      {/* COMPACT TOP BAR */}
-      <header className="h-[46px] px-4 bg-[#0d1524] border-b border-[#1f2d43] flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
+      {/* NAVBAR */}
+      <header className="h-[50px] px-4 bg-[#0d1524] border-b border-[#1f2d43] flex items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           <img
             src="/images/aa11-logo.png"
             alt="Auction Arena XI"
             className="w-7 h-7 rounded object-contain bg-[#09101c] border border-[#243248] p-0.5 shrink-0"
           />
-          <span className="text-[12.5px] font-bold tracking-wide text-slate-100 whitespace-nowrap uppercase truncate">
+          <span className="text-[13px] font-bold tracking-wide text-slate-100 whitespace-nowrap uppercase truncate">
             {room.roomName} <span className="text-slate-500 mx-0.5">·</span> #{room.roomCode}
           </span>
         </div>
 
         <span
-          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-[10.5px] font-bold tracking-wider uppercase whitespace-nowrap ${
+          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded text-[10.5px] font-bold tracking-wider uppercase whitespace-nowrap ${
             allLocked
               ? 'bg-emerald-500/15 border border-emerald-500/35 text-emerald-400'
               : 'bg-amber-500/15 border border-amber-400/35 text-amber-300'
@@ -202,7 +202,7 @@ export default function FinalizedTeamsPage() {
             <button
               type="button"
               onClick={() => setHostOpen((prev) => !prev)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-amber-400/60 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-[10.5px] font-bold tracking-wider uppercase transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-3 py-1 rounded-md border border-amber-400/60 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-[10.5px] font-bold tracking-wider uppercase transition-colors cursor-pointer whitespace-nowrap"
             >
               ⚙ Host Controls
             </button>
@@ -221,246 +221,295 @@ export default function FinalizedTeamsPage() {
         </div>
       </header>
 
-      {/* SINGLE-SCREEN CONTENT */}
-      <main className="flex-1 min-h-0 px-4 py-2.5 flex flex-col gap-2 max-w-[1440px] w-full mx-auto overflow-hidden">
-        {myFranchise && !myFranchise.hasMinimumPlayers ? (
-          <div className="px-3 py-1.5 rounded-md bg-amber-500/10 border border-amber-400/40 text-amber-200 text-[11.5px] flex items-center gap-2 shrink-0">
-            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-              warning
-            </span>
-            <span>
-              Your squad has <strong>{myFranchise.squadCount}/15</strong> players and has been <strong>disqualified</strong> from Playing XI selection and AI evaluation. You can still view other locked teams below.
-            </span>
-          </div>
-        ) : null}
-
-        {/* COMPACT FRANCHISE TABS */}
-        <section
-          className="grid gap-2 shrink-0"
-          style={{ gridTemplateColumns: `repeat(${Math.min(Math.max(franchises.length, 1), 5)}, minmax(0, 1fr))` }}
-          aria-label="Franchise Selector"
+      {/* MAIN 2-PANE SINGLE-SCREEN BODY */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+        {/* LEFT SIDEBAR: DETAILED FRANCHISE CARDS */}
+        <aside
+          className="lg:w-[258px] shrink-0 bg-[#0b1322] border-b lg:border-b-0 lg:border-r border-[#1f2d43] p-3 flex flex-col gap-2.5 lg:overflow-y-auto"
+          aria-label="Franchises"
         >
-          {franchises.map((f) => {
-            const active = f.id === selectedTeam?.id;
-            const statusText =
-              f.status === 'LOCKED'
-                ? f.isYou
-                  ? '✓ LOCKED'
-                  : '🔒 LOCKED'
-                : f.status === 'INCOMPLETE'
-                  ? `DISQUALIFIED (${f.squadCount}/15)`
+          <div className="text-[11px] font-extrabold tracking-wider text-slate-300 uppercase px-0.5 shrink-0">
+            {`Franchises (${franchises.length})`}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
+            {franchises.map((f) => {
+              const active = f.id === selectedTeam?.id;
+              const isLocked = f.status === 'LOCKED';
+              const isDq = f.status === 'INCOMPLETE';
+
+              const pillLabel = isLocked
+                ? 'XI LOCKED ✓'
+                : isDq
+                  ? 'DISQUALIFIED'
                   : 'SELECTING...';
-            return (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setSelectedTeamId(f.id)}
-                className="fin-team-tab px-2.5 py-1.5 flex items-center gap-2 text-left cursor-pointer min-w-0"
-                style={
-                  active
-                    ? {
-                        borderColor: f.teamColour,
-                        boxShadow: `0 0 14px -6px ${f.teamColour}`,
-                      }
-                    : undefined
-                }
-              >
-                <span
-                  className="w-7 h-7 rounded font-extrabold text-[10.5px] flex items-center justify-center shrink-0"
-                  style={{ backgroundColor: f.teamColour, color: '#04101c' }}
+              const pillCls = isLocked
+                ? 'bg-emerald-500/15 border border-emerald-400/40 text-emerald-300'
+                : isDq
+                  ? 'bg-amber-500/15 border border-amber-400/40 text-amber-300'
+                  : 'bg-sky-500/15 border border-sky-400/35 text-sky-300';
+
+              const playersLine =
+                isLocked && f.playingXi
+                  ? `11 / 11 Players · ${f.playingXi.osCount} / 4 OS`
+                  : isDq
+                    ? `${f.squadCount} / 15 Squad · ${f.overseasCount} OS`
+                    : `${f.squadCount} / 20 Squad · ${f.overseasCount} OS`;
+
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setSelectedTeamId(f.id)}
+                  className="fin-team-tab p-3 text-left flex flex-col gap-2 cursor-pointer relative min-w-0"
+                  style={
+                    active
+                      ? {
+                          borderColor: f.teamColour,
+                          boxShadow: `0 0 20px -8px ${f.teamColour}`,
+                          background: `linear-gradient(145deg, color-mix(in srgb, ${f.teamColour} 14%, #111b2e), #0d1626)`,
+                        }
+                      : undefined
+                  }
                 >
-                  {f.abbreviation}
-                </span>
-                <div className="min-w-0 leading-tight">
-                  <div className="text-[11px] font-extrabold text-white truncate uppercase">
-                    {f.teamName}{' '}
-                    {f.isYou ? <span className="text-sky-400 text-[9.5px]">(YOU)</span> : null}
-                  </div>
-                  <div
-                    className={`text-[9px] font-bold uppercase tracking-wider ${
-                      f.status === 'LOCKED'
-                        ? 'text-emerald-400'
-                        : f.status === 'INCOMPLETE'
-                          ? 'text-amber-300'
-                          : 'text-slate-400'
-                    }`}
-                  >
-                    {statusText}
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-        </section>
-
-        {/* COMPACT SELECTED TEAM HEADER */}
-        {selectedTeam ? (
-          <section className="px-3 py-1.5 rounded-lg bg-[#111a2b] border border-[#223047] flex flex-wrap items-center justify-between gap-3 shrink-0">
-            <div className="flex items-center gap-2">
-              <span
-                className="w-6 h-5 rounded text-[9.5px] font-extrabold flex items-center justify-center"
-                style={{ backgroundColor: selectedTeam.teamColour, color: '#04101c' }}
-              >
-                {selectedTeam.abbreviation}
-              </span>
-              <h1 className="text-[13px] font-extrabold uppercase tracking-wide text-white">
-                {`${selectedTeam.teamName} — Playing XI`}
-              </h1>
-              <span
-                className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase ${
-                  selectedTeam.status === 'LOCKED'
-                    ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-300'
-                    : selectedTeam.status === 'INCOMPLETE'
-                      ? 'bg-amber-500/20 border border-amber-400/40 text-amber-300'
-                      : 'bg-sky-500/15 border border-sky-400/35 text-sky-300'
-                }`}
-              >
-                {selectedTeam.status === 'INCOMPLETE' ? 'DISQUALIFIED' : selectedTeam.status}
-              </span>
-            </div>
-            <div className="text-[11px] font-semibold text-slate-300 tabular-nums uppercase">
-              {lockedXi ? (
-                <>
-                  <span>{`${lockedXi.indCount} IND · ${lockedXi.osCount} OS`}</span>
-                  <span className="mx-2 text-slate-600">|</span>
-                </>
-              ) : null}
-              <span>
-                Purse Left:{' '}
-                <strong className="text-amber-300">{`${formatMoneyCr(selectedTeam.remainingPurseCrores)} Cr`}</strong>
-              </span>
-            </div>
-          </section>
-        ) : null}
-
-        {/* TEAM SHOWCASE — STRICTLY FITS ONE VIEWPORT HEIGHT */}
-        {selectedTeam?.status === 'LOCKED' && lockedXi && captainSlot ? (
-          <section className="flex-1 min-h-0 grid gap-3 lg:grid-cols-[260px_1fr] items-stretch overflow-hidden">
-            {/* Left Captain Hero Card */}
-            <div className="relative pt-2.5 flex min-h-0">
-              <button
-                type="button"
-                onClick={() =>
-                  setSelectedCard({ player: captainSlot.player, badge: 'CAPTAIN' })
-                }
-                className="fin-captain-card w-full h-full flex flex-col overflow-hidden text-left cursor-pointer relative min-h-0"
-              >
-                <div className="fin-stage-bg flex-1 min-h-0 flex items-end justify-center px-2 pt-5 overflow-hidden">
-                  <Portrait
-                    player={captainSlot.player}
-                    className="w-full h-full max-h-full object-contain object-bottom drop-shadow-[0_10px_20px_rgba(0,0,0,0.75)]"
-                  />
-                </div>
-                <div className="p-2.5 bg-[#0d1524] border-t border-amber-400/25 space-y-1.5 shrink-0">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <h2 className="text-[15px] font-extrabold text-white uppercase leading-tight truncate">
-                        {captainSlot.player.fullName}
-                      </h2>
-                      <p className="text-[10px] font-semibold text-slate-300 uppercase mt-0.5 tabular-nums">
-                        {`${captainSlot.player.shortRole} · ${captainSlot.player.natBadge} · `}
-                        <strong className="text-amber-300">{`${formatMoneyCr(captainSlot.player.purchasePriceCrores)} Cr`}</strong>
-                      </p>
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <span
+                      className="w-8 h-8 rounded-md font-extrabold text-[11.5px] flex items-center justify-center shrink-0 mt-0.5"
+                      style={{ backgroundColor: f.teamColour, color: '#04101c' }}
+                    >
+                      {f.abbreviation}
+                    </span>
+                    <div className="min-w-0 flex-1 leading-tight">
+                      <div className="text-[12.5px] font-extrabold text-white uppercase truncate">
+                        {f.teamName}
+                      </div>
+                      <div className="text-[10.5px] text-slate-400 truncate mt-0.5">
+                        {`@${f.username} `}
+                        {f.isYou ? (
+                          <span className="text-sky-400 font-bold">(YOU)</span>
+                        ) : null}
+                      </div>
                     </div>
-                    <span className="px-1.5 py-0.5 rounded bg-[#1b2942] border border-[#344b72] text-[10px] font-extrabold text-slate-200 tabular-nums shrink-0">
-                      {String(captainSlot.slotNumber).padStart(2, '0')}
+                    {isLocked ? (
+                      <span
+                        className="material-symbols-outlined text-[14px] text-slate-400 shrink-0"
+                        aria-hidden="true"
+                      >
+                        lock
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <div>
+                    <span
+                      className={`inline-block px-2 py-0.5 rounded text-[9.5px] font-extrabold tracking-wider uppercase ${pillCls}`}
+                    >
+                      {pillLabel}
                     </span>
                   </div>
-                  <div className="px-2 py-1 rounded bg-[#142033] border border-[#243248] text-[9.5px] font-bold text-slate-200 flex items-center justify-between uppercase">
-                    <span>{`AGE: ${captainSlot.player.age ?? '-'}`}</span>
-                    <span className="text-slate-600">|</span>
-                    <span className="text-amber-300">{captainSlot.player.statusLabel}</span>
-                    <span className="text-slate-600">|</span>
-                    <span>{captainSlot.player.styleCode}</span>
+
+                  <div className="text-[10.5px] text-slate-300 tabular-nums space-y-0.5 border-t border-[#1e2d44] pt-1.5">
+                    <div>{playersLine}</div>
+                    <div>
+                      Spent:{' '}
+                      <strong className="text-amber-300 font-bold">
+                        {`${formatMoneyCr(f.spentCrores)} Cr`}
+                      </strong>
+                    </div>
                   </div>
-                </div>
-              </button>
-              <span className="absolute top-0 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-amber-400 text-[#1c1300] text-[9.5px] font-extrabold uppercase tracking-wider shadow-lg whitespace-nowrap pointer-events-none">
-                ★ Captain
+                </button>
+              );
+            })}
+          </div>
+        </aside>
+
+        {/* RIGHT PANE: SELECTED TEAM PLAYING XI */}
+        <main className="flex-1 min-w-0 min-h-0 p-3 flex flex-col gap-2.5 overflow-hidden">
+          {myFranchise && !myFranchise.hasMinimumPlayers ? (
+            <div className="px-3 py-1.5 rounded-md bg-amber-500/10 border border-amber-400/40 text-amber-200 text-[11.5px] flex items-center gap-2 shrink-0">
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                warning
+              </span>
+              <span>
+                Your squad has <strong>{myFranchise.squadCount}/15</strong> players and has been{' '}
+                <strong>disqualified</strong> from Playing XI selection and AI evaluation. You can still view other locked teams.
               </span>
             </div>
+          ) : null}
 
-            {/* Right 5x2 Grid — Equal height rows filling remaining viewport */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 lg:grid-rows-2 gap-2.5 pt-2.5 min-h-0">
-              {otherSlots.map((slot) => {
-                const p = slot.player;
-                const cornerBadge = slot.isViceCaptain
-                  ? { label: 'VC', cls: 'bg-sky-400 text-[#04101c]' }
-                  : slot.isWicketkeeper
-                    ? { label: 'WK', cls: 'bg-orange-400 text-[#1c0c00]' }
-                    : {
-                        label: p.natBadge,
-                        cls: p.isIndian
-                          ? 'bg-sky-500/25 text-sky-300 border border-sky-400/40'
-                          : 'bg-amber-500/25 text-amber-300 border border-amber-400/40',
-                      };
-                return (
-                  <button
-                    key={slot.slotNumber}
-                    type="button"
-                    onClick={() =>
-                      setSelectedCard({
-                        player: p,
-                        badge: slot.isViceCaptain
-                          ? 'VICE-CAPTAIN'
-                          : slot.isWicketkeeper
-                            ? 'WICKETKEEPER'
-                            : `SLOT ${String(slot.slotNumber).padStart(2, '0')}`,
-                      })
-                    }
-                    className="fin-mini-card flex flex-col text-left cursor-pointer min-h-0 overflow-hidden"
-                  >
-                    <div className="fin-stage-bg flex-1 min-h-[120px] flex items-end justify-center relative overflow-hidden pt-2 px-1">
-                      <span className="absolute top-1.5 left-1.5 z-10 px-1.5 py-0.5 rounded bg-[#0c1626]/90 border border-[#2a3f5f] text-[9px] font-extrabold text-slate-200 tabular-nums">
-                        {String(slot.slotNumber).padStart(2, '0')}
-                      </span>
-                      <span className={`absolute top-1.5 right-1.5 z-10 px-1.5 py-0.5 rounded text-[8.5px] font-extrabold ${cornerBadge.cls}`}>
-                        {cornerBadge.label}
-                      </span>
-                      <Portrait
-                        player={p}
-                        className="w-full h-full max-h-full object-contain object-bottom drop-shadow-[0_6px_12px_rgba(0,0,0,0.65)]"
-                      />
-                    </div>
-                    <div className="px-2 py-1.5 bg-[#131c2c] border-t border-[#203048] shrink-0">
-                      <div className="text-[11px] font-extrabold text-white uppercase truncate leading-tight">
-                        {p.fullName}
-                      </div>
-                      <div className="text-[9.5px] text-slate-300 uppercase tabular-nums truncate leading-tight mt-0.5">
-                        {`${p.shortRole} · ${p.natBadge} · `}
-                        <strong className="text-amber-300">{`${formatMoneyCr(p.purchasePriceCrores)} Cr`}</strong>
-                      </div>
-                      <div className="text-[8.5px] text-slate-400 uppercase truncate leading-tight mt-0.5">
-                        {p.detailLine}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-        ) : (
-          <section className="flex-1 min-h-0 xi-panel p-8 flex flex-col items-center justify-center text-center gap-2.5">
-            <span className="material-symbols-outlined text-[38px] text-slate-400" aria-hidden="true">
-              {selectedTeam?.status === 'INCOMPLETE' ? 'group_off' : 'lock'}
-            </span>
-            <h2 className="text-[18px] font-extrabold text-white uppercase">
-              {selectedTeam?.status === 'INCOMPLETE'
-                ? `${selectedTeam.teamName} — Disqualified (${selectedTeam.squadCount}/15)`
-                : `${selectedTeam?.teamName || 'Team'} — Still Selecting Playing XI`}
-            </h2>
-            <p className="text-[12.5px] text-slate-400 max-w-md">
-              {selectedTeam?.status === 'INCOMPLETE'
-                ? 'This franchise finished the auction with fewer than 15 players and is disqualified from AI evaluation.'
-                : 'A team’s Playing XI stays hidden until they lock it in. Select another locked team above to view their squad.'}
-            </p>
-          </section>
-        )}
-      </main>
+          {selectedTeam ? (
+            <section className="px-3.5 py-2 rounded-lg bg-[#111a2b] border border-[#223047] flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5">
+                <span
+                  className="w-7 h-5 rounded text-[10px] font-extrabold flex items-center justify-center"
+                  style={{ backgroundColor: selectedTeam.teamColour, color: '#04101c' }}
+                >
+                  {selectedTeam.abbreviation}
+                </span>
+                <h1 className="text-[13.5px] font-extrabold uppercase tracking-wide text-white">
+                  {`${selectedTeam.teamName} — Playing XI`}
+                </h1>
+                <span
+                  className={`px-2 py-0.5 rounded text-[9.5px] font-extrabold uppercase ${
+                    selectedTeam.status === 'LOCKED'
+                      ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-300'
+                      : selectedTeam.status === 'INCOMPLETE'
+                        ? 'bg-amber-500/20 border border-amber-400/40 text-amber-300'
+                        : 'bg-sky-500/15 border border-sky-400/35 text-sky-300'
+                  }`}
+                >
+                  {selectedTeam.status === 'INCOMPLETE' ? 'DISQUALIFIED' : selectedTeam.status}
+                </span>
+              </div>
+              <div className="text-[11.5px] font-semibold text-slate-300 tabular-nums uppercase">
+                {lockedXi ? (
+                  <>
+                    <span>{`${lockedXi.indCount} IND · ${lockedXi.osCount} OS`}</span>
+                    <span className="mx-2 text-slate-600">|</span>
+                  </>
+                ) : null}
+                <span>
+                  Purse Left:{' '}
+                  <strong className="text-amber-300">
+                    {`${formatMoneyCr(selectedTeam.remainingPurseCrores)} Cr`}
+                  </strong>
+                </span>
+              </div>
+            </section>
+          ) : null}
 
-      {/* COMPACT FOOTER BAR */}
-      <footer className="h-[48px] px-4 bg-[#0d1524] border-t border-[#1f2d43] flex items-center justify-between gap-4 shrink-0">
-        <div className="flex items-center gap-2 text-[11.5px] text-slate-300 truncate">
+          {selectedTeam?.status === 'LOCKED' && lockedXi && captainSlot ? (
+            <section className="flex-1 min-h-0 grid gap-3 lg:grid-cols-[270px_1fr] items-stretch overflow-hidden">
+              {/* Left Big Captain Card */}
+              <div className="relative pt-2.5 flex min-h-0">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedCard({ player: captainSlot.player, badge: 'CAPTAIN' })
+                  }
+                  className="fin-captain-card w-full h-full flex flex-col overflow-hidden text-left cursor-pointer relative min-h-0"
+                >
+                  <div className="fin-stage-bg flex-1 min-h-0 flex items-end justify-center px-2 pt-5 overflow-hidden">
+                    <Portrait
+                      player={captainSlot.player}
+                      className="w-full h-full max-h-full object-contain object-bottom drop-shadow-[0_10px_20px_rgba(0,0,0,0.75)]"
+                    />
+                  </div>
+                  <div className="p-3 bg-[#0d1524] border-t border-amber-400/25 space-y-1.5 shrink-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h2 className="text-[16px] font-extrabold text-white uppercase leading-tight truncate">
+                          {captainSlot.player.fullName}
+                        </h2>
+                        <p className="text-[10.5px] font-semibold text-slate-300 uppercase mt-0.5 tabular-nums">
+                          {`${captainSlot.player.shortRole} · ${captainSlot.player.natBadge} · `}
+                          <strong className="text-amber-300">
+                            {`${formatMoneyCr(captainSlot.player.purchasePriceCrores)} Cr`}
+                          </strong>
+                        </p>
+                      </div>
+                      <span className="px-1.5 py-0.5 rounded bg-[#1b2942] border border-[#344b72] text-[10.5px] font-extrabold text-slate-200 tabular-nums shrink-0">
+                        {String(captainSlot.slotNumber).padStart(2, '0')}
+                      </span>
+                    </div>
+                    <div className="px-2 py-1 rounded bg-[#142033] border border-[#243248] text-[9.5px] font-bold text-slate-200 flex items-center justify-between uppercase">
+                      <span>{`AGE: ${captainSlot.player.age ?? '-'}`}</span>
+                      <span className="text-slate-600">|</span>
+                      <span className="text-amber-300">{captainSlot.player.statusLabel}</span>
+                      <span className="text-slate-600">|</span>
+                      <span>{captainSlot.player.styleCode}</span>
+                    </div>
+                  </div>
+                </button>
+                <span className="absolute top-0 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-amber-400 text-[#1c1300] text-[10px] font-extrabold uppercase tracking-wider shadow-lg whitespace-nowrap pointer-events-none">
+                  ★ Captain
+                </span>
+              </div>
+
+              {/* Right 5x2 Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 lg:grid-rows-2 gap-2.5 pt-2.5 min-h-0">
+                {otherSlots.map((slot) => {
+                  const p = slot.player;
+                  const cornerBadge = slot.isViceCaptain
+                    ? { label: 'VC', cls: 'bg-sky-400 text-[#04101c]' }
+                    : slot.isWicketkeeper
+                      ? { label: 'WK', cls: 'bg-orange-400 text-[#1c0c00]' }
+                      : {
+                          label: p.natBadge,
+                          cls: p.isIndian
+                            ? 'bg-sky-500/25 text-sky-300 border border-sky-400/40'
+                            : 'bg-amber-500/25 text-amber-300 border border-amber-400/40',
+                        };
+                  return (
+                    <button
+                      key={slot.slotNumber}
+                      type="button"
+                      onClick={() =>
+                        setSelectedCard({
+                          player: p,
+                          badge: slot.isViceCaptain
+                            ? 'VICE-CAPTAIN'
+                            : slot.isWicketkeeper
+                              ? 'WICKETKEEPER'
+                              : `SLOT ${String(slot.slotNumber).padStart(2, '0')}`,
+                        })
+                      }
+                      className="fin-mini-card flex flex-col text-left cursor-pointer min-h-0 overflow-hidden"
+                    >
+                      <div className="fin-stage-bg flex-1 min-h-[120px] flex items-end justify-center relative overflow-hidden pt-2 px-1">
+                        <span className="absolute top-1.5 left-1.5 z-10 px-1.5 py-0.5 rounded bg-[#0c1626]/90 border border-[#2a3f5f] text-[9px] font-extrabold text-slate-200 tabular-nums">
+                          {String(slot.slotNumber).padStart(2, '0')}
+                        </span>
+                        <span className={`absolute top-1.5 right-1.5 z-10 px-1.5 py-0.5 rounded text-[8.5px] font-extrabold ${cornerBadge.cls}`}>
+                          {cornerBadge.label}
+                        </span>
+                        <Portrait
+                          player={p}
+                          className="w-full h-full max-h-full object-contain object-bottom drop-shadow-[0_6px_12px_rgba(0,0,0,0.65)]"
+                        />
+                      </div>
+                      <div className="px-2 py-1.5 bg-[#131c2c] border-t border-[#203048] shrink-0">
+                        <div className="text-[11px] font-extrabold text-white uppercase truncate leading-tight">
+                          {p.fullName}
+                        </div>
+                        <div className="text-[9.5px] text-slate-300 uppercase tabular-nums truncate leading-tight mt-0.5">
+                          {`${p.shortRole} · ${p.natBadge} · `}
+                          <strong className="text-amber-300">
+                            {`${formatMoneyCr(p.purchasePriceCrores)} Cr`}
+                          </strong>
+                        </div>
+                        <div className="text-[8.5px] text-slate-400 uppercase truncate leading-tight mt-0.5">
+                          {p.detailLine}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          ) : (
+            <section className="flex-1 min-h-0 xi-panel p-8 flex flex-col items-center justify-center text-center gap-2.5">
+              <span className="material-symbols-outlined text-[40px] text-slate-400" aria-hidden="true">
+                {selectedTeam?.status === 'INCOMPLETE' ? 'group_off' : 'lock'}
+              </span>
+              <h2 className="text-[19px] font-extrabold text-white uppercase">
+                {selectedTeam?.status === 'INCOMPLETE'
+                  ? `${selectedTeam.teamName} — Disqualified (${selectedTeam.squadCount}/15)`
+                  : `${selectedTeam?.teamName || 'Team'} — Still Selecting Playing XI`}
+              </h2>
+              <p className="text-[13px] text-slate-400 max-w-md">
+                {selectedTeam?.status === 'INCOMPLETE'
+                  ? 'This franchise finished the auction with fewer than 15 players and is disqualified from AI evaluation.'
+                  : 'A team’s Playing XI stays hidden until they lock it in. Select another locked team on the left to view their squad.'}
+              </p>
+            </section>
+          )}
+        </main>
+      </div>
+
+      {/* FOOTER BAR */}
+      <footer className="h-[50px] px-4 bg-[#0d1524] border-t border-[#1f2d43] flex items-center justify-between gap-4 shrink-0">
+        <div className="flex items-center gap-2 text-[12px] text-slate-300 truncate">
           <span
             className={`material-symbols-outlined text-[16px] shrink-0 ${
               readyForEval ? 'text-emerald-400' : 'text-amber-300'
@@ -478,7 +527,7 @@ export default function FinalizedTeamsPage() {
             type="button"
             disabled={!stats.canBeginEvaluation || isBeginningEval}
             onClick={handleBeginEvaluation}
-            className="fin-eval-btn inline-flex items-center gap-1.5 px-4 py-1.5 text-[11px] font-extrabold tracking-wider uppercase cursor-pointer shrink-0"
+            className="fin-eval-btn inline-flex items-center gap-1.5 px-4 py-1.5 text-[11.5px] font-extrabold tracking-wider uppercase cursor-pointer shrink-0"
           >
             <span>{isBeginningEval ? 'Starting...' : 'Begin AI Evaluation'}</span>
             <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
