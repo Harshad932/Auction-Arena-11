@@ -1,11 +1,21 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { selectAccessToken } from '../features/auth/authSlice';
+import {
+  useGetAuctionStateQuery,
+  usePauseAuctionMutation,
+  usePlaceAuctionBidMutation,
+  useRemoveLiveParticipantMutation,
+  useResumeAuctionMutation,
+  useSkipAuctionCategoryMutation,
+  useToggleSkipVoteMutation,
+  useWithdrawFromLotMutation,
+} from '../features/auction/auctionApi';
 import LiveAuctionArena from '../features/auction/LiveAuctionArena';
 import {
   useDeleteRoomMutation,
-  useGetRoomByIdQuery,
+  useLeaveRoomMutation,
 } from '../features/rooms/roomsApi';
 import { connectSocketWithToken } from '../services/socket/socketClient';
 
@@ -15,22 +25,39 @@ function AuctionStartedPage() {
   const accessToken = useSelector(selectAccessToken);
 
   const {
-    data: roomResponse,
+    data: auctionResponse,
     isLoading,
     error,
-  } = useGetRoomByIdQuery(roomCode, {
+    refetch,
+  } = useGetAuctionStateQuery(roomCode, {
     skip: !roomCode,
+    pollingInterval: 3000,
   });
 
-  const room = roomResponse?.data?.room || null;
-  const isHost = room?.role === 'HOST';
+  const [placeBid] = usePlaceAuctionBidMutation();
+  const [withdrawFromLot] = useWithdrawFromLotMutation();
+  const [toggleSkipVote] = useToggleSkipVoteMutation();
+  const [pauseAuction] = usePauseAuctionMutation();
+  const [resumeAuction] = useResumeAuctionMutation();
+  const [skipAuctionCategory] = useSkipAuctionCategoryMutation();
+  const [removeLiveParticipant] = useRemoveLiveParticipantMutation();
+  const [deleteRoom] = useDeleteRoomMutation();
+  const [leaveRoom] = useLeaveRoomMutation();
 
-  const hostHandle = useMemo(() => {
-    const hostMember = room?.participants?.find((p) => p.isHost);
-    return hostMember?.username || 'harshad';
-  }, [room?.participants]);
+  const [busyAction, setBusyAction] = useState(null);
+  const [liveState, setLiveState] = useState(null);
 
-  const [deleteRoom, { isLoading: isDeleting }] = useDeleteRoomMutation();
+  // Keep latest authoritative state synced from query response
+  useEffect(() => {
+    if (auctionResponse?.data) {
+      setLiveState(auctionResponse.data);
+    }
+  }, [auctionResponse?.data]);
+
+  const auctionState = liveState || auctionResponse?.data || null;
+  const isHost = Boolean(auctionState?.room?.isHost);
+  const roomId = auctionState?.room?.id;
+  const activeRoomCode = auctionState?.room?.roomCode || roomCode;
 
   useEffect(() => {
     const previousTitle = document.title;
@@ -42,15 +69,22 @@ function AuctionStartedPage() {
     };
   }, [isHost]);
 
+  // Real-time Socket.IO room updates
   useEffect(() => {
-    if (!accessToken || !room?.roomCode) return undefined;
+    if (!accessToken || !activeRoomCode) return undefined;
     const sock = connectSocketWithToken(accessToken);
     if (!sock) return undefined;
 
     const joinChannel = () => {
-      sock.emit('room:join', room.roomCode);
+      sock.emit('room:join', activeRoomCode);
+    };
+    const handleAuctionUpdated = () => {
+      refetch();
     };
     const handleClosed = () => {
+      navigate('/dashboard', { replace: true });
+    };
+    const handleRemoved = () => {
       navigate('/dashboard', { replace: true });
     };
 
@@ -58,22 +92,37 @@ function AuctionStartedPage() {
       joinChannel();
     }
     sock.on('connect', joinChannel);
+    sock.on('auction:updated', handleAuctionUpdated);
+    sock.on('auction:bidPlaced', handleAuctionUpdated);
+    sock.on('auction:phaseChanged', handleAuctionUpdated);
     sock.on('room:closed', handleClosed);
+    sock.on('room:participantRemoved', handleRemoved);
 
     return () => {
       sock.off('connect', joinChannel);
+      sock.off('auction:updated', handleAuctionUpdated);
+      sock.off('auction:bidPlaced', handleAuctionUpdated);
+      sock.off('auction:phaseChanged', handleAuctionUpdated);
       sock.off('room:closed', handleClosed);
-      sock.emit('room:leave', room.id);
+      sock.off('room:participantRemoved', handleRemoved);
+      sock.emit('room:leave', roomId);
     };
-  }, [accessToken, navigate, room?.id, room?.roomCode]);
+  }, [accessToken, activeRoomCode, navigate, refetch, roomId]);
 
-  const handleCloseRoom = async () => {
-    if (!isHost || !room?.roomCode) return;
-    await deleteRoom(room.roomCode).unwrap();
-    navigate('/dashboard', { replace: true });
+  const runAction = async (name, fn) => {
+    setBusyAction(name);
+    try {
+      const res = await fn();
+      if (res?.data) {
+        setLiveState(res.data);
+      }
+      return res;
+    } finally {
+      setBusyAction(null);
+    }
   };
 
-  if (isLoading) {
+  if (isLoading && !auctionState) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-[#050912] text-[#F8FAFC] p-6">
         <p className="font-mono text-[13px] uppercase tracking-wider text-[#6fe6f5]">
@@ -83,7 +132,7 @@ function AuctionStartedPage() {
     );
   }
 
-  if (error || !room) {
+  if ((error || !auctionState) && !liveState) {
     return (
       <main className="min-h-screen flex flex-col items-center justify-center bg-[#050912] text-[#F8FAFC] p-6 gap-5 text-center">
         <h1 className="font-headline text-[28px] uppercase tracking-wide">
@@ -91,7 +140,7 @@ function AuctionStartedPage() {
         </h1>
         <p className="font-body text-[15px] text-[#CBD5E1] max-w-md">
           {error?.data?.message ||
-            'This auction room could not be loaded or may have been closed.'}
+            'This live auction could not be loaded or may have been closed.'}
         </p>
         <Link
           to="/dashboard"
@@ -105,11 +154,37 @@ function AuctionStartedPage() {
 
   return (
     <LiveAuctionArena
-      isHost={isHost}
-      roomLabel={room.roomCode || roomCode}
-      hostHandle={hostHandle}
-      onCloseRoom={isHost ? handleCloseRoom : undefined}
-      isClosingRoom={isDeleting}
+      auctionState={auctionState}
+      busyAction={busyAction}
+      onPlaceBid={() => runAction('bid', () => placeBid(activeRoomCode).unwrap())}
+      onWithdraw={() => runAction('withdraw', () => withdrawFromLot(activeRoomCode).unwrap())}
+      onToggleSkipVote={() => runAction('skipVote', () => toggleSkipVote(activeRoomCode).unwrap())}
+      onPause={() => runAction('pause', () => pauseAuction(activeRoomCode).unwrap())}
+      onResume={() => runAction('resume', () => resumeAuction(activeRoomCode).unwrap())}
+      onSkipCategory={() => runAction('skipCategory', () => skipAuctionCategory(activeRoomCode).unwrap())}
+      onRemoveParticipant={(participantUserId) =>
+        runAction('remove', () =>
+          removeLiveParticipant({ roomIdentifier: activeRoomCode, participantUserId }).unwrap()
+        )
+      }
+      onCloseRoom={async () => {
+        setBusyAction('close');
+        try {
+          await deleteRoom(activeRoomCode).unwrap();
+          navigate('/dashboard', { replace: true });
+        } finally {
+          setBusyAction(null);
+        }
+      }}
+      onLeaveRoom={async () => {
+        setBusyAction('leave');
+        try {
+          await leaveRoom(activeRoomCode).unwrap();
+          navigate('/dashboard', { replace: true });
+        } finally {
+          setBusyAction(null);
+        }
+      }}
       onExitArena={() => navigate('/dashboard', { replace: true })}
     />
   );

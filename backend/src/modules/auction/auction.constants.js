@@ -1,0 +1,181 @@
+import crypto from 'node:crypto';
+
+export const CATEGORY_ORDER = [
+  'MARQUEE',
+  'BATTERS',
+  'ALL_ROUNDERS',
+  'WICKETKEEPERS',
+  'FAST_BOWLERS',
+  'SPINNERS',
+];
+
+export const CATEGORY_LABELS = {
+  MARQUEE: 'Marquee',
+  BATTERS: 'Batters',
+  ALL_ROUNDERS: 'All-rounders',
+  WICKETKEEPERS: 'Wicketkeepers',
+  FAST_BOWLERS: 'Fast Bowlers',
+  SPINNERS: 'Spinners',
+};
+
+export const ROLE_LABELS = {
+  BATTER: 'Batter',
+  WICKETKEEPER: 'Wicketkeeper',
+  ALL_ROUNDER: 'All-rounder',
+  FAST_BOWLER: 'Fast Bowler',
+  SPINNER: 'Spinner',
+};
+
+export const BATTING_STYLE_LABELS = {
+  RIGHT_HAND: 'Right-hand bat',
+  LEFT_HAND: 'Left-hand bat',
+};
+
+export const BOWLING_STYLE_LABELS = {
+  RIGHT_ARM_FAST: 'Right-arm fast',
+  LEFT_ARM_FAST: 'Left-arm fast',
+  RIGHT_ARM_FAST_MEDIUM: 'Right-arm fast-medium',
+  LEFT_ARM_FAST_MEDIUM: 'Left-arm fast-medium',
+  RIGHT_ARM_MEDIUM_FAST: 'Right-arm medium-fast',
+  LEFT_ARM_MEDIUM_FAST: 'Left-arm medium-fast',
+  RIGHT_ARM_MEDIUM: 'Right-arm medium',
+  LEFT_ARM_MEDIUM: 'Left-arm medium',
+  RIGHT_ARM_OFFBREAK: 'Right-arm off break',
+  LEFT_ARM_OFFBREAK: 'Left-arm off break',
+  RIGHT_ARM_LEG_BREAK: 'Right-arm leg break',
+  LEFT_ARM_WRIST_SPIN: 'Left-arm wrist spin',
+  SLOW_LEFT_ARM_ORTHODOX: 'Slow left-arm orthodox',
+};
+
+export const START_COUNTDOWN_MS = 3000;
+export const INTRO_DURATION_MS = 2800;
+export const BIDDING_DURATION_MS = 15000;
+export const HAMMER_DURATION_MS = 3200;
+export const REVEAL_DURATION_MS = 4100;
+
+export const MAX_SQUAD_SIZE = 20;
+export const MAX_OVERSEAS = 8;
+export const MIN_SQUAD_FOR_RESERVE = 15;
+export const MIN_PLAYER_RESERVE_RUPEES = 3000000n; // ₹0.30 Cr
+export const RUPEES_PER_CRORE = 10000000n; // 1e7 rupees = ₹1.00 Cr
+
+/**
+ * Exact prototype increment rule in integer rupees:
+ *   <= ₹1.00 Cr -> +₹0.05 Cr (5L)
+ *   <= ₹2.00 Cr -> +₹0.10 Cr (10L)
+ *   <= ₹5.00 Cr -> +₹0.20 Cr (20L)
+ *   <= ₹10.00 Cr -> +₹0.25 Cr (25L)
+ *   >  ₹10.00 Cr -> +₹0.50 Cr (50L)
+ */
+export function getBidIncrementRupees(currentAmountBigInt) {
+  const amount = BigInt(currentAmountBigInt);
+  if (amount <= 10000000n) return 500000n;
+  if (amount <= 20000000n) return 1000000n;
+  if (amount <= 50000000n) return 2000000n;
+  if (amount <= 100000000n) return 2500000n;
+  return 5000000n;
+}
+
+export function rupeesToCrores(rupeesBigInt) {
+  if (rupeesBigInt === null || rupeesBigInt === undefined) return 0;
+  return Number(BigInt(rupeesBigInt)) / Number(RUPEES_PER_CRORE);
+}
+
+export function formatCrores(rupeesBigInt) {
+  return `₹${rupeesToCrores(rupeesBigInt).toFixed(2)}`;
+}
+
+/**
+ * Strict rule requested by user:
+ * If nationality is India / Indian -> player is Indian; else Overseas.
+ */
+export function isIndianNationality(nationality) {
+  const normalized = String(nationality || '').trim().toLowerCase();
+  return normalized === 'india' || normalized === 'indian';
+}
+
+export function getPlayerType(nationality) {
+  return isIndianNationality(nationality) ? 'Indian' : 'Overseas';
+}
+
+const FLAG_CODES = {
+  india: 'IN',
+  indian: 'IN',
+  australia: 'AU',
+  england: 'GB-ENG',
+  'south africa': 'ZA',
+  'new zealand': 'NZ',
+  afghanistan: 'AF',
+  'west indies': 'WI',
+  'sri lanka': 'LK',
+  pakistan: 'PK',
+  bangladesh: 'BD',
+  ireland: 'IE',
+  zimbabwe: 'ZW',
+  netherlands: 'NL',
+  scotland: 'GB-SCT',
+  usa: 'US',
+  'united states': 'US',
+  nepal: 'NP',
+  uae: 'AE',
+  namibia: 'NA',
+};
+
+export function getCountryFlagCode(nationality) {
+  const normalized = String(nationality || '').trim().toLowerCase();
+  return FLAG_CODES[normalized] || 'INTL';
+}
+
+export function calculateAge(dateOfBirth, referenceDate = new Date()) {
+  if (!dateOfBirth) return null;
+  const dob = dateOfBirth instanceof Date ? dateOfBirth : new Date(dateOfBirth);
+  if (Number.isNaN(dob.getTime())) return null;
+
+  let age = referenceDate.getUTCFullYear() - dob.getUTCFullYear();
+  const monthDiff = referenceDate.getUTCMonth() - dob.getUTCMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && referenceDate.getUTCDate() < dob.getUTCDate())) {
+    age -= 1;
+  }
+  return Math.max(age, 0);
+}
+
+export function formatEnumLabel(value, lookup) {
+  if (!value) return null;
+  if (lookup[value]) return lookup[value];
+  return String(value)
+    .toLowerCase()
+    .split('_')
+    .map((part) => (part ? part[0].toUpperCase() + part.slice(1) : ''))
+    .join(' ');
+}
+
+export function splitPlayerName(fullName) {
+  const parts = String(fullName || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return { firstName: 'Player', lastName: '', initials: 'PL' };
+  if (parts.length === 1) {
+    return {
+      firstName: parts[0],
+      lastName: '',
+      initials: parts[0].slice(0, 2).toUpperCase(),
+    };
+  }
+  const firstName = parts[0];
+  const lastName = parts.slice(1).join(' ');
+  const initials = `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  return { firstName, lastName, initials };
+}
+
+export function shuffleCrypto(items) {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = crypto.randomInt(0, i + 1);
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+export function getPlayerStatusLabel(player) {
+  if (player.uncapped) return 'Uncapped';
+  if (player.emerging) return 'Emerging';
+  return 'Capped';
+}

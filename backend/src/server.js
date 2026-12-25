@@ -3,6 +3,7 @@ import app from './app.js';
 import { env } from './config/env.js';
 import { checkDatabaseConnection, disconnectDatabase } from './config/prisma.js';
 import { initSocketServer } from './sockets/index.js';
+import { recoverActiveAuctionTimers } from './modules/auction/auction.service.js';
 
 const server = http.createServer(app);
 
@@ -12,6 +13,7 @@ async function startServer() {
   try {
     await checkDatabaseConnection();
     console.log('PostgreSQL connected successfully');
+    await recoverActiveAuctionTimers();
   } catch (err) {
     console.error('Failed to connect to PostgreSQL:', err.message);
     process.exit(1);

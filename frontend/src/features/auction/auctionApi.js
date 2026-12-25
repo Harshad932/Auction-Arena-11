@@ -1,0 +1,76 @@
+import { baseApi } from '../../services/api/baseApi';
+
+export const auctionApi = baseApi.injectEndpoints({
+  endpoints: (builder) => ({
+    getAuctionState: builder.query({
+      query: (roomIdentifier) => ({
+        url: `/auction/${encodeURIComponent(roomIdentifier)}/state`,
+        method: 'GET',
+      }),
+      providesTags: (_result, _err, roomIdentifier) => [
+        { type: 'Room', id: `auction-${roomIdentifier}` },
+      ],
+    }),
+    placeAuctionBid: builder.mutation({
+      query: (roomIdentifier) => ({
+        url: `/auction/${encodeURIComponent(roomIdentifier)}/bid`,
+        method: 'POST',
+      }),
+    }),
+    withdrawFromLot: builder.mutation({
+      query: (roomIdentifier) => ({
+        url: `/auction/${encodeURIComponent(roomIdentifier)}/withdraw`,
+        method: 'POST',
+      }),
+    }),
+    toggleSkipVote: builder.mutation({
+      query: (roomIdentifier) => ({
+        url: `/auction/${encodeURIComponent(roomIdentifier)}/skip-vote`,
+        method: 'POST',
+      }),
+    }),
+    getMyAuctionSquad: builder.query({
+      query: ({ roomIdentifier, search, role, sort, dir }) => ({
+        url: `/auction/${encodeURIComponent(roomIdentifier)}/squad`,
+        method: 'GET',
+        params: { search, role, sort, dir },
+      }),
+    }),
+    pauseAuction: builder.mutation({
+      query: (roomIdentifier) => ({
+        url: `/auction/${encodeURIComponent(roomIdentifier)}/pause`,
+        method: 'POST',
+      }),
+    }),
+    resumeAuction: builder.mutation({
+      query: (roomIdentifier) => ({
+        url: `/auction/${encodeURIComponent(roomIdentifier)}/resume`,
+        method: 'POST',
+      }),
+    }),
+    skipAuctionCategory: builder.mutation({
+      query: (roomIdentifier) => ({
+        url: `/auction/${encodeURIComponent(roomIdentifier)}/skip-category`,
+        method: 'POST',
+      }),
+    }),
+    removeLiveParticipant: builder.mutation({
+      query: ({ roomIdentifier, participantUserId }) => ({
+        url: `/auction/${encodeURIComponent(roomIdentifier)}/participants/${encodeURIComponent(participantUserId)}`,
+        method: 'DELETE',
+      }),
+    }),
+  }),
+});
+
+export const {
+  useGetAuctionStateQuery,
+  usePlaceAuctionBidMutation,
+  useWithdrawFromLotMutation,
+  useToggleSkipVoteMutation,
+  useGetMyAuctionSquadQuery,
+  usePauseAuctionMutation,
+  useResumeAuctionMutation,
+  useSkipAuctionCategoryMutation,
+  useRemoveLiveParticipantMutation,
+} = auctionApi;
