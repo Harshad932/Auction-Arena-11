@@ -326,10 +326,50 @@ export async function getCurrentActiveRoom(userId) {
 
   const room = await prisma.room.findUnique({
     where: { id: membership.roomId },
-    include: ROOM_FULL_INCLUDE,
+    include: {
+      ...ROOM_FULL_INCLUDE,
+      auctionSession: {
+        select: {
+          phase: true,
+          isPaused: true,
+          phaseEndsAt: true,
+          currentBidAmount: true,
+          currentCategory: true,
+          currentLotId: true,
+        },
+      },
+    },
   });
 
-  return room ? serializeRoom(room, userId) : null;
+  if (!room) return null;
+  const serialized = serializeRoom(room, userId);
+
+  // Attach real live auction lot snapshot when the room is LIVE or PAUSED.
+  if (
+    (room.status === 'LIVE' || room.status === 'PAUSED') &&
+    room.auctionSession?.currentLotId
+  ) {
+    const lot = await prisma.auctionLot.findUnique({
+      where: { id: room.auctionSession.currentLotId },
+      include: { player: true },
+    });
+    if (lot?.player) {
+      const bidRupees = room.auctionSession.currentBidAmount ?? lot.basePrice;
+      serialized.liveSnapshot = {
+        phase: room.auctionSession.phase,
+        isPaused: room.auctionSession.isPaused,
+        phaseEndsAt: room.auctionSession.phaseEndsAt
+          ? room.auctionSession.phaseEndsAt.getTime()
+          : null,
+        lotNumber: lot.lotNumber,
+        playerName: lot.player.fullName,
+        photographKey: lot.player.photographKey || null,
+        currentBidCrores: Number(BigInt(bidRupees)) / 10_000_000,
+      };
+    }
+  }
+
+  return serialized;
 }
 
 export async function getRoomByIdentifier(userId, rawIdentifier) {
