@@ -706,7 +706,7 @@ export default function PlayingXiPage() {
                           className={`xi-role-btn ${isVc ? 'vc-on' : ''}`}
                           title="Vice-Captain"
                         >
-                          {isVc ? 'VC' : 'VC'}
+                          VC
                         </button>
                         <button
                           type="button"

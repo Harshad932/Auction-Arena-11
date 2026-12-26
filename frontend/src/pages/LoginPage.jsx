@@ -167,7 +167,6 @@ function LoginPage() {
         response?.message || 'Password updated successfully. Please sign in with your new password.'
       );
       setView('login');
-      navigate('/login', { replace: true });
     } catch (err) {
       if (err?.status === 'FETCH_ERROR' || err?.status === 'TIMEOUT_ERROR') {
         setResetError(

@@ -27,10 +27,7 @@ export default function LiveAuctionArena({
   onCastHostTransferVote,
   onConfirmHostHere,
   onRemoveParticipant,
-  onCloseRoom,
   onLeaveRoom,
-  onExitArena,
-  onProceedToXi,
   busyAction,
   noticeMessage,
 }) {
@@ -442,9 +439,6 @@ export default function LiveAuctionArena({
         await onSkipCategory();
       } else if (hostAsk.type === 'closeVote') {
         await onInitiateCloseVote?.();
-      } else if (hostAsk.type === 'close') {
-        window.speechSynthesis?.cancel();
-        await onCloseRoom();
       }
       setHostAsk(null);
     } catch (err) {

@@ -20,7 +20,7 @@ import {
 import ArenaTotemStage from '../features/rooms/components/ArenaTotemStage';
 import AuctionCountdownOverlay from '../features/rooms/components/AuctionCountdownOverlay';
 import NewHostDialog from '../features/rooms/components/NewHostDialog';
-import { connectSocketWithToken, socket } from '../services/socket/socketClient';
+import { connectSocketWithToken } from '../services/socket/socketClient';
 
 const HEX_TO_KEY = new Map(
   ARENA_COLOR_LIST.map((colour) => [colour.hex.toUpperCase(), colour.key])

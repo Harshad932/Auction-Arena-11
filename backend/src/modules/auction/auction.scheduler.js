@@ -31,5 +31,6 @@ export function scheduleAuctionTimer(roomId, targetTimeMs, callback, attempt = 0
       }
     }
   }, delay);
+  timer.unref?.();
   timersByRoomId.set(roomId, timer);
 }

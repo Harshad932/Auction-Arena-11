@@ -393,7 +393,7 @@ export async function getRoomByIdentifier(userId, rawIdentifier) {
 }
 
 export async function acceptJoinRequest(hostUserId, rawIdentifier, requestId) {
-  const updatedRoom = await prisma.$transaction(async (tx) => {
+  const { room: updatedRoom, targetUserId } = await prisma.$transaction(async (tx) => {
     const roomRef = await findRoomByIdentifier(tx, rawIdentifier);
     await acquireAuctionLock(tx, roomRef.id);
     const room = await findRoomByIdentifier(tx, roomRef.id);
@@ -482,19 +482,16 @@ export async function acceptJoinRequest(hostUserId, rawIdentifier, requestId) {
       },
     });
 
-    return tx.room.findUnique({
+    const freshRoom = await tx.room.findUnique({
       where: { id: room.id },
       include: ROOM_FULL_INCLUDE,
     });
+    return { room: freshRoom, targetUserId: request.userId };
   });
 
   const serialized = serializeRoom(updatedRoom, hostUserId);
-  const acceptedRequest = await prisma.roomJoinRequest.findUnique({
-    where: { id: requestId },
-    select: { userId: true },
-  });
-  if (acceptedRequest?.userId) {
-    emitToUser(acceptedRequest.userId, 'room:requestAccepted', {
+  if (targetUserId) {
+    emitToUser(targetUserId, 'room:requestAccepted', {
       roomCode: serialized.roomCode,
       roomName: serialized.roomName,
       roomId: serialized.id,
@@ -505,7 +502,7 @@ export async function acceptJoinRequest(hostUserId, rawIdentifier, requestId) {
 }
 
 export async function rejectJoinRequest(hostUserId, rawIdentifier, requestId) {
-  const updatedRoom = await prisma.$transaction(async (tx) => {
+  const { room: updatedRoom, targetUserId } = await prisma.$transaction(async (tx) => {
     const room = await findRoomByIdentifier(tx, rawIdentifier);
     ensureRoomHost(room, hostUserId);
 
@@ -533,19 +530,16 @@ export async function rejectJoinRequest(hostUserId, rawIdentifier, requestId) {
       },
     });
 
-    return tx.room.findUnique({
+    const freshRoom = await tx.room.findUnique({
       where: { id: room.id },
       include: ROOM_FULL_INCLUDE,
     });
+    return { room: freshRoom, targetUserId: request.userId };
   });
 
   const serialized = serializeRoom(updatedRoom, hostUserId);
-  const rejectedRequest = await prisma.roomJoinRequest.findUnique({
-    where: { id: requestId },
-    select: { userId: true },
-  });
-  if (rejectedRequest?.userId) {
-    emitToUser(rejectedRequest.userId, 'room:requestRejected', {
+  if (targetUserId) {
+    emitToUser(targetUserId, 'room:requestRejected', {
       roomCode: serialized.roomCode,
       roomName: serialized.roomName,
     });

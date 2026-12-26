@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../utils/AppError.js';
+import { formatUserFullName } from '../../utils/userName.js';
 import {
   BCRYPT_SALT_ROUNDS,
   ensureJwtSecrets,
@@ -39,7 +40,7 @@ export async function getUserProfile(userId) {
 
   return {
     ...user,
-    fullName: [user.firstName, user.lastName].filter(Boolean).join(' ').trim() || null,
+    fullName: formatUserFullName(user, null),
   };
 }
 
@@ -88,8 +89,7 @@ export async function changeUserPassword(userId, { currentPassword, newPassword 
     );
   }
 
-  const isSameAsCurrent = await bcrypt.compare(newPassword, user.passwordHash);
-  if (isSameAsCurrent) {
+  if (newPassword === currentPassword) {
     throw new AppError(
       400,
       'New password cannot be the same as your current password.',

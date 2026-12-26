@@ -4,7 +4,6 @@ import { emitToRoom } from '../../sockets/index.js';
 import { AppError } from '../../utils/AppError.js';
 import { formatUserFullName } from '../../utils/userName.js';
 import { acquireRoomLock } from '../../utils/roomLock.js';
-import { clearAuctionTimer } from '../auction/auction.scheduler.js';
 import {
   BATTING_STYLE_LABELS,
   BOWLING_STYLE_LABELS,
