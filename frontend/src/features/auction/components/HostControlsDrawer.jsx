@@ -110,22 +110,41 @@ export default function HostControlsDrawer({
             {f.isHost ? (
               <b />
             ) : (
-              <button
-                type="button"
-                title="Remove participant"
-                aria-label={`Remove ${f.teamName}`}
-                disabled={Boolean(busyAction)}
-                onClick={() =>
-                  askHost({
-                    type: 'remove',
-                    userId: f.userId,
-                    text: `Remove ${f.teamName} (@${f.username}) from the room?${f.isLeading ? ' Their highest bid will remain standing unless outbid.' : ''}`,
-                    yes: 'Remove',
-                  })
-                }
-              >
-                ✕
-              </button>
+              <>
+                <button
+                  type="button"
+                  title={`Make ${f.teamName} Host`}
+                  aria-label={`Transfer host to ${f.teamName}`}
+                  disabled={Boolean(busyAction)}
+                  onClick={() =>
+                    askHost({
+                      type: 'transferHost',
+                      userId: f.userId,
+                      text: `Transfer Host controls to ${f.teamName} (@${f.username})? You will remain in the auction as a normal owner.`,
+                      yes: 'Make Host',
+                    })
+                  }
+                  style={{ color: '#fbbf24', marginRight: 2 }}
+                >
+                  ★
+                </button>
+                <button
+                  type="button"
+                  title="Remove participant"
+                  aria-label={`Remove ${f.teamName}`}
+                  disabled={Boolean(busyAction)}
+                  onClick={() =>
+                    askHost({
+                      type: 'remove',
+                      userId: f.userId,
+                      text: `Remove ${f.teamName} (@${f.username}) from the room?${f.isLeading ? ' Their highest bid will remain standing unless outbid.' : ''}`,
+                      yes: 'Remove',
+                    })
+                  }
+                >
+                  ✕
+                </button>
+              </>
             )}
           </div>
         ))}

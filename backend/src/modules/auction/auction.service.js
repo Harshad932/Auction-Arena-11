@@ -13,6 +13,8 @@ import {
   CLOSE_VOTE_DURATION_MS,
   FIRST_INTRO_DURATION_MS,
   HAMMER_DURATION_MS,
+  HOST_VOTE_COOLDOWN_MS,
+  HOST_VOTE_DURATION_MS,
   INTRO_DURATION_MS,
   MAX_OVERSEAS,
   MAX_SQUAD_SIZE,
@@ -77,6 +79,24 @@ export async function clearCloseVoteTx(tx, roomId) {
       closeVoteInitiatedBy: null,
       closeVoteYesUserIds: [],
       closeVoteNoUserIds: [],
+      hostVoteEndsAt: null,
+      hostVoteInitiatedBy: null,
+      hostVoteTargetUserId: null,
+      hostVoteYesUserIds: [],
+      hostVoteNoUserIds: [],
+    },
+  });
+}
+
+export async function clearHostVoteTx(tx, roomId) {
+  await tx.auctionSession.updateMany({
+    where: { roomId },
+    data: {
+      hostVoteEndsAt: null,
+      hostVoteInitiatedBy: null,
+      hostVoteTargetUserId: null,
+      hostVoteYesUserIds: [],
+      hostVoteNoUserIds: [],
     },
   });
 }
@@ -493,6 +513,49 @@ async function buildSerializedState(tx, roomId, viewerUserId) {
       }
     : null;
 
+  const hostVoteActive = Boolean(
+    session.hostVoteEndsAt &&
+      session.hostVoteEndsAt.getTime() > nowMs &&
+      session.hostVoteTargetUserId
+  );
+  const hostYesIds = hostVoteActive
+    ? (session.hostVoteYesUserIds || []).filter((id) => activeUserIdsSet.has(id))
+    : [];
+  const hostNoIds = hostVoteActive
+    ? (session.hostVoteNoUserIds || []).filter((id) => activeUserIdsSet.has(id))
+    : [];
+  const hostTarget = hostVoteActive
+    ? activeParticipants.find((p) => p.userId === session.hostVoteTargetUserId) || null
+    : null;
+  const hostCooldownEndsAt =
+    session.hostVoteCooldownUntil && session.hostVoteCooldownUntil.getTime() > nowMs
+      ? session.hostVoteCooldownUntil.getTime()
+      : null;
+  const hostTransferVote = hostVoteActive
+    ? {
+        active: true,
+        endsAt: session.hostVoteEndsAt.getTime(),
+        remainingMs: Math.max(0, session.hostVoteEndsAt.getTime() - nowMs),
+        initiatedBy: session.hostVoteInitiatedBy,
+        targetUserId: session.hostVoteTargetUserId,
+        targetUsername: hostTarget?.user?.username || 'owner',
+        targetTeamName: hostTarget?.franchise?.teamName || 'Next Owner',
+        yesCount: hostYesIds.length,
+        noCount: hostNoIds.length,
+        totalEligible: activeParticipants.length,
+        requiredYesCount,
+        myVote: hostYesIds.includes(viewerUserId)
+          ? 'YES'
+          : hostNoIds.includes(viewerUserId)
+            ? 'NO'
+            : null,
+        cooldownEndsAt: hostCooldownEndsAt,
+      }
+    : {
+        active: false,
+        cooldownEndsAt: hostCooldownEndsAt,
+      };
+
   const serializedFranchises = activeParticipants.map((p) => {
     const f = p.franchise;
     return {
@@ -574,6 +637,7 @@ async function buildSerializedState(tx, roomId, viewerUserId) {
         willDisqualifyTeams,
       },
       closeVote,
+      hostTransferVote,
     },
     currentLot: currentLot
       ? {
@@ -2038,6 +2102,255 @@ export async function castCloseVote(userId, rawIdentifier, approve) {
     });
   } else {
     broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:closeVoteUpdated', {});
+  }
+  return outcome.state;
+}
+
+export async function initiateHostTransferVote(userId, rawIdentifier) {
+  const outcome = await prisma.$transaction(async (tx) => {
+    const roomRef = await findRoomForAuction(tx, rawIdentifier);
+    await acquireAuctionLock(tx, roomRef.id);
+
+    const room = await findRoomForAuction(tx, roomRef.id);
+    ensureActiveMember(room, userId);
+
+    if (room.status !== 'LIVE' && room.status !== 'PAUSED') {
+      throw new AppError(
+        409,
+        'Host transfer vote is only available during a live or paused auction.',
+        'INVALID_ROOM_STATE'
+      );
+    }
+
+    if (room.hostUserId === userId) {
+      throw new AppError(
+        400,
+        'You are already the host. Use "Make Host" in Host Controls to transfer directly.',
+        'ALREADY_HOST'
+      );
+    }
+
+    const session = room.auctionSession;
+    if (!session || session.phase === 'COMPLETED') {
+      throw new AppError(409, 'Auction is not active.', 'AUCTION_NOT_LIVE');
+    }
+
+    const now = await getDbNow(tx);
+    if (session.hostVoteEndsAt && session.hostVoteEndsAt.getTime() > now.getTime()) {
+      const state = await buildSerializedState(tx, room.id, userId);
+      return { roomId: room.id, roomCode: room.roomCode, alreadyActive: true, state };
+    }
+
+    if (session.hostVoteCooldownUntil && session.hostVoteCooldownUntil.getTime() > now.getTime()) {
+      const waitSec = Math.ceil((session.hostVoteCooldownUntil.getTime() - now.getTime()) / 1000);
+      throw new AppError(
+        429,
+        `Please wait ${waitSec}s before starting another host transfer vote.`,
+        'HOST_VOTE_COOLDOWN'
+      );
+    }
+
+    // Fair target selection: next active owner by lowest joinOrder (preferring connected ACTIVE owners).
+    const candidates = room.participants
+      .filter((p) => p.franchise && p.userId !== room.hostUserId)
+      .sort((a, b) => {
+        const aConn = a.status === 'ACTIVE' ? 0 : 1;
+        const bConn = b.status === 'ACTIVE' ? 0 : 1;
+        if (aConn !== bConn) return aConn - bConn;
+        return a.joinOrder - b.joinOrder;
+      });
+
+    if (candidates.length === 0) {
+      throw new AppError(409, 'No other active owner is available to become host.', 'NO_ELIGIBLE_HOST');
+    }
+
+    const target = candidates[0];
+    const totalEligible = room.participants.filter((p) => p.franchise).length;
+    const requiredYes = Math.floor(totalEligible / 2) + 1;
+    const yesUsers = [userId];
+    const cooldownUntil = new Date(now.getTime() + HOST_VOTE_COOLDOWN_MS);
+
+    if (yesUsers.length >= requiredYes) {
+      await clearHostVoteTx(tx, room.id);
+      await tx.auctionSession.update({
+        where: { id: session.id },
+        data: { hostVoteCooldownUntil: cooldownUntil, version: { increment: 1 } },
+      });
+      await tx.room.update({
+        where: { id: room.id },
+        data: { hostUserId: target.userId },
+      });
+      await addAuctionEvent(
+        tx,
+        session.id,
+        `Host transferred to @${target.user.username} by majority vote`
+      );
+      const state = await buildSerializedState(tx, room.id, userId);
+      return {
+        roomId: room.id,
+        roomCode: room.roomCode,
+        transferred: true,
+        newHost: { userId: target.userId, username: target.user.username },
+        state,
+      };
+    }
+
+    const endsAt = new Date(now.getTime() + HOST_VOTE_DURATION_MS);
+    await tx.auctionSession.update({
+      where: { id: session.id },
+      data: {
+        hostVoteEndsAt: endsAt,
+        hostVoteInitiatedBy: userId,
+        hostVoteTargetUserId: target.userId,
+        hostVoteYesUserIds: yesUsers,
+        hostVoteNoUserIds: [],
+        hostVoteCooldownUntil: cooldownUntil,
+        version: { increment: 1 },
+      },
+    });
+
+    await addAuctionEvent(
+      tx,
+      session.id,
+      `Host transfer vote started (30s) — target: @${target.user.username}`
+    );
+    const state = await buildSerializedState(tx, room.id, userId);
+    return { roomId: room.id, roomCode: room.roomCode, transferred: false, endsAt, state };
+  });
+
+  if (outcome.transferred && outcome.newHost) {
+    emitToRoom(outcome.roomId, 'room:hostTransferred', {
+      roomCode: outcome.roomCode,
+      newHostUserId: outcome.newHost.userId,
+      newHostUsername: outcome.newHost.username,
+      reason: 'MAJORITY_VOTE',
+    });
+  }
+  broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:hostTransferVoteUpdated', {});
+  return outcome.state;
+}
+
+export async function castHostTransferVote(userId, rawIdentifier, approve) {
+  const outcome = await prisma.$transaction(async (tx) => {
+    const roomRef = await findRoomForAuction(tx, rawIdentifier);
+    await acquireAuctionLock(tx, roomRef.id);
+
+    const room = await findRoomForAuction(tx, roomRef.id);
+    ensureActiveMember(room, userId);
+
+    const session = room.auctionSession;
+    if (!session || (room.status !== 'LIVE' && room.status !== 'PAUSED')) {
+      throw new AppError(409, 'Auction is not active.', 'AUCTION_NOT_LIVE');
+    }
+
+    const now = await getDbNow(tx);
+    if (
+      !session.hostVoteEndsAt ||
+      session.hostVoteEndsAt.getTime() <= now.getTime() ||
+      !session.hostVoteTargetUserId
+    ) {
+      throw new AppError(409, 'There is no active host transfer vote.', 'NO_ACTIVE_HOST_VOTE');
+    }
+
+    const activeParticipants = room.participants.filter((p) => p.franchise);
+    const activeUserIds = new Set(activeParticipants.map((p) => p.userId));
+    const yesSet = new Set(
+      (session.hostVoteYesUserIds || []).filter((id) => activeUserIds.has(id))
+    );
+    const noSet = new Set(
+      (session.hostVoteNoUserIds || []).filter((id) => activeUserIds.has(id))
+    );
+
+    if (approve) {
+      noSet.delete(userId);
+      yesSet.add(userId);
+    } else {
+      yesSet.delete(userId);
+      noSet.add(userId);
+    }
+
+    const totalEligible = activeUserIds.size;
+    const requiredYes = Math.floor(totalEligible / 2) + 1;
+    const maxPossibleYes = totalEligible - noSet.size;
+    const targetParticipant = activeParticipants.find(
+      (p) => p.userId === session.hostVoteTargetUserId
+    );
+
+    if (!targetParticipant) {
+      await clearHostVoteTx(tx, room.id);
+      const state = await buildSerializedState(tx, room.id, userId);
+      return { roomId: room.id, roomCode: room.roomCode, result: 'REJECTED', state };
+    }
+
+    if (yesSet.size >= requiredYes) {
+      await clearHostVoteTx(tx, room.id);
+      await tx.room.update({
+        where: { id: room.id },
+        data: { hostUserId: targetParticipant.userId },
+      });
+      await tx.auctionSession.update({
+        where: { id: session.id },
+        data: { version: { increment: 1 } },
+      });
+      await addAuctionEvent(
+        tx,
+        session.id,
+        `Host transferred to @${targetParticipant.user.username} by majority vote`
+      );
+      const state = await buildSerializedState(tx, room.id, userId);
+      return {
+        roomId: room.id,
+        roomCode: room.roomCode,
+        result: 'TRANSFERRED',
+        newHost: {
+          userId: targetParticipant.userId,
+          username: targetParticipant.user.username,
+        },
+        state,
+      };
+    }
+
+    if (maxPossibleYes < requiredYes) {
+      await clearHostVoteTx(tx, room.id);
+      await tx.auctionSession.update({
+        where: { id: session.id },
+        data: { version: { increment: 1 } },
+      });
+      await addAuctionEvent(tx, session.id, 'Host transfer vote rejected — current host stays');
+      const state = await buildSerializedState(tx, room.id, userId);
+      return { roomId: room.id, roomCode: room.roomCode, result: 'REJECTED', state };
+    }
+
+    await tx.auctionSession.update({
+      where: { id: session.id },
+      data: {
+        hostVoteYesUserIds: [...yesSet],
+        hostVoteNoUserIds: [...noSet],
+        version: { increment: 1 },
+      },
+    });
+    const state = await buildSerializedState(tx, room.id, userId);
+    return { roomId: room.id, roomCode: room.roomCode, result: 'PENDING', state };
+  });
+
+  if (outcome.result === 'TRANSFERRED' && outcome.newHost) {
+    emitToRoom(outcome.roomId, 'room:hostTransferred', {
+      roomCode: outcome.roomCode,
+      newHostUserId: outcome.newHost.userId,
+      newHostUsername: outcome.newHost.username,
+      reason: 'MAJORITY_VOTE',
+    });
+    broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:hostTransferVoteResult', {
+      approved: true,
+      newHostUsername: outcome.newHost.username,
+    });
+  } else if (outcome.result === 'REJECTED') {
+    broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:hostTransferVoteResult', {
+      approved: false,
+      reason: 'MAJORITY_REJECTED',
+    });
+  } else {
+    broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:hostTransferVoteUpdated', {});
   }
   return outcome.state;
 }

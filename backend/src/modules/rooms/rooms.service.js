@@ -9,6 +9,7 @@ import {
   DASHBOARD_ACTIVE_ROOM_STATUSES,
   DEFAULT_MAX_PARTICIPANTS,
   DEFAULT_MIN_PARTICIPANTS,
+  HOST_DISCONNECT_GRACE_MS,
   INITIAL_PURSE_RUPEES,
   ROOM_CLEANUP_GRACE_MS,
 } from './rooms.constants.js';
@@ -17,6 +18,7 @@ import { clearAuctionTimer } from '../auction/auction.scheduler.js';
 import {
   acquireAuctionLock,
   clearCloseVoteTx,
+  clearHostVoteTx,
   handleLiveParticipantRemovalTx,
   initializeAuctionSession,
   scheduleFromSession,
@@ -1123,11 +1125,34 @@ export async function leaveRoom(userId, rawIdentifier) {
           where: { id: room.id },
           data: { cleanupAfter: new Date(now.getTime() + ROOM_CLEANUP_GRACE_MS) },
         });
-      } else if (room.cleanupAfter) {
-        await tx.room.update({
-          where: { id: room.id },
-          data: { cleanupAfter: null },
-        });
+      } else {
+        const updateData = {};
+        if (room.cleanupAfter) {
+          updateData.cleanupAfter = null;
+        }
+        // Post-auction host leave: automatically transfer host to next active owner (ACTIVE preferred, lowest joinOrder).
+        if (room.hostUserId === userId) {
+          const sorted = [...remainingActive].sort((a, b) => {
+            const aConn = a.status === 'ACTIVE' ? 0 : 1;
+            const bConn = b.status === 'ACTIVE' ? 0 : 1;
+            if (aConn !== bConn) return aConn - bConn;
+            return a.joinOrder - b.joinOrder;
+          });
+          const successor = sorted[0];
+          if (successor) {
+            updateData.hostUserId = successor.userId;
+            newHost = {
+              userId: successor.userId,
+              username: successor.user?.username || 'player',
+            };
+          }
+        }
+        if (Object.keys(updateData).length > 0) {
+          await tx.room.update({
+            where: { id: room.id },
+            data: updateData,
+          });
+        }
       }
     }
 
@@ -1184,6 +1209,178 @@ export async function leaveRoom(userId, rawIdentifier) {
     roomName: result.roomName,
     newHost: result.newHost,
   };
+}
+
+/**
+ * Manual "Transfer Host" — current host stays in the room as a normal participant.
+ */
+export async function transferHost(hostUserId, rawIdentifier, targetUserId) {
+  if (hostUserId === targetUserId) {
+    throw new AppError(400, 'You are already the host of this room.', 'ALREADY_HOST');
+  }
+
+  const outcome = await prisma.$transaction(async (tx) => {
+    const roomRef = await findRoomByIdentifier(tx, rawIdentifier);
+    await acquireAuctionLock(tx, roomRef.id);
+
+    const room = await findRoomByIdentifier(tx, roomRef.id);
+    ensureRoomHost(room, hostUserId);
+
+    if (room.status === 'CLOSED' || room.status === 'CLEANUP') {
+      throw new AppError(409, 'This room is already closed.', 'ROOM_CLOSED');
+    }
+
+    const target = await tx.roomParticipant.findUnique({
+      where: {
+        roomId_userId: {
+          roomId: room.id,
+          userId: targetUserId,
+        },
+      },
+      include: {
+        user: { select: { id: true, username: true } },
+      },
+    });
+
+    if (!target || !ACTIVE_PARTICIPANT_STATUSES.includes(target.status) || target.leftPostAuctionAt) {
+      throw new AppError(404, 'Selected participant is not active in this room.', 'PARTICIPANT_NOT_FOUND');
+    }
+
+    await tx.room.update({
+      where: { id: room.id },
+      data: { hostUserId: target.userId },
+    });
+    await clearHostVoteTx(tx, room.id);
+
+    if (room.status === 'LIVE' || room.status === 'PAUSED') {
+      await tx.auctionSession.updateMany({
+        where: { roomId: room.id },
+        data: { version: { increment: 1 } },
+      });
+    }
+
+    return {
+      roomId: room.id,
+      roomCode: room.roomCode,
+      status: room.status,
+      newHost: {
+        userId: target.userId,
+        username: target.user?.username || 'player',
+      },
+    };
+  });
+
+  emitToRoom(outcome.roomId, 'room:hostTransferred', {
+    roomCode: outcome.roomCode,
+    newHostUserId: outcome.newHost.userId,
+    newHostUsername: outcome.newHost.username,
+    reason: 'MANUAL',
+  });
+  emitToRoom(outcome.roomId, 'room:updated', { roomCode: outcome.roomCode });
+  if (outcome.status === 'LIVE' || outcome.status === 'PAUSED') {
+    emitToRoom(outcome.roomId, 'auction:updated', { roomCode: outcome.roomCode, timestamp: Date.now() });
+  } else if (outcome.status === 'COMPLETED' || outcome.status === 'EVALUATING') {
+    emitToRoom(outcome.roomId, 'squad:updated', { roomCode: outcome.roomCode, timestamp: Date.now() });
+  }
+  return outcome;
+}
+
+/**
+ * Auto-transfer host after a 90-second disconnect grace window.
+ * Only transfers if the host is STILL DISCONNECTED for >= 90s and a connected ACTIVE owner exists.
+ */
+export async function autoTransferDisconnectedHost(roomId, disconnectedHostUserId) {
+  const outcome = await prisma.$transaction(async (tx) => {
+    await acquireAuctionLock(tx, roomId);
+
+    const room = await tx.room.findUnique({
+      where: { id: roomId },
+      select: { id: true, roomCode: true, status: true, hostUserId: true },
+    });
+
+    if (
+      !room ||
+      room.status === 'CLOSED' ||
+      room.status === 'CLEANUP' ||
+      room.hostUserId !== disconnectedHostUserId
+    ) {
+      return null;
+    }
+
+    const hostParticipant = await tx.roomParticipant.findUnique({
+      where: { roomId_userId: { roomId, userId: disconnectedHostUserId } },
+      select: { status: true, disconnectedAt: true, leftPostAuctionAt: true },
+    });
+
+    if (
+      !hostParticipant ||
+      hostParticipant.status !== 'DISCONNECTED' ||
+      !hostParticipant.disconnectedAt ||
+      hostParticipant.leftPostAuctionAt
+    ) {
+      return null;
+    }
+
+    const disconnectedForMs = Date.now() - hostParticipant.disconnectedAt.getTime();
+    if (disconnectedForMs + 500 < HOST_DISCONNECT_GRACE_MS) {
+      return null;
+    }
+
+    // Pick next connected (ACTIVE) owner by lowest joinOrder.
+    const successor = await tx.roomParticipant.findFirst({
+      where: {
+        roomId,
+        userId: { not: disconnectedHostUserId },
+        status: 'ACTIVE',
+        leftPostAuctionAt: null,
+      },
+      orderBy: { joinOrder: 'asc' },
+      include: { user: { select: { id: true, username: true } } },
+    });
+
+    if (!successor) {
+      return null;
+    }
+
+    await tx.room.update({
+      where: { id: roomId },
+      data: { hostUserId: successor.userId },
+    });
+    await clearHostVoteTx(tx, roomId);
+
+    if (room.status === 'LIVE' || room.status === 'PAUSED') {
+      await tx.auctionSession.updateMany({
+        where: { roomId },
+        data: { version: { increment: 1 } },
+      });
+    }
+
+    return {
+      roomId: room.id,
+      roomCode: room.roomCode,
+      status: room.status,
+      newHost: {
+        userId: successor.userId,
+        username: successor.user?.username || 'player',
+      },
+    };
+  });
+
+  if (!outcome) return null;
+
+  emitToRoom(outcome.roomId, 'room:hostTransferred', {
+    roomCode: outcome.roomCode,
+    newHostUserId: outcome.newHost.userId,
+    newHostUsername: outcome.newHost.username,
+    reason: 'HOST_DISCONNECTED',
+  });
+  emitToRoom(outcome.roomId, 'room:updated', { roomCode: outcome.roomCode });
+  if (outcome.status === 'LIVE' || outcome.status === 'PAUSED') {
+    emitToRoom(outcome.roomId, 'auction:updated', { roomCode: outcome.roomCode, timestamp: Date.now() });
+  } else if (outcome.status === 'COMPLETED' || outcome.status === 'EVALUATING') {
+    emitToRoom(outcome.roomId, 'squad:updated', { roomCode: outcome.roomCode, timestamp: Date.now() });
+  }
+  return outcome;
 }
 
 export async function saveParticipantFranchise(

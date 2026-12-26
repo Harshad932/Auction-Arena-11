@@ -764,29 +764,69 @@ export async function leavePostAuctionRoom(userId, rawIdentifier) {
 
     // Only start the 30-minute cleanup timer once ALL participants have left to Dashboard.
     let cleanupAfter = null;
+    let newHost = null;
     if (remainingActive === 0) {
       cleanupAfter = new Date(Date.now() + ROOM_CLEANUP_GRACE_MS);
       await tx.room.update({
         where: { id: room.id },
         data: { cleanupAfter },
       });
-    } else if (room.cleanupAfter) {
-      // Someone is still active in the room — cancel any premature cleanup deadline.
-      await tx.room.update({
-        where: { id: room.id },
-        data: { cleanupAfter: null },
-      });
+    } else {
+      const updateData = {};
+      if (room.cleanupAfter) {
+        updateData.cleanupAfter = null;
+      }
+      // Post-auction host leave: automatically transfer host to next active owner (ACTIVE preferred, lowest joinOrder).
+      if (room.hostUserId === userId) {
+        const candidates = await tx.roomParticipant.findMany({
+          where: {
+            roomId: room.id,
+            status: { in: ACTIVE_PARTICIPANT_STATUSES },
+            leftPostAuctionAt: null,
+          },
+          orderBy: { joinOrder: 'asc' },
+          include: { user: { select: { id: true, username: true } } },
+        });
+        candidates.sort((a, b) => {
+          const aConn = a.status === 'ACTIVE' ? 0 : 1;
+          const bConn = b.status === 'ACTIVE' ? 0 : 1;
+          if (aConn !== bConn) return aConn - bConn;
+          return a.joinOrder - b.joinOrder;
+        });
+        if (candidates[0]) {
+          updateData.hostUserId = candidates[0].userId;
+          newHost = {
+            userId: candidates[0].userId,
+            username: candidates[0].user?.username || 'player',
+          };
+        }
+      }
+      if (Object.keys(updateData).length > 0) {
+        await tx.room.update({
+          where: { id: room.id },
+          data: updateData,
+        });
+      }
     }
 
     return {
       roomId: room.id,
       roomCode: room.roomCode,
       deleted: false,
+      newHost,
       scheduledCleanupAt: cleanupAfter ? cleanupAfter.getTime() : null,
       remainingActive,
     };
   });
 
+  if (outcome.newHost) {
+    emitToRoom(outcome.roomId, 'room:hostTransferred', {
+      roomCode: outcome.roomCode,
+      newHostUserId: outcome.newHost.userId,
+      newHostUsername: outcome.newHost.username,
+      reason: 'HOST_LEFT',
+    });
+  }
   emitToRoom(outcome.roomId, 'squad:updated', {
     roomCode: outcome.roomCode,
     timestamp: Date.now(),

@@ -4,8 +4,10 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { selectAccessToken } from '../features/auth/authSlice';
 import {
   useCastCloseVoteMutation,
+  useCastHostTransferVoteMutation,
   useGetAuctionStateQuery,
   useInitiateCloseVoteMutation,
+  useInitiateHostTransferVoteMutation,
   usePauseAuctionMutation,
   usePlaceAuctionBidMutation,
   useRemoveLiveParticipantMutation,
@@ -19,6 +21,7 @@ import { useLeavePostAuctionRoomMutation } from '../features/squad/squadApi';
 import {
   useDeleteRoomMutation,
   useLeaveRoomMutation,
+  useTransferHostMutation,
 } from '../features/rooms/roomsApi';
 import { connectSocketWithToken } from '../services/socket/socketClient';
 
@@ -46,6 +49,9 @@ function AuctionStartedPage() {
   const [removeLiveParticipant] = useRemoveLiveParticipantMutation();
   const [initiateCloseVote] = useInitiateCloseVoteMutation();
   const [castCloseVote] = useCastCloseVoteMutation();
+  const [initiateHostTransferVote] = useInitiateHostTransferVoteMutation();
+  const [castHostTransferVote] = useCastHostTransferVoteMutation();
+  const [transferHost] = useTransferHostMutation();
   const [deleteRoom] = useDeleteRoomMutation();
   const [leaveRoom] = useLeaveRoomMutation();
   const [leavePostAuction] = useLeavePostAuctionRoomMutation();
@@ -118,6 +124,13 @@ function AuctionStartedPage() {
       }
       refetch();
     };
+    const handleHostVoteResult = (payload) => {
+      if (!payload?.approved) {
+        setNoticeMessage('Host transfer vote did not reach majority — current host stays.');
+        window.setTimeout(() => setNoticeMessage(''), 4000);
+      }
+      refetch();
+    };
     const handleClosed = () => {
       navigate('/dashboard', { replace: true });
     };
@@ -134,6 +147,8 @@ function AuctionStartedPage() {
     sock.on('auction:phaseChanged', handleAuctionUpdated);
     sock.on('auction:closeVoteUpdated', handleAuctionUpdated);
     sock.on('auction:closeVoteResult', handleCloseVoteResult);
+    sock.on('auction:hostTransferVoteUpdated', handleAuctionUpdated);
+    sock.on('auction:hostTransferVoteResult', handleHostVoteResult);
     sock.on('room:hostTransferred', handleHostTransferred);
     sock.on('room:soloClosed', handleSoloClosed);
     sock.on('room:closed', handleClosed);
@@ -146,6 +161,8 @@ function AuctionStartedPage() {
       sock.off('auction:phaseChanged', handleAuctionUpdated);
       sock.off('auction:closeVoteUpdated', handleAuctionUpdated);
       sock.off('auction:closeVoteResult', handleCloseVoteResult);
+      sock.off('auction:hostTransferVoteUpdated', handleAuctionUpdated);
+      sock.off('auction:hostTransferVoteResult', handleHostVoteResult);
       sock.off('room:hostTransferred', handleHostTransferred);
       sock.off('room:soloClosed', handleSoloClosed);
       sock.off('room:closed', handleClosed);
@@ -247,6 +264,21 @@ function AuctionStartedPage() {
       onCastCloseVote={(approve) =>
         runAction('closeVoteCast', () =>
           castCloseVote({ roomIdentifier: activeRoomCode, approve }).unwrap()
+        )
+      }
+      onTransferHost={(targetUserId) =>
+        runAction('transferHost', async () => {
+          const res = await transferHost({ roomIdentifier: activeRoomCode, targetUserId }).unwrap();
+          await refetch();
+          return res;
+        })
+      }
+      onInitiateHostTransferVote={() =>
+        runAction('hostVoteStart', () => initiateHostTransferVote(activeRoomCode).unwrap())
+      }
+      onCastHostTransferVote={(approve) =>
+        runAction('hostVoteCast', () =>
+          castHostTransferVote({ roomIdentifier: activeRoomCode, approve }).unwrap()
         )
       }
       onRemoveParticipant={(participantUserId) =>

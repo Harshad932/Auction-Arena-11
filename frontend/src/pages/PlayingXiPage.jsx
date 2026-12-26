@@ -148,18 +148,26 @@ export default function PlayingXiPage() {
     const join = () => sock.emit('room:join', room.roomCode);
     const onUpdated = () => refetch();
     const onEval = () => navigate(`/rooms/${room.roomCode}/evaluating`, { replace: true });
+    const onHostTransferred = (payload) => {
+      if (payload?.newHostUsername) {
+        showToast(`@${payload.newHostUsername} is now the room host.`);
+      }
+      refetch();
+    };
     const onClosed = () => navigate('/dashboard', { replace: true });
 
     if (sock.connected) join();
     sock.on('connect', join);
     sock.on('squad:updated', onUpdated);
     sock.on('squad:evaluationStarted', onEval);
+    sock.on('room:hostTransferred', onHostTransferred);
     sock.on('room:closed', onClosed);
 
     return () => {
       sock.off('connect', join);
       sock.off('squad:updated', onUpdated);
       sock.off('squad:evaluationStarted', onEval);
+      sock.off('room:hostTransferred', onHostTransferred);
       sock.off('room:closed', onClosed);
       sock.emit('room:leave', room.id);
     };

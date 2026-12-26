@@ -32,5 +32,6 @@ export const INITIAL_PURSE_RUPEES = 1200000000n;
 export const DEFAULT_MIN_PARTICIPANTS = 2;
 export const DEFAULT_MAX_PARTICIPANTS = 10;
 export const ROOM_CLEANUP_GRACE_MS = 30 * 60 * 1000;
+export const HOST_DISCONNECT_GRACE_MS = 90 * 1000;
 export const STALE_LOBBY_TIMEOUT_MS = 12 * 60 * 60 * 1000;
 export const STALE_LIVE_TIMEOUT_MS = 6 * 60 * 60 * 1000;

@@ -1,10 +1,12 @@
 import { prisma } from '../../config/prisma.js';
 import { emitToRoom } from '../../sockets/index.js';
 import { clearAuctionTimer } from '../auction/auction.scheduler.js';
-import { acquireAuctionLock, clearCloseVoteTx } from '../auction/auction.service.js';
+import { acquireAuctionLock, clearCloseVoteTx, clearHostVoteTx } from '../auction/auction.service.js';
 import { acquireSquadLock, enforcePlayingXiDeadlineTx } from '../squad/squad.service.js';
+import { autoTransferDisconnectedHost } from './rooms.service.js';
 import {
   ACTIVE_PARTICIPANT_STATUSES,
+  HOST_DISCONNECT_GRACE_MS,
   ROOM_CLEANUP_GRACE_MS,
   STALE_LIVE_TIMEOUT_MS,
   STALE_LOBBY_TIMEOUT_MS,
@@ -188,6 +190,73 @@ export async function runRoomSweep() {
         }
       } catch (err) {
         console.error(`[room-sweeper] vote expiry failed for room ${ref.roomId}:`, err.message);
+      }
+    }
+
+    // 4b) Clear expired 30-second AFK host-transfer votes inside the auction lock.
+    const expiredHostVoteRefs = await prisma.auctionSession.findMany({
+      where: {
+        hostVoteEndsAt: { not: null, lte: now },
+      },
+      select: { id: true, roomId: true },
+    });
+    for (const ref of expiredHostVoteRefs) {
+      try {
+        const outcome = await prisma.$transaction(async (tx) => {
+          await acquireAuctionLock(tx, ref.roomId);
+          const sess = await tx.auctionSession.findUnique({
+            where: { id: ref.id },
+            include: { room: { select: { id: true, roomCode: true, status: true } } },
+          });
+          if (!sess || !sess.hostVoteEndsAt || sess.hostVoteEndsAt.getTime() > now.getTime()) {
+            return null;
+          }
+          await clearHostVoteTx(tx, ref.roomId);
+          await tx.auctionSession.update({
+            where: { id: sess.id },
+            data: { version: { increment: 1 } },
+          });
+          return {
+            roomId: sess.room.id,
+            roomCode: sess.room.roomCode,
+            shouldNotify: sess.room.status === 'LIVE' || sess.room.status === 'PAUSED',
+          };
+        });
+        if (outcome?.shouldNotify) {
+          emitToRoom(outcome.roomId, 'auction:hostTransferVoteResult', {
+            roomCode: outcome.roomCode,
+            approved: false,
+            reason: 'EXPIRED',
+          });
+          emitToRoom(outcome.roomId, 'auction:updated', {
+            roomCode: outcome.roomCode,
+            timestamp: Date.now(),
+          });
+        }
+      } catch (err) {
+        console.error(`[room-sweeper] host vote expiry failed for room ${ref.roomId}:`, err.message);
+      }
+    }
+
+    // 4c) Belt-and-suspenders: auto-transfer host if DISCONNECTED >= 90s (e.g., after server restart).
+    const hostDisconnectCutoff = new Date(now.getTime() - HOST_DISCONNECT_GRACE_MS);
+    const disconnectedHostRows = await prisma.roomParticipant.findMany({
+      where: {
+        status: 'DISCONNECTED',
+        disconnectedAt: { not: null, lte: hostDisconnectCutoff },
+        leftPostAuctionAt: null,
+        room: {
+          status: { in: ['WAITING', 'READY', 'LIVE', 'PAUSED', 'COMPLETED', 'EVALUATING'] },
+        },
+      },
+      select: { roomId: true, userId: true, room: { select: { hostUserId: true } } },
+      take: 50,
+    });
+    for (const row of disconnectedHostRows) {
+      if (row.room.hostUserId === row.userId) {
+        await autoTransferDisconnectedHost(row.roomId, row.userId).catch((err) => {
+          console.error(`[room-sweeper] disconnected host transfer failed for ${row.roomId}:`, err.message);
+        });
       }
     }
 

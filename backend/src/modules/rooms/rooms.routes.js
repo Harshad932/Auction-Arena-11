@@ -17,6 +17,7 @@ import {
   saveFranchiseController,
   setReadyController,
   startAuctionController,
+  transferHostController,
 } from './rooms.controller.js';
 
 const router = Router();
@@ -55,5 +56,6 @@ router.patch('/:roomIdentifier/ready', setReadyController);
 router.post('/:roomIdentifier/close', closeRoomController);
 router.delete('/:roomIdentifier', deleteRoomController);
 router.post('/:roomIdentifier/start', startAuctionController);
+router.post('/:roomIdentifier/transfer-host', transferHostController);
 
 export default router;

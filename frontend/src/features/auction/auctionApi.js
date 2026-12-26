@@ -73,6 +73,19 @@ export const auctionApi = baseApi.injectEndpoints({
         body: { approve },
       }),
     }),
+    initiateHostTransferVote: builder.mutation({
+      query: (roomIdentifier) => ({
+        url: `/auction/${encodeURIComponent(roomIdentifier)}/host-transfer-vote`,
+        method: 'POST',
+      }),
+    }),
+    castHostTransferVote: builder.mutation({
+      query: ({ roomIdentifier, approve }) => ({
+        url: `/auction/${encodeURIComponent(roomIdentifier)}/host-transfer-vote/respond`,
+        method: 'POST',
+        body: { approve },
+      }),
+    }),
   }),
 });
 
@@ -88,4 +101,6 @@ export const {
   useRemoveLiveParticipantMutation,
   useInitiateCloseVoteMutation,
   useCastCloseVoteMutation,
+  useInitiateHostTransferVoteMutation,
+  useCastHostTransferVoteMutation,
 } = auctionApi;

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   useDeleteRoomMutation,
   useRemoveParticipantMutation,
+  useTransferHostMutation,
 } from '../../rooms/roomsApi';
 
 export default function SquadHostControlsDrawer({
@@ -18,15 +19,17 @@ export default function SquadHostControlsDrawer({
 }) {
   const navigate = useNavigate();
   const [removeParticipant, { isLoading: isRemoving }] = useRemoveParticipantMutation();
+  const [transferHost, { isLoading: isTransferring }] = useTransferHostMutation();
   const [deleteRoom, { isLoading: isClosing }] = useDeleteRoomMutation();
-  const [confirmAction, setConfirmAction] = useState(null); // { type: 'remove', franchise } | { type: 'close' }
+  const [confirmAction, setConfirmAction] = useState(null); // { type: 'remove' | 'transfer' | 'close', franchise? }
   const [modalError, setModalError] = useState('');
+  const isBusy = isRemoving || isClosing || isTransferring;
 
   useEffect(() => {
     if (!isOpen && !confirmAction) return undefined;
     const handleKey = (e) => {
       if (e.key !== 'Escape') return;
-      if (confirmAction && !isRemoving && !isClosing) {
+      if (confirmAction && !isBusy) {
         setModalError('');
         setConfirmAction(null);
       } else if (isOpen) {
@@ -35,7 +38,7 @@ export default function SquadHostControlsDrawer({
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [confirmAction, isClosing, isOpen, isRemoving, onClose]);
+  }, [confirmAction, isBusy, isOpen, onClose]);
 
   // Strict guard: never render anything for non-host users
   if (!room?.isHost) return null;
@@ -61,6 +64,16 @@ export default function SquadHostControlsDrawer({
         setConfirmAction(null);
         onRefetch?.();
         onToast?.(`Removed ${target.teamName} (@${target.username}) from the room.`);
+      } else if (confirmAction.type === 'transfer') {
+        const target = confirmAction.franchise;
+        await transferHost({
+          roomIdentifier: room.roomCode,
+          targetUserId: target.userId,
+        }).unwrap();
+        setConfirmAction(null);
+        onClose();
+        onRefetch?.();
+        onToast?.(`Transferred Host to ${target.teamName} (@${target.username}).`);
       } else if (confirmAction.type === 'close') {
         await deleteRoom(room.roomCode).unwrap();
         setConfirmAction(null);
@@ -177,19 +190,34 @@ export default function SquadHostControlsDrawer({
                   {f.isHost ? (
                     <span className="w-6 shrink-0" />
                   ) : (
-                    <button
-                      type="button"
-                      disabled={isRemoving || isClosing}
-                      title={`Remove ${f.teamName}`}
-                      aria-label={`Remove ${f.teamName}`}
-                      onClick={() => {
-                        setModalError('');
-                        setConfirmAction({ type: 'remove', franchise: f });
-                      }}
-                      className="w-6 h-6 rounded-full text-rose-400 hover:bg-rose-900/50 hover:text-white flex items-center justify-center text-[11px] font-bold cursor-pointer shrink-0"
-                    >
-                      ✕
-                    </button>
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        title={`Make ${f.teamName} Host`}
+                        aria-label={`Transfer host to ${f.teamName}`}
+                        onClick={() => {
+                          setModalError('');
+                          setConfirmAction({ type: 'transfer', franchise: f });
+                        }}
+                        className="w-6 h-6 rounded-full text-amber-300 hover:bg-amber-500/25 hover:text-amber-200 flex items-center justify-center text-[11px] font-bold cursor-pointer shrink-0"
+                      >
+                        ★
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        title={`Remove ${f.teamName}`}
+                        aria-label={`Remove ${f.teamName}`}
+                        onClick={() => {
+                          setModalError('');
+                          setConfirmAction({ type: 'remove', franchise: f });
+                        }}
+                        className="w-6 h-6 rounded-full text-rose-400 hover:bg-rose-900/50 hover:text-white flex items-center justify-center text-[11px] font-bold cursor-pointer shrink-0"
+                      >
+                        ✕
+                      </button>
+                    </div>
                   )}
                 </div>
               );
@@ -235,12 +263,16 @@ export default function SquadHostControlsDrawer({
             <h3 className="text-[15px] font-bold text-white uppercase">
               {confirmAction.type === 'close'
                 ? 'Close Room Permanently?'
-                : `Remove ${confirmAction.franchise.teamName}?`}
+                : confirmAction.type === 'transfer'
+                  ? `Transfer Host to ${confirmAction.franchise.teamName}?`
+                  : `Remove ${confirmAction.franchise.teamName}?`}
             </h3>
             <p className="text-[13px] text-slate-300 leading-relaxed">
               {confirmAction.type === 'close'
                 ? 'This will remove all participants and permanently delete this room and its auction data.'
-                : `Remove @${confirmAction.franchise.username} from this room? They will be returned to the dashboard.`}
+                : confirmAction.type === 'transfer'
+                  ? `Make @${confirmAction.franchise.username} the new room host? You will stay in the room as a normal owner.`
+                  : `Remove @${confirmAction.franchise.username} from this room? They will be returned to the dashboard.`}
             </p>
             {modalError ? (
               <p className="text-[12px] text-rose-300 bg-rose-500/10 border border-rose-400/40 rounded px-3 py-2">
