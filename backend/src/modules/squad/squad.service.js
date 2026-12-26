@@ -467,6 +467,12 @@ export async function savePlayingXiDraft(userId, rawIdentifier, draft) {
     await acquireSquadLock(tx, roomRef.id);
 
     const room = await findRoomForSquad(tx, roomRef.id);
+    const participant = room.participants.find(
+      (p) => p.userId === userId && isActiveSquadParticipant(p)
+    );
+    if (!participant || !participant.franchise) {
+      throw new AppError(403, 'You do not have an active franchise in this room.', 'NOT_ROOM_MEMBER');
+    }
     if (room.status !== 'COMPLETED') {
       throw new AppError(409, 'Draft can only be saved during Playing XI selection.', 'INVALID_ROOM_STATE');
     }
@@ -475,13 +481,6 @@ export async function savePlayingXiDraft(userId, rawIdentifier, draft) {
     if (room.xiDeadlineAt && now.getTime() >= room.xiDeadlineAt.getTime()) {
       await enforcePlayingXiDeadlineTx(tx, room, now);
       return { saved: false, reason: 'DEADLINE_PASSED' };
-    }
-
-    const participant = room.participants.find(
-      (p) => p.userId === userId && isActiveSquadParticipant(p)
-    );
-    if (!participant || !participant.franchise) {
-      throw new AppError(403, 'You do not have an active franchise in this room.', 'NOT_ROOM_MEMBER');
     }
     if (participant.franchise.playingXi?.isLocked || participant.xiForfeited) {
       return { saved: false };
@@ -499,6 +498,12 @@ export async function getSquadState(userId, rawIdentifier) {
     const roomRef = await findRoomForSquad(tx, rawIdentifier);
     await acquireSquadLock(tx, roomRef.id);
     const room = await findRoomForSquad(tx, roomRef.id);
+    const viewerParticipant = room.participants.find(
+      (p) => p.userId === userId && isActiveSquadParticipant(p)
+    );
+    if (!viewerParticipant) {
+      throw new AppError(403, 'You are not a member of this room.', 'NOT_ROOM_MEMBER');
+    }
     if (!POST_AUCTION_STATUSES.includes(room.status)) {
       throw new AppError(
         409,
@@ -531,6 +536,12 @@ export async function lockPlayingXi(userId, rawIdentifier, payload) {
     await acquireSquadLock(tx, roomRef.id);
 
     const room = await findRoomForSquad(tx, roomRef.id);
+    const participant = room.participants.find(
+      (p) => p.userId === userId && isActiveSquadParticipant(p)
+    );
+    if (!participant || !participant.franchise) {
+      throw new AppError(403, 'You do not have an active franchise in this room.', 'NOT_ROOM_MEMBER');
+    }
     if (room.status !== 'COMPLETED') {
       throw new AppError(
         409,
@@ -544,19 +555,9 @@ export async function lockPlayingXi(userId, rawIdentifier, payload) {
       room.xiDeadlineAt && now.getTime() >= room.xiDeadlineAt.getTime()
     );
     if (deadlinePassed) {
-      await enforcePlayingXiDeadlineTx(tx, room, now);
-      throw new AppError(
-        409,
-        'The 5-minute Playing XI selection deadline has passed.',
-        'XI_DEADLINE_PASSED'
-      );
-    }
-
-    const participant = room.participants.find(
-      (p) => p.userId === userId && isActiveSquadParticipant(p)
-    );
-    if (!participant || !participant.franchise) {
-      throw new AppError(403, 'You do not have an active franchise in this room.', 'NOT_ROOM_MEMBER');
+      // Return instead of throwing inside $transaction so deadline enforcement commits!
+      const deadlineChanged = await enforcePlayingXiDeadlineTx(tx, room, now);
+      return { deadlinePassed: true, deadlineChanged, roomId: room.id, roomCode: room.roomCode };
     }
     if (participant.xiForfeited) {
       throw new AppError(
@@ -647,6 +648,20 @@ export async function lockPlayingXi(userId, rawIdentifier, payload) {
       state: buildSquadStatePayload(refreshed, userId),
     };
   });
+
+  if (outcome.deadlinePassed) {
+    if (outcome.deadlineChanged) {
+      emitToRoom(outcome.roomId, 'squad:updated', {
+        roomCode: outcome.roomCode,
+        timestamp: Date.now(),
+      });
+    }
+    throw new AppError(
+      409,
+      'The 5-minute Playing XI selection deadline has passed.',
+      'XI_DEADLINE_PASSED'
+    );
+  }
 
   emitToRoom(outcome.roomId, 'squad:updated', {
     roomCode: outcome.roomCode,

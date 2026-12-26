@@ -42,6 +42,7 @@ export async function authenticate(req, res, next) {
       select: {
         id: true,
         accountStatus: true,
+        tokenVersion: true,
       },
     });
 
@@ -55,6 +56,10 @@ export async function authenticate(req, res, next) {
         'Your account has been suspended. Please contact support.',
         'ACCOUNT_SUSPENDED'
       );
+    }
+
+    if (typeof payload.tv === 'number' && payload.tv !== user.tokenVersion) {
+      throw new AppError(401, 'Session is no longer valid. Please sign in again.', 'TOKEN_REVOKED');
     }
 
     req.user = {

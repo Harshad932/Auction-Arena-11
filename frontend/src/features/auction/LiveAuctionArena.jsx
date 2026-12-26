@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { knock, resumeAudio, tone } from './auctionAudio';
+import { cancelAudio, knock, resumeAudio, tone } from './auctionAudio';
 import { tiltCard, turn, untiltCard } from './auctionData';
 import {
   Entrance,
@@ -282,6 +282,15 @@ export default function LiveAuctionArena({
     window.speechSynthesis.speak(voice);
   }, [paused, phase, seconds, sound]);
 
+  const soundRef = useRef(sound);
+  useEffect(() => {
+    soundRef.current = sound;
+    if (!sound) {
+      cancelAudio();
+      window.speechSynthesis?.cancel?.();
+    }
+  }, [sound]);
+
   // Gavel knock & Sold/Unsold call
   useEffect(() => {
     if (phase !== 'HAMMER' || !currentLot?.id) return undefined;
@@ -290,15 +299,18 @@ export default function LiveAuctionArena({
 
     const sold = currentLot.status === 'SOLD';
     const sayTimer = window.setTimeout(() => {
-      if (!sound || !window.speechSynthesis) return;
+      if (!soundRef.current || !window.speechSynthesis) return;
       const call = new SpeechSynthesisUtterance(sold ? 'Sold!' : 'Unsold.');
       call.lang = 'en-IN';
       window.speechSynthesis.cancel();
       window.speechSynthesis.speak(call);
     }, 900);
-    if (sound) knock(2.4);
-    return () => window.clearTimeout(sayTimer);
-  }, [currentLot?.id, currentLot?.status, phase, sound]);
+    if (soundRef.current) knock(2.4);
+    return () => {
+      window.clearTimeout(sayTimer);
+      cancelAudio();
+    };
+  }, [currentLot?.id, currentLot?.status, phase]);
 
   // Reset offset if rival count drops
   const rivals = useMemo(

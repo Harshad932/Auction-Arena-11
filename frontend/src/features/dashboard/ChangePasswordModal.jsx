@@ -23,7 +23,14 @@ export default function ChangePasswordModal({ isOpen, onClose, onChangePassword 
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    if (!isOpen) return undefined;
+    if (!isOpen) {
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setFeedback({ message: '', isError: true });
+      setIsSubmitting(false);
+      return undefined;
+    }
     setFeedback({ message: '', isError: true });
     const focusTimer = window.setTimeout(() => currentRef.current?.focus(), 0);
     return () => {

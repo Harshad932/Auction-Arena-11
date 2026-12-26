@@ -8,6 +8,7 @@ import {
   issueTokenPair,
   toSafeUser,
 } from '../auth/auth.service.js';
+import { disconnectUserSockets } from '../../sockets/index.js';
 
 export async function getUserProfile(userId) {
   const user = await prisma.user.findUnique({
@@ -55,6 +56,7 @@ export async function changeUserPassword(userId, { currentPassword, newPassword 
       email: true,
       passwordHash: true,
       accountStatus: true,
+      tokenVersion: true,
       createdAt: true,
     },
   });
@@ -102,13 +104,17 @@ export async function changeUserPassword(userId, { currentPassword, newPassword 
   }
 
   const passwordHash = await bcrypt.hash(newPassword, BCRYPT_SALT_ROUNDS);
-  const { accessToken, refreshToken, expiresAt, refreshTokenMaxAgeMs } = issueTokenPair(user);
+  const nextTokenVersion = (user.tokenVersion ?? 0) + 1;
+  const { accessToken, refreshToken, expiresAt, refreshTokenMaxAgeMs } = issueTokenPair({
+    ...user,
+    tokenVersion: nextTokenVersion,
+  });
   const now = new Date();
 
   await prisma.$transaction([
     prisma.user.update({
       where: { id: user.id },
-      data: { passwordHash },
+      data: { passwordHash, tokenVersion: { increment: 1 } },
     }),
     // Revoke all previous sessions so stolen/other-device refresh tokens cannot be reused.
     prisma.refreshSession.updateMany({
@@ -130,6 +136,8 @@ export async function changeUserPassword(userId, { currentPassword, newPassword 
       },
     }),
   ]);
+
+  disconnectUserSockets(user.id);
 
   return {
     accessToken,

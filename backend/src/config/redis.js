@@ -31,3 +31,16 @@ export function getRedisClient() {
   }
   return sharedRedisClient;
 }
+
+export async function closeRedisClient() {
+  if (!sharedRedisClient) return;
+  const client = sharedRedisClient;
+  sharedRedisClient = undefined;
+  try {
+    if (client.status !== 'end') {
+      await client.quit();
+    }
+  } catch {
+    client.disconnect();
+  }
+}

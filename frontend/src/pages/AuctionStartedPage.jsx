@@ -180,7 +180,7 @@ function AuctionStartedPage() {
       sock.off('room:soloClosed', handleSoloClosed);
       sock.off('room:closed', handleClosed);
       sock.off('room:participantRemoved', handleRemoved);
-      sock.emit('room:leave', roomId);
+      if (roomId) sock.emit('room:leave', roomId);
     };
   }, [accessToken, activeRoomCode, currentUser?.id, navigate, refetch, roomId]);
 

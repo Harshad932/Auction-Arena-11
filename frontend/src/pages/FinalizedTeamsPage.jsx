@@ -52,8 +52,12 @@ export default function FinalizedTeamsPage() {
   useEffect(() => {
     if (room?.status === 'EVALUATING') {
       navigate(`/rooms/${room.roomCode}/evaluating`, { replace: true });
+      return;
     }
-  }, [navigate, room?.roomCode, room?.status]);
+    if (room?.status === 'COMPLETED' && myFranchise?.canSelectXi) {
+      navigate(`/rooms/${room.roomCode}/playing-xi`, { replace: true });
+    }
+  }, [myFranchise?.canSelectXi, navigate, room?.roomCode, room?.status]);
 
   useEffect(() => {
     const prev = document.title;
@@ -82,6 +86,7 @@ export default function FinalizedTeamsPage() {
       refetch();
     };
     const onClosed = () => navigate('/dashboard', { replace: true });
+    const onRemoved = () => navigate('/dashboard', { replace: true });
 
     if (sock.connected) join();
     sock.on('connect', join);
@@ -89,6 +94,7 @@ export default function FinalizedTeamsPage() {
     sock.on('squad:evaluationStarted', onEval);
     sock.on('room:hostTransferred', onHostTransferred);
     sock.on('room:closed', onClosed);
+    sock.on('room:participantRemoved', onRemoved);
 
     return () => {
       sock.off('connect', join);
@@ -96,6 +102,7 @@ export default function FinalizedTeamsPage() {
       sock.off('squad:evaluationStarted', onEval);
       sock.off('room:hostTransferred', onHostTransferred);
       sock.off('room:closed', onClosed);
+      sock.off('room:participantRemoved', onRemoved);
       sock.emit('room:leave', room.id);
     };
   }, [accessToken, currentUser?.id, navigate, refetch, room?.id, room?.roomCode]);

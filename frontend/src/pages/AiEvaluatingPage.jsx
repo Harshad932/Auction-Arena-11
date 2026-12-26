@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { useNavigate, useParams } from 'react-router-dom';
-import { selectAccessToken } from '../features/auth/authSlice';
+import { selectAccessToken, selectCurrentUser } from '../features/auth/authSlice';
 import {
   useGetSquadStateQuery,
   useLeavePostAuctionRoomMutation,
 } from '../features/squad/squadApi';
 import { useDeleteRoomMutation } from '../features/rooms/roomsApi';
+import NewHostDialog from '../features/rooms/components/NewHostDialog';
 import { connectSocketWithToken } from '../services/socket/socketClient';
 import '../features/squad/squad.css';
 
@@ -14,13 +15,16 @@ export default function AiEvaluatingPage() {
   const { roomCode } = useParams();
   const navigate = useNavigate();
   const accessToken = useSelector(selectAccessToken);
+  const currentUser = useSelector(selectCurrentUser);
 
-  const { data: squadRes } = useGetSquadStateQuery(roomCode, {
+  const { data: squadRes, refetch } = useGetSquadStateQuery(roomCode, {
     skip: !roomCode,
+    pollingInterval: 5000,
   });
   const [leavePostAuction, { isLoading: isLeaving }] = useLeavePostAuctionRoomMutation();
   const [deleteRoom, { isLoading: isClosing }] = useDeleteRoomMutation();
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
+  const [newHostModal, setNewHostModal] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
 
   const room = squadRes?.data?.room || null;
@@ -42,17 +46,31 @@ export default function AiEvaluatingPage() {
 
     const join = () => sock.emit('room:join', activeRoomCode);
     const onClosed = () => navigate('/dashboard', { replace: true });
+    const onRemoved = () => navigate('/dashboard', { replace: true });
+    const onUpdated = () => refetch();
+    const onHostTransferred = (payload) => {
+      if (currentUser?.id && payload?.newHostUserId === currentUser.id) {
+        setNewHostModal({ reason: payload.reason || 'HOST_LEFT' });
+      }
+      refetch();
+    };
 
     if (sock.connected) join();
     sock.on('connect', join);
     sock.on('room:closed', onClosed);
+    sock.on('room:participantRemoved', onRemoved);
+    sock.on('squad:updated', onUpdated);
+    sock.on('room:hostTransferred', onHostTransferred);
 
     return () => {
       sock.off('connect', join);
       sock.off('room:closed', onClosed);
+      sock.off('room:participantRemoved', onRemoved);
+      sock.off('squad:updated', onUpdated);
+      sock.off('room:hostTransferred', onHostTransferred);
       if (room?.id) sock.emit('room:leave', room.id);
     };
-  }, [accessToken, activeRoomCode, navigate, room?.id]);
+  }, [accessToken, activeRoomCode, currentUser?.id, navigate, refetch, room?.id]);
 
   const handleLeave = async () => {
     if (isLeaving || isClosing) return;
@@ -168,6 +186,12 @@ export default function AiEvaluatingPage() {
           </div>
         </div>
       ) : null}
+
+      <NewHostDialog
+        isOpen={Boolean(newHostModal)}
+        reason={newHostModal?.reason}
+        onClose={() => setNewHostModal(null)}
+      />
     </div>
   );
 }

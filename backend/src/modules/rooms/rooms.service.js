@@ -394,7 +394,9 @@ export async function getRoomByIdentifier(userId, rawIdentifier) {
 
 export async function acceptJoinRequest(hostUserId, rawIdentifier, requestId) {
   const updatedRoom = await prisma.$transaction(async (tx) => {
-    const room = await findRoomByIdentifier(tx, rawIdentifier);
+    const roomRef = await findRoomByIdentifier(tx, rawIdentifier);
+    await acquireAuctionLock(tx, roomRef.id);
+    const room = await findRoomByIdentifier(tx, roomRef.id);
     ensureRoomHost(room, hostUserId);
 
     if (room.status !== 'WAITING' && room.status !== 'READY') {
@@ -684,7 +686,9 @@ export async function removeParticipant(hostUserId, rawIdentifier, participantUs
 
 export async function closeRoom(hostUserId, rawIdentifier) {
   const closedRoom = await prisma.$transaction(async (tx) => {
-    const room = await findRoomByIdentifier(tx, rawIdentifier);
+    const roomRef = await findRoomByIdentifier(tx, rawIdentifier);
+    await acquireAuctionLock(tx, roomRef.id);
+    const room = await findRoomByIdentifier(tx, roomRef.id);
     ensureRoomHost(room, hostUserId);
 
     // During LIVE or PAUSED auctions, closing for everyone requires a majority vote (>50% in 30s).
@@ -740,6 +744,7 @@ export async function closeRoom(hostUserId, rawIdentifier) {
   });
 
   clearAuctionTimer(closedRoom.id);
+  clearHostVoteTimer(closedRoom.id);
   emitToRoom(closedRoom.id, 'room:closed', {
     roomCode: closedRoom.roomCode,
     roomName: closedRoom.roomName,
@@ -757,7 +762,9 @@ export async function closeRoom(hostUserId, rawIdentifier) {
 export async function startAuction(hostUserId, rawIdentifier) {
   const startsAt = Date.now() + 3000;
   const startedResult = await prisma.$transaction(async (tx) => {
-    const room = await findRoomByIdentifier(tx, rawIdentifier);
+    const roomRef = await findRoomByIdentifier(tx, rawIdentifier);
+    await acquireAuctionLock(tx, roomRef.id);
+    const room = await findRoomByIdentifier(tx, roomRef.id);
     ensureRoomHost(room, hostUserId);
 
     if (room.status === 'LIVE') {
@@ -1009,7 +1016,9 @@ export async function cancelJoinRequest(userId, requestId) {
 
 export async function deleteAuctionRoom(hostUserId, rawIdentifier) {
   const closedRoom = await prisma.$transaction(async (tx) => {
-    const room = await findRoomByIdentifier(tx, rawIdentifier);
+    const roomRef = await findRoomByIdentifier(tx, rawIdentifier);
+    await acquireAuctionLock(tx, roomRef.id);
+    const room = await findRoomByIdentifier(tx, roomRef.id);
     ensureRoomHost(room, hostUserId);
 
     // Block unilateral delete during LIVE / PAUSED auctions (requires >50% majority vote).
@@ -1045,6 +1054,7 @@ export async function deleteAuctionRoom(hostUserId, rawIdentifier) {
   });
 
   clearAuctionTimer(closedRoom.id);
+  clearHostVoteTimer(closedRoom.id);
   emitToRoom(closedRoom.id, 'room:closed', {
     roomCode: closedRoom.roomCode,
     roomName: closedRoom.roomName,

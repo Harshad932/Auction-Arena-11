@@ -76,26 +76,28 @@ export default function PlayingXiPage() {
     }
   }, [myFranchise, navigate, room, squadState]);
 
-  // Hydrate saved draft once on initial load
+  // Hydrate saved draft once on initial load (even when server draft is null so later polls never overwrite edits!)
   useEffect(() => {
-    if (draftHydrated || !squadState?.myDraft || !mySquad.length) return;
+    if (draftHydrated || !squadState || !mySquad.length) return;
     const draft = squadState.myDraft;
-    if (Array.isArray(draft.slots) && draft.slots.length > 0) {
-      const padded = [...draft.slots.slice(0, 11)];
-      while (padded.length < 11) padded.push(null);
-      setSlots(padded.map((id) => (id && squadById.has(id) ? id : null)));
-    }
-    if (draft.captainSquadPlayerId && squadById.has(draft.captainSquadPlayerId)) {
-      setCaptainId(draft.captainSquadPlayerId);
-    }
-    if (draft.viceCaptainSquadPlayerId && squadById.has(draft.viceCaptainSquadPlayerId)) {
-      setViceCaptainId(draft.viceCaptainSquadPlayerId);
-    }
-    if (draft.wicketkeeperSquadPlayerId && squadById.has(draft.wicketkeeperSquadPlayerId)) {
-      setWicketkeeperId(draft.wicketkeeperSquadPlayerId);
+    if (draft) {
+      if (Array.isArray(draft.slots) && draft.slots.length > 0) {
+        const padded = [...draft.slots.slice(0, 11)];
+        while (padded.length < 11) padded.push(null);
+        setSlots(padded.map((id) => (id && squadById.has(id) ? id : null)));
+      }
+      if (draft.captainSquadPlayerId && squadById.has(draft.captainSquadPlayerId)) {
+        setCaptainId(draft.captainSquadPlayerId);
+      }
+      if (draft.viceCaptainSquadPlayerId && squadById.has(draft.viceCaptainSquadPlayerId)) {
+        setViceCaptainId(draft.viceCaptainSquadPlayerId);
+      }
+      if (draft.wicketkeeperSquadPlayerId && squadById.has(draft.wicketkeeperSquadPlayerId)) {
+        setWicketkeeperId(draft.wicketkeeperSquadPlayerId);
+      }
     }
     setDraftHydrated(true);
-  }, [draftHydrated, mySquad.length, squadById, squadState?.myDraft]);
+  }, [draftHydrated, mySquad.length, squadById, squadState]);
 
   // Debounced auto-save draft so AFK players with valid drafts get auto-submitted on timeout
   useEffect(() => {
@@ -160,6 +162,7 @@ export default function PlayingXiPage() {
       refetch();
     };
     const onClosed = () => navigate('/dashboard', { replace: true });
+    const onRemoved = () => navigate('/dashboard', { replace: true });
 
     if (sock.connected) join();
     sock.on('connect', join);
@@ -167,6 +170,7 @@ export default function PlayingXiPage() {
     sock.on('squad:evaluationStarted', onEval);
     sock.on('room:hostTransferred', onHostTransferred);
     sock.on('room:closed', onClosed);
+    sock.on('room:participantRemoved', onRemoved);
 
     return () => {
       sock.off('connect', join);
@@ -174,6 +178,7 @@ export default function PlayingXiPage() {
       sock.off('squad:evaluationStarted', onEval);
       sock.off('room:hostTransferred', onHostTransferred);
       sock.off('room:closed', onClosed);
+      sock.off('room:participantRemoved', onRemoved);
       sock.emit('room:leave', room.id);
     };
   }, [accessToken, currentUser?.id, navigate, refetch, room?.id, room?.roomCode]);
@@ -326,10 +331,20 @@ export default function PlayingXiPage() {
   };
 
   const handleReset = () => {
-    setSlots(EMPTY_SLOTS());
+    const empty = EMPTY_SLOTS();
+    setSlots(empty);
     setCaptainId(null);
     setViceCaptainId(null);
     setWicketkeeperId(null);
+    if (room?.roomCode && myFranchise?.canSelectXi) {
+      saveDraft({
+        roomIdentifier: room.roomCode,
+        slots: empty,
+        captainSquadPlayerId: null,
+        viceCaptainSquadPlayerId: null,
+        wicketkeeperSquadPlayerId: null,
+      }).catch(() => {});
+    }
     showToast('Playing XI cleared.');
   };
 

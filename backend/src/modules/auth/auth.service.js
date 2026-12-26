@@ -5,6 +5,7 @@ import { env } from '../../config/env.js';
 import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../utils/AppError.js';
 import { formatUserFullName } from '../../utils/userName.js';
+import { disconnectUserSockets } from '../../sockets/index.js';
 
 export const BCRYPT_SALT_ROUNDS = 12;
 const DEFAULT_REFRESH_FALLBACK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -25,7 +26,12 @@ export function ensureJwtSecrets() {
 
 export function issueTokenPair(user) {
   const accessToken = jwt.sign(
-    { sub: user.id, username: user.username, type: 'access' },
+    {
+      sub: user.id,
+      username: user.username,
+      type: 'access',
+      tv: user.tokenVersion ?? 0,
+    },
     env.jwtAccessSecret,
     { expiresIn: env.jwtAccessExpiresIn }
   );
@@ -189,6 +195,7 @@ export async function loginUser({ identifier, password }) {
       email: true,
       passwordHash: true,
       accountStatus: true,
+      tokenVersion: true,
       createdAt: true,
     },
   });
@@ -259,6 +266,7 @@ export async function refreshUserSession(rawRefreshToken) {
           username: true,
           email: true,
           accountStatus: true,
+          tokenVersion: true,
           createdAt: true,
         },
       },
@@ -270,16 +278,23 @@ export async function refreshUserSession(rawRefreshToken) {
   }
 
   if (existingSession.revokedAt) {
-    // Possible refresh token replay: revoke all active sessions for this user.
-    await prisma.refreshSession.updateMany({
-      where: {
-        userId: existingSession.userId,
-        revokedAt: null,
-      },
-      data: {
-        revokedAt: new Date(),
-      },
-    });
+    // Possible refresh token replay: revoke all active sessions and bump tokenVersion.
+    await prisma.$transaction([
+      prisma.refreshSession.updateMany({
+        where: {
+          userId: existingSession.userId,
+          revokedAt: null,
+        },
+        data: {
+          revokedAt: new Date(),
+        },
+      }),
+      prisma.user.update({
+        where: { id: existingSession.userId },
+        data: { tokenVersion: { increment: 1 } },
+      }),
+    ]);
+    disconnectUserSockets(existingSession.userId);
     throw new AppError(401, 'Session is no longer valid. Please sign in again.', 'INVALID_REFRESH_SESSION');
   }
 
@@ -300,23 +315,40 @@ export async function refreshUserSession(rawRefreshToken) {
   );
   const now = new Date();
 
-  await prisma.$transaction([
-    prisma.refreshSession.update({
-      where: { id: existingSession.id },
+  const rotated = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.refreshSession.updateMany({
+      where: { id: existingSession.id, revokedAt: null },
       data: {
         revokedAt: now,
         lastUsedAt: now,
       },
-    }),
-    prisma.refreshSession.create({
+    });
+    if (claimed.count !== 1) {
+      await tx.refreshSession.updateMany({
+        where: { userId: existingSession.userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      await tx.user.update({
+        where: { id: existingSession.userId },
+        data: { tokenVersion: { increment: 1 } },
+      });
+      return false;
+    }
+    await tx.refreshSession.create({
       data: {
         userId: existingSession.user.id,
         tokenHash: hashToken(refreshToken),
         expiresAt,
         lastUsedAt: now,
       },
-    }),
-  ]);
+    });
+    return true;
+  });
+
+  if (!rotated) {
+    disconnectUserSockets(existingSession.userId);
+    throw new AppError(401, 'Session is no longer valid. Please sign in again.', 'INVALID_REFRESH_SESSION');
+  }
 
   return {
     accessToken,
@@ -332,15 +364,23 @@ export async function logoutUserSession(rawRefreshToken) {
   }
 
   const tokenHash = hashToken(rawRefreshToken);
-  await prisma.refreshSession.updateMany({
-    where: {
-      tokenHash,
-      revokedAt: null,
-    },
-    data: {
-      revokedAt: new Date(),
-    },
+  const existing = await prisma.refreshSession.findFirst({
+    where: { tokenHash },
+    select: { id: true, userId: true, revokedAt: true },
   });
+  if (!existing) return;
+
+  await prisma.$transaction([
+    prisma.refreshSession.updateMany({
+      where: { id: existing.id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    }),
+    prisma.user.update({
+      where: { id: existing.userId },
+      data: { tokenVersion: { increment: 1 } },
+    }),
+  ]);
+  disconnectUserSockets(existing.userId);
 }
 
 export async function resetPasswordByIdentity({ email, username, newPassword }) {
@@ -396,7 +436,7 @@ export async function resetPasswordByIdentity({ email, username, newPassword }) 
   await prisma.$transaction([
     prisma.user.update({
       where: { id: user.id },
-      data: { passwordHash },
+      data: { passwordHash, tokenVersion: { increment: 1 } },
     }),
     prisma.refreshSession.updateMany({
       where: {
@@ -408,6 +448,8 @@ export async function resetPasswordByIdentity({ email, username, newPassword }) 
       },
     }),
   ]);
+
+  disconnectUserSockets(user.id);
 
   return {
     username: user.username,

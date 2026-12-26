@@ -95,7 +95,7 @@ function DashboardPage() {
   const currentUser = useSelector(selectCurrentUser);
   const accessToken = useSelector(selectAccessToken);
 
-  const [logoutUser] = useLogoutUserMutation();
+  const [logoutUser, { isLoading: isLoggingOut }] = useLogoutUserMutation();
   const [changePassword] = useChangePasswordMutation();
   const [createRoom] = useCreateRoomMutation();
   const [createJoinRequest] = useCreateJoinRequestMutation();
@@ -226,6 +226,7 @@ function DashboardPage() {
   }, [activeRoom, profile?.id]);
 
   const handleLogout = async () => {
+    if (isLoggingOut) return;
     try {
       await logoutUser().unwrap();
     } catch {
@@ -233,7 +234,7 @@ function DashboardPage() {
     } finally {
       disconnectSocket();
       dispatch(clearCredentials());
-      dispatch(baseApi.util.invalidateTags(['Room', 'User']));
+      dispatch(baseApi.util.resetApiState());
       navigate('/login', { replace: true });
     }
   };
@@ -450,13 +451,14 @@ function DashboardPage() {
                     <button
                       type="button"
                       role="menuitem"
+                      disabled={isLoggingOut}
                       onClick={handleLogout}
-                      className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-DEFAULT text-left font-body text-label-lg text-error hover:bg-error-container/40 transition-colors"
+                      className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-DEFAULT text-left font-body text-label-lg text-error hover:bg-error-container/40 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <span className="material-symbols-outlined text-title-md" aria-hidden="true">
                         logout
                       </span>
-                      <span>Logout</span>
+                      <span>{isLoggingOut ? 'Logging out...' : 'Logout'}</span>
                     </button>
                   </div>
                 </div>

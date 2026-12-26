@@ -51,6 +51,26 @@ export function emitToRoom(roomId, event, payload) {
   ioInstance.to(`room:${roomId}`).emit(event, payload);
 }
 
+export function disconnectUserSockets(userId) {
+  if (!ioInstance || !userId) return;
+  try {
+    ioInstance.in(`user:${userId}`).disconnectSockets(true);
+  } catch (err) {
+    console.error(`[socket] failed disconnecting sockets for user ${userId}:`, err.message);
+  }
+}
+
+async function resolveLeaveRoomId(rawIdentifier) {
+  const normalized = normalizeRoomIdentifier(rawIdentifier);
+  if (!normalized) return null;
+  if (isUuid(normalized)) return normalized;
+  const room = await prisma.room.findFirst({
+    where: { roomCode: { equals: normalized.toUpperCase(), mode: 'insensitive' } },
+    select: { id: true },
+  });
+  return room?.id || null;
+}
+
 export function initSocketServer(httpServer) {
   const io = new Server(httpServer, {
     cors: {
@@ -71,9 +91,12 @@ export function initSocketServer(httpServer) {
       }
       const user = await prisma.user.findUnique({
         where: { id: payload.sub },
-        select: { id: true, accountStatus: true },
+        select: { id: true, accountStatus: true, tokenVersion: true },
       });
       if (!user || user.accountStatus !== 'ACTIVE') {
+        return next(new Error('UNAUTHORIZED'));
+      }
+      if (typeof payload.tv === 'number' && payload.tv !== user.tokenVersion) {
         return next(new Error('UNAUTHORIZED'));
       }
       socket.data.userId = user.id;
@@ -121,8 +144,20 @@ export function initSocketServer(httpServer) {
           return;
         }
 
+        // Leave previous room channel first so switching rooms doesn't leave stale memberships.
+        const previousRoomChannel = socket.data.activeRoomChannel;
         const roomChannel = `room:${room.id}`;
+        if (previousRoomChannel && previousRoomChannel !== roomChannel) {
+          await socket.leave(previousRoomChannel);
+        }
+
         await socket.join(roomChannel);
+        // If socket disconnected while awaiting DB lookups, undo join and skip flipping ACTIVE.
+        if (!socket.connected) {
+          await socket.leave(roomChannel);
+          return;
+        }
+
         socket.data.activeRoomChannel = roomChannel;
         socket.data.activeRoomId = room.id;
 
@@ -142,23 +177,55 @@ export function initSocketServer(httpServer) {
           },
         });
 
+        // Re-check socket connection right after the DB update so a fast disconnect
+        // during room:join doesn't strand an offline host as ACTIVE forever.
+        if (!socket.connected) {
+          const socketsInRoom = await io.in(roomChannel).fetchSockets();
+          const stillConnected = socketsInRoom.some((s) => s.data.userId === userId);
+          if (!stillConnected) {
+            await prisma.roomParticipant.updateMany({
+              where: { roomId: room.id, userId, status: 'ACTIVE', leftPostAuctionAt: null },
+              data: { status: 'DISCONNECTED', disconnectedAt: new Date() },
+            });
+            if (room.hostUserId === userId) {
+              scheduleHostDisconnectTimer(room.id, userId);
+            }
+          }
+          return;
+        }
+
         ack?.({ ok: true, roomId: room.id });
       } catch {
         ack?.({ ok: false, error: 'Unable to join room channel.' });
       }
     });
 
-    socket.on('room:leave', async (roomId) => {
-      if (typeof roomId === 'string' && roomId) {
-        await socket.leave(`room:${roomId}`);
-      } else if (socket.data.activeRoomChannel) {
-        await socket.leave(socket.data.activeRoomChannel);
-        socket.data.activeRoomChannel = null;
+    socket.on('room:leave', async (rawIdentifier) => {
+      try {
+        if (typeof rawIdentifier === 'string' && rawIdentifier.trim()) {
+          const resolvedId = await resolveLeaveRoomId(rawIdentifier);
+          const channel = resolvedId ? `room:${resolvedId}` : null;
+          if (channel) {
+            await socket.leave(channel);
+          }
+          if (!channel || socket.data.activeRoomId === resolvedId) {
+            socket.data.activeRoomChannel = null;
+            socket.data.activeRoomId = null;
+          }
+        } else if (socket.data.activeRoomChannel) {
+          await socket.leave(socket.data.activeRoomChannel);
+          socket.data.activeRoomChannel = null;
+          socket.data.activeRoomId = null;
+        }
+      } catch (err) {
+        console.error('[socket] room:leave failed:', err.message);
       }
     });
 
     socket.on('disconnect', async () => {
       const roomId = socket.data.activeRoomId;
+      socket.data.activeRoomChannel = null;
+      socket.data.activeRoomId = null;
       if (!roomId) return;
       try {
         const socketsInRoom = await io.in(`room:${roomId}`).fetchSockets();
@@ -180,6 +247,16 @@ export function initSocketServer(httpServer) {
         });
 
         if (updated.count === 0) return;
+
+        // Re-check if the user reconnected in another socket during the DB write.
+        const postCheckSockets = await io.in(`room:${roomId}`).fetchSockets();
+        if (postCheckSockets.some((s) => s.data.userId === userId)) {
+          await prisma.roomParticipant.updateMany({
+            where: { roomId, userId, status: 'DISCONNECTED', leftPostAuctionAt: null },
+            data: { status: 'ACTIVE', disconnectedAt: null },
+          });
+          return;
+        }
 
         const room = await prisma.room.findUnique({
           where: { id: roomId },

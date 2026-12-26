@@ -2,9 +2,23 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
+function parseTrustProxy(raw, nodeEnv) {
+  if (raw === undefined || raw === '') {
+    return nodeEnv === 'production' ? 1 : false;
+  }
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  const asNumber = Number(raw);
+  if (Number.isInteger(asNumber) && asNumber >= 0) return asNumber;
+  return raw;
+}
+
+const nodeEnv = process.env.NODE_ENV || 'development';
+
 export const env = {
   port: Number(process.env.PORT) || 5000,
-  nodeEnv: process.env.NODE_ENV || 'development',
+  nodeEnv,
+  trustProxy: parseTrustProxy(process.env.TRUST_PROXY, nodeEnv),
   clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
   databaseUrl: process.env.DATABASE_URL || '',
   redisUrl: process.env.REDIS_URL || 'redis://localhost:6379',

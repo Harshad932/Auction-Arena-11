@@ -259,7 +259,7 @@ export async function runRoomSweep() {
       });
     }
 
-    // 5) Sweep abandoned lobby rooms (WAITING/READY untouched > 12h)
+    // 5) Sweep abandoned lobby rooms (WAITING/READY untouched > 12h) — locked & re-checked per room.
     const staleLobbyCutoff = new Date(now.getTime() - STALE_LOBBY_TIMEOUT_MS);
     const staleLobbies = await prisma.room.findMany({
       where: {
@@ -270,65 +270,98 @@ export async function runRoomSweep() {
       take: 50,
     });
     for (const room of staleLobbies) {
-      await prisma.$transaction([
-        prisma.roomParticipant.updateMany({
-          where: { roomId: room.id, status: { in: ACTIVE_PARTICIPANT_STATUSES } },
-          data: { status: 'LEFT', ready: false, leftPostAuctionAt: now },
-        }),
-        prisma.room.update({
-          where: { id: room.id },
-          data: {
-            status: 'CLOSED',
-            completedAt: now,
-            cleanupAfter: new Date(now.getTime() + ROOM_CLEANUP_GRACE_MS),
-          },
-        }),
-      ]);
-      console.log(`[room-sweeper] closed stale lobby #${room.roomCode}`);
+      try {
+        const closed = await prisma.$transaction(async (tx) => {
+          await acquireAuctionLock(tx, room.id);
+          const fresh = await tx.room.findUnique({
+            where: { id: room.id },
+            select: { id: true, status: true, updatedAt: true },
+          });
+          if (
+            !fresh ||
+            (fresh.status !== 'WAITING' && fresh.status !== 'READY') ||
+            fresh.updatedAt.getTime() >= staleLobbyCutoff.getTime()
+          ) {
+            return false;
+          }
+          await tx.roomParticipant.updateMany({
+            where: { roomId: fresh.id, status: { in: ACTIVE_PARTICIPANT_STATUSES } },
+            data: { status: 'LEFT', ready: false, leftPostAuctionAt: now },
+          });
+          await tx.room.update({
+            where: { id: fresh.id },
+            data: {
+              status: 'CLOSED',
+              completedAt: now,
+              cleanupAfter: new Date(now.getTime() + ROOM_CLEANUP_GRACE_MS),
+            },
+          });
+          return true;
+        });
+        if (closed) {
+          console.log(`[room-sweeper] closed stale lobby #${room.roomCode}`);
+        }
+      } catch (err) {
+        console.error(`[room-sweeper] stale lobby sweep failed for #${room.roomCode}:`, err.message);
+      }
     }
 
-    // 6) Sweep stale LIVE/PAUSED rooms with 0 active members or idle > 6h
+    // 6) Sweep stale LIVE/PAUSED rooms with 0 active members or idle > 6h — locked & re-checked per room.
     const staleLiveCutoff = new Date(now.getTime() - STALE_LIVE_TIMEOUT_MS);
     const liveRooms = await prisma.room.findMany({
       where: { status: { in: ['LIVE', 'PAUSED'] } },
-      include: {
-        participants: {
-          where: { status: { in: ACTIVE_PARTICIPANT_STATUSES } },
-          select: { id: true },
-        },
-        auctionSession: { select: { updatedAt: true } },
-      },
+      select: { id: true, roomCode: true },
       take: 50,
     });
     for (const room of liveRooms) {
-      const lastActivity = room.auctionSession?.updatedAt || room.updatedAt;
-      const isAbandoned =
-        room.participants.length === 0 || lastActivity.getTime() < staleLiveCutoff.getTime();
-      if (!isAbandoned) continue;
+      try {
+        const closed = await prisma.$transaction(async (tx) => {
+          await acquireAuctionLock(tx, room.id);
+          const fresh = await tx.room.findUnique({
+            where: { id: room.id },
+            include: {
+              participants: {
+                where: { status: { in: ACTIVE_PARTICIPANT_STATUSES } },
+                select: { id: true },
+              },
+              auctionSession: { select: { updatedAt: true } },
+            },
+          });
+          if (!fresh || (fresh.status !== 'LIVE' && fresh.status !== 'PAUSED')) {
+            return false;
+          }
+          const lastActivity = fresh.auctionSession?.updatedAt || fresh.updatedAt;
+          const isAbandoned =
+            fresh.participants.length === 0 || lastActivity.getTime() < staleLiveCutoff.getTime();
+          if (!isAbandoned) return false;
 
-      clearAuctionTimer(room.id);
-      clearHostVoteTimer(room.id);
-      await prisma.$transaction(async (tx) => {
-        await acquireAuctionLock(tx, room.id);
-        await clearCloseVoteTx(tx, room.id);
-        await tx.roomParticipant.updateMany({
-          where: { roomId: room.id, status: { in: ACTIVE_PARTICIPANT_STATUSES } },
-          data: { status: 'LEFT', ready: false, leftPostAuctionAt: now },
+          await clearCloseVoteTx(tx, fresh.id);
+          await tx.roomParticipant.updateMany({
+            where: { roomId: fresh.id, status: { in: ACTIVE_PARTICIPANT_STATUSES } },
+            data: { status: 'LEFT', ready: false, leftPostAuctionAt: now },
+          });
+          await tx.room.update({
+            where: { id: fresh.id },
+            data: {
+              status: 'CLOSED',
+              completedAt: now,
+              cleanupAfter: new Date(now.getTime() + ROOM_CLEANUP_GRACE_MS),
+            },
+          });
+          return true;
         });
-        await tx.room.update({
-          where: { id: room.id },
-          data: {
-            status: 'CLOSED',
-            completedAt: now,
-            cleanupAfter: new Date(now.getTime() + ROOM_CLEANUP_GRACE_MS),
-          },
-        });
-      });
-      emitToRoom(room.id, 'room:closed', {
-        roomCode: room.roomCode,
-        reason: 'ABANDONED',
-      });
-      console.log(`[room-sweeper] closed abandoned live room #${room.roomCode}`);
+        if (closed) {
+          clearAuctionTimer(room.id);
+          clearHostVoteTimer(room.id);
+          emitToRoom(room.id, 'room:closed', {
+            roomCode: room.roomCode,
+            reason: 'ABANDONED',
+          });
+          console.log(`[room-sweeper] closed abandoned live room #${room.roomCode}`);
+        }
+      } catch (err) {
+        console.error(`[room-sweeper] stale live sweep failed for #${room.roomCode}:`, err.message);
+      }
     }
 
     // 7) Prune expired refresh sessions and revoked sessions older than 7 days (on startup + hourly).

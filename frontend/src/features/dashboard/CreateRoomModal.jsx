@@ -52,7 +52,16 @@ export default function CreateRoomModal({ isOpen, onClose, onCreateRoom }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    if (!isOpen) return undefined;
+    if (!isOpen) {
+      setRoomName('');
+      setFranchiseName('');
+      setAbbreviation('');
+      setAbbrManuallyEdited(false);
+      setSelectedColour(ARENA_COLOR_LIST[0]);
+      setFeedback('');
+      setIsSubmitting(false);
+      return undefined;
+    }
     setFeedback('');
     const focusTimer = window.setTimeout(() => roomNameRef.current?.focus(), 0);
     return () => {

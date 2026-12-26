@@ -1173,6 +1173,30 @@ export async function recoverActiveAuctionTimers() {
   if (activeSessions.length > 0) {
     console.log(`[auction-scheduler] recovered ${activeSessions.length} active auction timer(s)`);
   }
+
+  // Recover active close-room and host-transfer vote timers across server restarts.
+  const activeVoteSessions = await prisma.auctionSession.findMany({
+    where: {
+      OR: [
+        { closeVoteEndsAt: { not: null } },
+        { hostVoteEndsAt: { not: null } },
+      ],
+      room: { status: { in: ['LIVE', 'PAUSED'] } },
+    },
+    select: {
+      roomId: true,
+      closeVoteEndsAt: true,
+      hostVoteEndsAt: true,
+    },
+  });
+  for (const vs of activeVoteSessions) {
+    if (vs.closeVoteEndsAt) {
+      scheduleCloseVoteExpiry(vs.roomId, vs.closeVoteEndsAt.getTime());
+    }
+    if (vs.hostVoteEndsAt) {
+      scheduleHostVoteResolution(vs.roomId, vs.hostVoteEndsAt.getTime());
+    }
+  }
 }
 
 export async function getAuctionState(userId, rawIdentifier) {
@@ -1972,6 +1996,7 @@ export async function initiateCloseVote(userId, rawIdentifier) {
 
   if (outcome.closed) {
     clearAuctionTimer(outcome.roomId);
+    clearCloseVoteTimer(outcome.roomId);
     emitToRoom(outcome.roomId, 'room:closed', {
       roomCode: outcome.roomCode,
       roomName: outcome.roomName,
@@ -1980,6 +2005,9 @@ export async function initiateCloseVote(userId, rawIdentifier) {
     return { closed: true };
   }
 
+  if (outcome.endsAt) {
+    scheduleCloseVoteExpiry(outcome.roomId, outcome.endsAt.getTime());
+  }
   broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:closeVoteUpdated', {
     endsAt: outcome.endsAt ? outcome.endsAt.getTime() : null,
   });
@@ -2107,6 +2135,69 @@ export async function castCloseVote(userId, rawIdentifier, approve) {
     broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:closeVoteUpdated', {});
   }
   return outcome.state;
+}
+
+const closeVoteTimers = new Map();
+
+export function clearCloseVoteTimer(roomId) {
+  const existing = closeVoteTimers.get(roomId);
+  if (existing) {
+    clearTimeout(existing);
+    closeVoteTimers.delete(roomId);
+  }
+}
+
+async function expireCloseVote(roomId) {
+  const outcome = await prisma.$transaction(async (tx) => {
+    await acquireAuctionLock(tx, roomId);
+    const sess = await tx.auctionSession.findUnique({
+      where: { roomId },
+      include: { room: { select: { id: true, roomCode: true, status: true } } },
+    });
+    if (!sess || !sess.closeVoteEndsAt) return null;
+    const now = await getDbNow(tx);
+    if (sess.closeVoteEndsAt.getTime() > now.getTime()) return null;
+
+    await tx.auctionSession.update({
+      where: { id: sess.id },
+      data: {
+        closeVoteEndsAt: null,
+        closeVoteInitiatedBy: null,
+        closeVoteYesUserIds: [],
+        closeVoteNoUserIds: [],
+        version: { increment: 1 },
+      },
+    });
+    return {
+      roomId: sess.room.id,
+      roomCode: sess.room.roomCode,
+      shouldNotify: sess.room.status === 'LIVE' || sess.room.status === 'PAUSED',
+    };
+  });
+
+  if (outcome?.shouldNotify) {
+    emitToRoom(outcome.roomId, 'auction:closeVoteResult', {
+      roomCode: outcome.roomCode,
+      approved: false,
+      reason: 'EXPIRED',
+    });
+    broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:updated', {});
+  }
+}
+
+function scheduleCloseVoteExpiry(roomId, endsAtMs) {
+  clearCloseVoteTimer(roomId);
+  const delayMs = Math.max(0, endsAtMs - Date.now() + 80);
+  const timer = setTimeout(async () => {
+    closeVoteTimers.delete(roomId);
+    try {
+      await expireCloseVote(roomId);
+    } catch (err) {
+      console.error(`[close-vote] failed expiring vote for room ${roomId}:`, err.message);
+    }
+  }, delayMs);
+  timer.unref?.();
+  closeVoteTimers.set(roomId, timer);
 }
 
 const hostVoteTimers = new Map();

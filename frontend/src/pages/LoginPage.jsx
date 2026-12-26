@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { useDispatch } from 'react-redux';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { getSafeRedirectPath } from '../components/auth/RouteGuards';
 import {
   useForgotPasswordMutation,
   useLoginUserMutation,
@@ -14,6 +15,7 @@ const USERNAME_REGEX = /^[a-zA-Z0-9_.-]+$/;
 
 function LoginPage() {
   const dispatch = useDispatch();
+  const location = useLocation();
   const navigate = useNavigate();
   const rootRef = useRef(null);
   const [loginUser, { isLoading: isLoggingIn }] = useLoginUserMutation();
@@ -94,7 +96,7 @@ function LoginPage() {
       }
 
       dispatch(setCredentials({ accessToken, user }));
-      navigate('/dashboard', { replace: true });
+      navigate(getSafeRedirectPath(location.state), { replace: true });
     } catch (err) {
       if (err?.status === 'FETCH_ERROR' || err?.status === 'TIMEOUT_ERROR') {
         setAlert(
