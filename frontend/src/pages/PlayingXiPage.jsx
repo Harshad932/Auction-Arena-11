@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { selectAccessToken, selectCurrentUser } from '../features/auth/authSlice';
@@ -55,6 +55,10 @@ export default function PlayingXiPage() {
   const [hostOpen, setHostOpen] = useState(false);
   const [newHostModal, setNewHostModal] = useState(null);
   const [toast, setToast] = useState(null);
+  const deadlineRefetchedRef = useRef(false);
+  const toastTimerRef = useRef(null);
+
+  useEffect(() => () => window.clearTimeout(toastTimerRef.current), []);
 
   const squadById = useMemo(
     () => new Map(mySquad.map((p) => [p.id, p])),
@@ -76,26 +80,28 @@ export default function PlayingXiPage() {
     }
   }, [myFranchise, navigate, room, squadState]);
 
-  // Hydrate saved draft once on initial load
+  // Hydrate saved draft once on initial load (even when server draft is null so later polls never overwrite edits!)
   useEffect(() => {
-    if (draftHydrated || !squadState?.myDraft || !mySquad.length) return;
+    if (draftHydrated || !squadState || !mySquad.length) return;
     const draft = squadState.myDraft;
-    if (Array.isArray(draft.slots) && draft.slots.length > 0) {
-      const padded = [...draft.slots.slice(0, 11)];
-      while (padded.length < 11) padded.push(null);
-      setSlots(padded.map((id) => (id && squadById.has(id) ? id : null)));
-    }
-    if (draft.captainSquadPlayerId && squadById.has(draft.captainSquadPlayerId)) {
-      setCaptainId(draft.captainSquadPlayerId);
-    }
-    if (draft.viceCaptainSquadPlayerId && squadById.has(draft.viceCaptainSquadPlayerId)) {
-      setViceCaptainId(draft.viceCaptainSquadPlayerId);
-    }
-    if (draft.wicketkeeperSquadPlayerId && squadById.has(draft.wicketkeeperSquadPlayerId)) {
-      setWicketkeeperId(draft.wicketkeeperSquadPlayerId);
+    if (draft) {
+      if (Array.isArray(draft.slots) && draft.slots.length > 0) {
+        const padded = [...draft.slots.slice(0, 11)];
+        while (padded.length < 11) padded.push(null);
+        setSlots(padded.map((id) => (id && squadById.has(id) ? id : null)));
+      }
+      if (draft.captainSquadPlayerId && squadById.has(draft.captainSquadPlayerId)) {
+        setCaptainId(draft.captainSquadPlayerId);
+      }
+      if (draft.viceCaptainSquadPlayerId && squadById.has(draft.viceCaptainSquadPlayerId)) {
+        setViceCaptainId(draft.viceCaptainSquadPlayerId);
+      }
+      if (draft.wicketkeeperSquadPlayerId && squadById.has(draft.wicketkeeperSquadPlayerId)) {
+        setWicketkeeperId(draft.wicketkeeperSquadPlayerId);
+      }
     }
     setDraftHydrated(true);
-  }, [draftHydrated, mySquad.length, squadById, squadState?.myDraft]);
+  }, [draftHydrated, mySquad.length, squadById, squadState]);
 
   // Debounced auto-save draft so AFK players with valid drafts get auto-submitted on timeout
   useEffect(() => {
@@ -125,7 +131,12 @@ export default function PlayingXiPage() {
     const tick = () => {
       const rem = Math.max(0, Math.ceil((room.xiDeadlineAt - (Date.now() + offset)) / 1000));
       setXiSecondsLeft(rem);
-      if (rem === 0) refetch();
+      if (rem === 0 && !deadlineRefetchedRef.current) {
+        deadlineRefetchedRef.current = true;
+        refetch();
+      } else if (rem > 0) {
+        deadlineRefetchedRef.current = false;
+      }
     };
     tick();
     const id = window.setInterval(tick, 1000);
@@ -160,6 +171,7 @@ export default function PlayingXiPage() {
       refetch();
     };
     const onClosed = () => navigate('/dashboard', { replace: true });
+    const onRemoved = () => navigate('/dashboard', { replace: true });
 
     if (sock.connected) join();
     sock.on('connect', join);
@@ -167,6 +179,7 @@ export default function PlayingXiPage() {
     sock.on('squad:evaluationStarted', onEval);
     sock.on('room:hostTransferred', onHostTransferred);
     sock.on('room:closed', onClosed);
+    sock.on('room:participantRemoved', onRemoved);
 
     return () => {
       sock.off('connect', join);
@@ -174,13 +187,15 @@ export default function PlayingXiPage() {
       sock.off('squad:evaluationStarted', onEval);
       sock.off('room:hostTransferred', onHostTransferred);
       sock.off('room:closed', onClosed);
+      sock.off('room:participantRemoved', onRemoved);
       sock.emit('room:leave', room.id);
     };
   }, [accessToken, currentUser?.id, navigate, refetch, room?.id, room?.roomCode]);
 
   const showToast = (msg) => {
     setToast(msg);
-    window.setTimeout(() => {
+    window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
       setToast((curr) => (curr === msg ? null : curr));
     }, 2600);
   };
@@ -326,10 +341,20 @@ export default function PlayingXiPage() {
   };
 
   const handleReset = () => {
-    setSlots(EMPTY_SLOTS());
+    const empty = EMPTY_SLOTS();
+    setSlots(empty);
     setCaptainId(null);
     setViceCaptainId(null);
     setWicketkeeperId(null);
+    if (room?.roomCode && myFranchise?.canSelectXi) {
+      saveDraft({
+        roomIdentifier: room.roomCode,
+        slots: empty,
+        captainSquadPlayerId: null,
+        viceCaptainSquadPlayerId: null,
+        wicketkeeperSquadPlayerId: null,
+      }).catch(() => {});
+    }
     showToast('Playing XI cleared.');
   };
 
@@ -521,6 +546,8 @@ export default function PlayingXiPage() {
                     return (
                       <div
                         key={p.id}
+                        role="button"
+                        tabIndex={0}
                         draggable
                         onDragStart={(e) => {
                           e.dataTransfer.effectAllowed = 'move';
@@ -531,6 +558,12 @@ export default function PlayingXiPage() {
                           setHoverSlot(null);
                         }}
                         onClick={() => setSelectedCardPlayer(p)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedCardPlayer(p);
+                          }
+                        }}
                         className={`xi-player-card p-2 flex flex-col gap-1.5 cursor-pointer ${isDragging ? 'is-dragging' : ''}`}
                       >
                         <div className="flex items-start gap-2 min-w-0">
@@ -673,7 +706,7 @@ export default function PlayingXiPage() {
                           className={`xi-role-btn ${isVc ? 'vc-on' : ''}`}
                           title="Vice-Captain"
                         >
-                          {isVc ? 'VC' : 'VC'}
+                          VC
                         </button>
                         <button
                           type="button"

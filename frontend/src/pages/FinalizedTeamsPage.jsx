@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { selectAccessToken, selectCurrentUser } from '../features/auth/authSlice';
@@ -39,6 +39,9 @@ export default function FinalizedTeamsPage() {
   const [hostOpen, setHostOpen] = useState(false);
   const [newHostModal, setNewHostModal] = useState(null);
   const [toast, setToast] = useState(null);
+  const toastTimerRef = useRef(null);
+
+  useEffect(() => () => window.clearTimeout(toastTimerRef.current), []);
 
   useEffect(() => {
     if (!franchises.length) return;
@@ -52,8 +55,12 @@ export default function FinalizedTeamsPage() {
   useEffect(() => {
     if (room?.status === 'EVALUATING') {
       navigate(`/rooms/${room.roomCode}/evaluating`, { replace: true });
+      return;
     }
-  }, [navigate, room?.roomCode, room?.status]);
+    if (room?.status === 'COMPLETED' && myFranchise?.canSelectXi) {
+      navigate(`/rooms/${room.roomCode}/playing-xi`, { replace: true });
+    }
+  }, [myFranchise?.canSelectXi, navigate, room?.roomCode, room?.status]);
 
   useEffect(() => {
     const prev = document.title;
@@ -82,6 +89,7 @@ export default function FinalizedTeamsPage() {
       refetch();
     };
     const onClosed = () => navigate('/dashboard', { replace: true });
+    const onRemoved = () => navigate('/dashboard', { replace: true });
 
     if (sock.connected) join();
     sock.on('connect', join);
@@ -89,6 +97,7 @@ export default function FinalizedTeamsPage() {
     sock.on('squad:evaluationStarted', onEval);
     sock.on('room:hostTransferred', onHostTransferred);
     sock.on('room:closed', onClosed);
+    sock.on('room:participantRemoved', onRemoved);
 
     return () => {
       sock.off('connect', join);
@@ -96,13 +105,15 @@ export default function FinalizedTeamsPage() {
       sock.off('squad:evaluationStarted', onEval);
       sock.off('room:hostTransferred', onHostTransferred);
       sock.off('room:closed', onClosed);
+      sock.off('room:participantRemoved', onRemoved);
       sock.emit('room:leave', room.id);
     };
   }, [accessToken, currentUser?.id, navigate, refetch, room?.id, room?.roomCode]);
 
   const showToast = (msg) => {
     setToast(msg);
-    window.setTimeout(() => {
+    window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
       setToast((curr) => (curr === msg ? null : curr));
     }, 2800);
   };
@@ -376,7 +387,9 @@ export default function FinalizedTeamsPage() {
                       ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-300'
                       : selectedTeam.status === 'INCOMPLETE'
                         ? 'bg-amber-500/20 border border-amber-400/40 text-amber-300'
-                        : 'bg-sky-500/15 border border-sky-400/35 text-sky-300'
+                        : selectedTeam.status === 'FORFEITED'
+                          ? 'bg-rose-500/20 border border-rose-400/40 text-rose-300'
+                          : 'bg-sky-500/15 border border-sky-400/35 text-sky-300'
                   }`}
                 >
                   {selectedTeam.status === 'INCOMPLETE' ? 'DISQUALIFIED' : selectedTeam.status}

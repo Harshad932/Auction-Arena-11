@@ -38,10 +38,17 @@ const refreshLimiter = createRateLimiter({
   message: 'Too many session refresh requests. Please try again shortly.',
 });
 
+const logoutLimiter = createRateLimiter({
+  name: 'auth-logout',
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 30,
+  message: 'Too many logout requests. Please try again shortly.',
+});
+
 router.post('/register', registerLimiter, registerController);
 router.post('/login', loginLimiter, loginController);
 router.post('/refresh', refreshLimiter, refreshController);
-router.post('/logout', logoutController);
+router.post('/logout', logoutLimiter, logoutController);
 router.post('/forgot-password', forgotPasswordLimiter, forgotPasswordController);
 
 export default router;

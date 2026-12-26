@@ -155,7 +155,7 @@ const FLAG_SVGS = {
 };
 
 export function normalizeFlagCode(flagCode, nationality) {
-  if (flagCode && FLAG_SVGS[flagCode]) return flagCode;
+  if (flagCode && Object.hasOwn(FLAG_SVGS, flagCode)) return flagCode;
   const n = String(nationality || '').trim().toLowerCase();
   const byName = {
     india: 'IN',
@@ -179,12 +179,12 @@ export function normalizeFlagCode(flagCode, nationality) {
     uae: 'AE',
     namibia: 'NA',
   };
-  return byName[n] || 'INTL';
+  return Object.hasOwn(byName, n) ? byName[n] : 'INTL';
 }
 
 export default function CountryFlag({ flagCode, nationality }) {
   const code = normalizeFlagCode(flagCode, nationality);
-  const Renderer = FLAG_SVGS[code];
+  const Renderer = Object.hasOwn(FLAG_SVGS, code) ? FLAG_SVGS[code] : null;
   if (!Renderer) {
     return (
       <span className="flag-svg flag-fallback" aria-label={nationality || 'International'}>

@@ -24,13 +24,10 @@ const authSlice = createSlice({
       state.isAuthenticated = false;
       state.isSessionChecked = true;
     },
-    setSessionChecked(state) {
-      state.isSessionChecked = true;
-    },
   },
 });
 
-export const { setCredentials, clearCredentials, setSessionChecked } = authSlice.actions;
+export const { setCredentials, clearCredentials } = authSlice.actions;
 
 export const selectCurrentUser = (state) => state.auth.user;
 export const selectAccessToken = (state) => state.auth.accessToken;

@@ -5,6 +5,21 @@ import {
   selectIsSessionChecked,
 } from '../../features/auth/authSlice';
 
+const AUTH_PATHS = new Set(['/login', '/signup', '/register']);
+
+export function getSafeRedirectPath(locationState, fallback = '/dashboard') {
+  const from = locationState?.from;
+  if (!from) return fallback;
+  const pathname = typeof from === 'string' ? from : from.pathname;
+  if (typeof pathname !== 'string' || !pathname.startsWith('/') || pathname.startsWith('//')) {
+    return fallback;
+  }
+  if (AUTH_PATHS.has(pathname)) return fallback;
+  const search = typeof from === 'object' && typeof from.search === 'string' ? from.search : '';
+  const hash = typeof from === 'object' && typeof from.hash === 'string' ? from.hash : '';
+  return `${pathname}${search}${hash}`;
+}
+
 function SessionLoadingScreen() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-surface text-on-surface-variant">
@@ -30,6 +45,7 @@ export function ProtectedRoute() {
 }
 
 export function GuestOnlyRoute() {
+  const location = useLocation();
   const isAuthenticated = useSelector(selectIsAuthenticated);
   const isSessionChecked = useSelector(selectIsSessionChecked);
 
@@ -38,7 +54,7 @@ export function GuestOnlyRoute() {
   }
 
   if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to={getSafeRedirectPath(location.state)} replace />;
   }
 
   return <Outlet />;

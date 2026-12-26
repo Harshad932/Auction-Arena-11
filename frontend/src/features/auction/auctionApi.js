@@ -100,7 +100,6 @@ export const {
   usePlaceAuctionBidMutation,
   useWithdrawFromLotMutation,
   useToggleSkipVoteMutation,
-  useGetMyAuctionSquadQuery,
   usePauseAuctionMutation,
   useResumeAuctionMutation,
   useSkipAuctionCategoryMutation,

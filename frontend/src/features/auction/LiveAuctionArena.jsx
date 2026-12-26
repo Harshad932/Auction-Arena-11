@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { knock, resumeAudio, tone } from './auctionAudio';
+import { cancelAudio, knock, resumeAudio, tone } from './auctionAudio';
 import { tiltCard, turn, untiltCard } from './auctionData';
 import {
   Entrance,
@@ -27,10 +27,7 @@ export default function LiveAuctionArena({
   onCastHostTransferVote,
   onConfirmHostHere,
   onRemoveParticipant,
-  onCloseRoom,
   onLeaveRoom,
-  onExitArena,
-  onProceedToXi,
   busyAction,
   noticeMessage,
 }) {
@@ -282,6 +279,15 @@ export default function LiveAuctionArena({
     window.speechSynthesis.speak(voice);
   }, [paused, phase, seconds, sound]);
 
+  const soundRef = useRef(sound);
+  useEffect(() => {
+    soundRef.current = sound;
+    if (!sound) {
+      cancelAudio();
+      window.speechSynthesis?.cancel?.();
+    }
+  }, [sound]);
+
   // Gavel knock & Sold/Unsold call
   useEffect(() => {
     if (phase !== 'HAMMER' || !currentLot?.id) return undefined;
@@ -290,15 +296,18 @@ export default function LiveAuctionArena({
 
     const sold = currentLot.status === 'SOLD';
     const sayTimer = window.setTimeout(() => {
-      if (!sound || !window.speechSynthesis) return;
+      if (!soundRef.current || !window.speechSynthesis) return;
       const call = new SpeechSynthesisUtterance(sold ? 'Sold!' : 'Unsold.');
       call.lang = 'en-IN';
       window.speechSynthesis.cancel();
       window.speechSynthesis.speak(call);
     }, 900);
-    if (sound) knock(2.4);
-    return () => window.clearTimeout(sayTimer);
-  }, [currentLot?.id, currentLot?.status, phase, sound]);
+    if (soundRef.current) knock(2.4);
+    return () => {
+      window.clearTimeout(sayTimer);
+      cancelAudio();
+    };
+  }, [currentLot?.id, currentLot?.status, phase]);
 
   // Reset offset if rival count drops
   const rivals = useMemo(
@@ -346,7 +355,9 @@ export default function LiveAuctionArena({
     }
   };
 
+  const categorySkipped = Boolean(session?.isCategorySkipped);
   const handleSkipVoteClick = async () => {
+    if (categorySkipped) return;
     setActionError('');
     try {
       await onToggleSkipVote();
@@ -430,9 +441,6 @@ export default function LiveAuctionArena({
         await onSkipCategory();
       } else if (hostAsk.type === 'closeVote') {
         await onInitiateCloseVote?.();
-      } else if (hostAsk.type === 'close') {
-        window.speechSynthesis?.cancel();
-        await onCloseRoom();
       }
       setHostAsk(null);
     } catch (err) {
@@ -656,7 +664,7 @@ export default function LiveAuctionArena({
                 {stateLabel}
               </span>
             ) : null}
-            <h2>{session?.currentBidCrores !== null ? 'Current highest bid' : 'Starting price'}</h2>
+            <h2>{session?.currentBidCrores != null ? 'Current highest bid' : 'Starting price'}</h2>
             <div key={session?.version ?? 0} className="mx-price font-display">
               {`${formatMoneyCr(currentPriceCrores)} CR`}
             </div>
@@ -751,14 +759,25 @@ export default function LiveAuctionArena({
                   type="button"
                   className={`deck-done ${done ? 'on' : ''}`}
                   onClick={handleSkipVoteClick}
-                  disabled={Boolean(busyAction)}
+                  disabled={Boolean(busyAction) || categorySkipped}
+                  title={
+                    categorySkipped
+                      ? 'Category skipped — finishing the current player'
+                      : undefined
+                  }
                 >
-                  {done ? '✓ Category done' : 'Done with category'}
+                  {categorySkipped
+                    ? '⏭ Category skipped'
+                    : done
+                      ? '✓ Category done'
+                      : 'Done with category'}
                 </button>
               </div>
               {actionError ? <p className="bx-err">{actionError}</p> : null}
               <p className="mx-note">
-                {why || '“Done” is only a signal. You can still bid.'}
+                {categorySkipped
+                  ? 'Category skipped — finishing current player.'
+                  : why || '“Done” is only a signal. You can still bid.'}
               </p>
             </div>
           </aside>
@@ -853,6 +872,7 @@ export default function LiveAuctionArena({
             session={session}
             currentLot={currentLot}
             seconds={seconds}
+            ownerHandle={myFranchise?.username}
             hostHandle={hostHandle}
             search={search}
             setSearch={setSearch}
@@ -927,7 +947,7 @@ export default function LiveAuctionArena({
                   ? isHost
                     ? 'Leave this live auction? Host controls will automatically transfer to the next active owner so everyone else can keep playing.'
                     : 'Leave this auction room? If you hold the highest bid, it stays standing unless outbid.'
-                  : `Withdraw from ${player?.lastName || player?.fullName}? You can't bid on this player again.`}
+                  : `Withdraw from ${player?.lastName || player?.fullName || 'this player'}? You can't bid on this player again.`}
               </p>
               {modalError ? <p className="bx-err">{modalError}</p> : null}
               <div className="bx-row">

@@ -97,7 +97,7 @@ function ArenaTotemStage({
 
             return (
               <div
-                key={`${slot.owner}-${slot.id}`}
+                key={slot.userId || `${slot.owner}-${slot.id}`}
                 role="button"
                 tabIndex={0}
                 onClick={() => onSelectIndex(idx)}

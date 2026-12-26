@@ -66,18 +66,6 @@
   border-color: rgba(52, 211, 153, 0.75);
 }
 
-.xi-bench-zone {
-  background: #111927;
-  border: 1.5px dashed #2e3f59;
-  border-radius: 10px;
-  transition: border-color 140ms ease, background-color 140ms ease;
-}
-
-.xi-bench-zone.drag-over {
-  border-color: #60a5fa;
-  background: #142238;
-}
-
 .xi-slot-row {
   background: #152031;
   border: 1px solid #243248;

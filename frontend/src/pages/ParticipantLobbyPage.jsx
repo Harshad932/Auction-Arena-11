@@ -17,7 +17,9 @@ import {
 } from '../features/rooms/components/ArenaHudHeader';
 import ArenaTotemStage from '../features/rooms/components/ArenaTotemStage';
 import AuctionCountdownOverlay from '../features/rooms/components/AuctionCountdownOverlay';
-import { connectSocketWithToken, socket } from '../services/socket/socketClient';
+import NewHostDialog from '../features/rooms/components/NewHostDialog';
+import { connectSocketWithToken } from '../services/socket/socketClient';
+import { copyTextToClipboard } from '../utils/clipboard';
 
 const HEX_TO_KEY = new Map(
   ARENA_COLOR_LIST.map((colour) => [colour.hex.toUpperCase(), colour.key])
@@ -117,6 +119,7 @@ function ParticipantLobbyPage() {
   const [showLeaveModal, setShowLeaveModal] = useState(false);
   const [countdown, setCountdown] = useState(null);
   const [toast, setToast] = useState(null);
+  const [newHostModal, setNewHostModal] = useState(null);
   const toastTimerRef = useRef(null);
   const countdownIntervalRef = useRef(null);
   const isCountingDownRef = useRef(false);
@@ -231,8 +234,13 @@ function ParticipantLobbyPage() {
   }, [activeIndex, slots.length]);
 
   useEffect(() => {
-    if (room?.status === 'LIVE' && room?.roomCode && !isCountingDownRef.current) {
+    if (!room?.roomCode || isCountingDownRef.current) return;
+    if (room.status === 'LIVE' || room.status === 'PAUSED') {
       navigate(`/rooms/${room.roomCode}/auction`, { replace: true });
+    } else if (room.status === 'COMPLETED') {
+      navigate(`/rooms/${room.roomCode}/playing-xi`, { replace: true });
+    } else if (room.status === 'EVALUATING') {
+      navigate(`/rooms/${room.roomCode}/evaluating`, { replace: true });
     }
   }, [navigate, room?.roomCode, room?.status]);
 
@@ -260,6 +268,14 @@ function ParticipantLobbyPage() {
     const handleClosed = () => {
       navigate('/dashboard', { replace: true });
     };
+    const handleHostTransferred = (payload) => {
+      if (currentUser?.id && payload?.newHostUserId === currentUser.id) {
+        setNewHostModal({ reason: payload.reason || 'HOST_LEFT' });
+      } else if (payload?.newHostUsername) {
+        showToast(`@${payload.newHostUsername} is now the room host.`);
+      }
+      refetchRoom();
+    };
 
     if (sock.connected) {
       joinChannel();
@@ -269,6 +285,7 @@ function ParticipantLobbyPage() {
     sock.on('room:auctionStarting', handleAuctionStarting);
     sock.on('room:participantRemoved', handleRemoved);
     sock.on('room:closed', handleClosed);
+    sock.on('room:hostTransferred', handleHostTransferred);
 
     return () => {
       sock.off('connect', joinChannel);
@@ -276,10 +293,11 @@ function ParticipantLobbyPage() {
       sock.off('room:auctionStarting', handleAuctionStarting);
       sock.off('room:participantRemoved', handleRemoved);
       sock.off('room:closed', handleClosed);
+      sock.off('room:hostTransferred', handleHostTransferred);
       sock.emit('room:leave', room.id);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accessToken, room?.id, room?.roomCode, refetchRoom, navigate]);
+  }, [accessToken, currentUser?.id, room?.id, room?.roomCode, refetchRoom, navigate]);
 
   useEffect(() => {
     return () => {
@@ -370,15 +388,12 @@ function ParticipantLobbyPage() {
   };
 
   const handleCopyCode = async () => {
-    try {
-      if (!navigator.clipboard?.writeText) {
-        throw new Error('Clipboard API unavailable');
-      }
-      await navigator.clipboard.writeText(displayRoomCode);
-      showToast(`COPIED TO CLIPBOARD · ${displayRoomCode}`);
-    } catch {
-      showToast(`COPY FAILED — COPY ${displayRoomCode} MANUALLY`);
-    }
+    const copied = await copyTextToClipboard(displayRoomCode);
+    showToast(
+      copied
+        ? `COPIED TO CLIPBOARD · ${displayRoomCode}`
+        : `COPY FAILED — COPY ${displayRoomCode} MANUALLY`
+    );
   };
 
   const handleSelectColor = (colorKey) => {
@@ -741,6 +756,11 @@ function ParticipantLobbyPage() {
       )}
 
       <AuctionCountdownOverlay seconds={countdown} />
+      <NewHostDialog
+        isOpen={Boolean(newHostModal)}
+        reason={newHostModal?.reason}
+        onClose={() => setNewHostModal(null)}
+      />
     </div>
   );
 }

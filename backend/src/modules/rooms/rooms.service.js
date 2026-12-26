@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { prisma } from '../../config/prisma.js';
-import { emitToRoom, emitToUser } from '../../sockets/index.js';
+import { emitToRoom, emitToUser, scheduleHostDisconnectTimer } from '../../sockets/index.js';
 import { AppError } from '../../utils/AppError.js';
 import { formatUserFullName } from '../../utils/userName.js';
 import {
@@ -19,6 +19,7 @@ import { clearAuctionTimer } from '../auction/auction.scheduler.js';
 import {
   acquireAuctionLock,
   clearCloseVoteTx,
+  clearHostVoteTimer,
   clearHostVoteTx,
   handleLiveParticipantRemovalTx,
   initializeAuctionSession,
@@ -392,8 +393,10 @@ export async function getRoomByIdentifier(userId, rawIdentifier) {
 }
 
 export async function acceptJoinRequest(hostUserId, rawIdentifier, requestId) {
-  const updatedRoom = await prisma.$transaction(async (tx) => {
-    const room = await findRoomByIdentifier(tx, rawIdentifier);
+  const { room: updatedRoom, targetUserId } = await prisma.$transaction(async (tx) => {
+    const roomRef = await findRoomByIdentifier(tx, rawIdentifier);
+    await acquireAuctionLock(tx, roomRef.id);
+    const room = await findRoomByIdentifier(tx, roomRef.id);
     ensureRoomHost(room, hostUserId);
 
     if (room.status !== 'WAITING' && room.status !== 'READY') {
@@ -479,19 +482,16 @@ export async function acceptJoinRequest(hostUserId, rawIdentifier, requestId) {
       },
     });
 
-    return tx.room.findUnique({
+    const freshRoom = await tx.room.findUnique({
       where: { id: room.id },
       include: ROOM_FULL_INCLUDE,
     });
+    return { room: freshRoom, targetUserId: request.userId };
   });
 
   const serialized = serializeRoom(updatedRoom, hostUserId);
-  const acceptedRequest = await prisma.roomJoinRequest.findUnique({
-    where: { id: requestId },
-    select: { userId: true },
-  });
-  if (acceptedRequest?.userId) {
-    emitToUser(acceptedRequest.userId, 'room:requestAccepted', {
+  if (targetUserId) {
+    emitToUser(targetUserId, 'room:requestAccepted', {
       roomCode: serialized.roomCode,
       roomName: serialized.roomName,
       roomId: serialized.id,
@@ -502,7 +502,7 @@ export async function acceptJoinRequest(hostUserId, rawIdentifier, requestId) {
 }
 
 export async function rejectJoinRequest(hostUserId, rawIdentifier, requestId) {
-  const updatedRoom = await prisma.$transaction(async (tx) => {
+  const { room: updatedRoom, targetUserId } = await prisma.$transaction(async (tx) => {
     const room = await findRoomByIdentifier(tx, rawIdentifier);
     ensureRoomHost(room, hostUserId);
 
@@ -530,19 +530,16 @@ export async function rejectJoinRequest(hostUserId, rawIdentifier, requestId) {
       },
     });
 
-    return tx.room.findUnique({
+    const freshRoom = await tx.room.findUnique({
       where: { id: room.id },
       include: ROOM_FULL_INCLUDE,
     });
+    return { room: freshRoom, targetUserId: request.userId };
   });
 
   const serialized = serializeRoom(updatedRoom, hostUserId);
-  const rejectedRequest = await prisma.roomJoinRequest.findUnique({
-    where: { id: requestId },
-    select: { userId: true },
-  });
-  if (rejectedRequest?.userId) {
-    emitToUser(rejectedRequest.userId, 'room:requestRejected', {
+  if (targetUserId) {
+    emitToUser(targetUserId, 'room:requestRejected', {
       roomCode: serialized.roomCode,
       roomName: serialized.roomName,
     });
@@ -683,7 +680,9 @@ export async function removeParticipant(hostUserId, rawIdentifier, participantUs
 
 export async function closeRoom(hostUserId, rawIdentifier) {
   const closedRoom = await prisma.$transaction(async (tx) => {
-    const room = await findRoomByIdentifier(tx, rawIdentifier);
+    const roomRef = await findRoomByIdentifier(tx, rawIdentifier);
+    await acquireAuctionLock(tx, roomRef.id);
+    const room = await findRoomByIdentifier(tx, roomRef.id);
     ensureRoomHost(room, hostUserId);
 
     // During LIVE or PAUSED auctions, closing for everyone requires a majority vote (>50% in 30s).
@@ -739,6 +738,7 @@ export async function closeRoom(hostUserId, rawIdentifier) {
   });
 
   clearAuctionTimer(closedRoom.id);
+  clearHostVoteTimer(closedRoom.id);
   emitToRoom(closedRoom.id, 'room:closed', {
     roomCode: closedRoom.roomCode,
     roomName: closedRoom.roomName,
@@ -756,7 +756,9 @@ export async function closeRoom(hostUserId, rawIdentifier) {
 export async function startAuction(hostUserId, rawIdentifier) {
   const startsAt = Date.now() + 3000;
   const startedResult = await prisma.$transaction(async (tx) => {
-    const room = await findRoomByIdentifier(tx, rawIdentifier);
+    const roomRef = await findRoomByIdentifier(tx, rawIdentifier);
+    await acquireAuctionLock(tx, roomRef.id);
+    const room = await findRoomByIdentifier(tx, roomRef.id);
     ensureRoomHost(room, hostUserId);
 
     if (room.status === 'LIVE') {
@@ -805,7 +807,10 @@ export async function startAuction(hostUserId, rawIdentifier) {
   });
 
   const serialized = serializeRoom(startedResult.room, hostUserId);
-  if (startedResult.session && !startedResult.alreadyLive) {
+  if (startedResult.alreadyLive) {
+    return serialized;
+  }
+  if (startedResult.session) {
     scheduleFromSession(
       serialized.id,
       startedResult.session.phaseEndsAt,
@@ -1008,7 +1013,9 @@ export async function cancelJoinRequest(userId, requestId) {
 
 export async function deleteAuctionRoom(hostUserId, rawIdentifier) {
   const closedRoom = await prisma.$transaction(async (tx) => {
-    const room = await findRoomByIdentifier(tx, rawIdentifier);
+    const roomRef = await findRoomByIdentifier(tx, rawIdentifier);
+    await acquireAuctionLock(tx, roomRef.id);
+    const room = await findRoomByIdentifier(tx, roomRef.id);
     ensureRoomHost(room, hostUserId);
 
     // Block unilateral delete during LIVE / PAUSED auctions (requires >50% majority vote).
@@ -1018,6 +1025,10 @@ export async function deleteAuctionRoom(hostUserId, rawIdentifier) {
         'During a live auction, closing the room requires a majority vote (>50% of active owners within 30s). Use Leave Room to transfer host instead.',
         'VOTE_REQUIRED_LIVE'
       );
+    }
+
+    if (room.status === 'CLOSED' || room.status === 'CLEANUP') {
+      return { id: room.id, roomCode: room.roomCode, roomName: room.roomName, deleted: false, alreadyClosed: true };
     }
 
     // Lobby rooms can be deleted immediately; completed/evaluating rooms keep a 30-min cleanupAfter grace window.
@@ -1043,7 +1054,16 @@ export async function deleteAuctionRoom(hostUserId, rawIdentifier) {
     return { id: room.id, roomCode: room.roomCode, roomName: room.roomName, deleted: false };
   });
 
+  if (closedRoom.alreadyClosed) {
+    return {
+      id: closedRoom.id,
+      roomCode: closedRoom.roomCode,
+      roomName: closedRoom.roomName,
+      deleted: false,
+    };
+  }
   clearAuctionTimer(closedRoom.id);
+  clearHostVoteTimer(closedRoom.id);
   emitToRoom(closedRoom.id, 'room:closed', {
     roomCode: closedRoom.roomCode,
     roomName: closedRoom.roomName,
@@ -1088,12 +1108,34 @@ export async function leaveRoom(userId, rawIdentifier) {
     const isLiveOrPaused = room.status === 'LIVE' || room.status === 'PAUSED';
     const isPostAuction = room.status === 'COMPLETED' || room.status === 'EVALUATING';
 
+    let soloClosed = false;
+    let hostVoteCleared = false;
+    let auctionTimerUpdate = null;
+
+    const activeBeforeLeave = isLiveOrPaused
+      ? await tx.roomParticipant.count({
+          where: { roomId: room.id, status: { in: ACTIVE_PARTICIPANT_STATUSES } },
+        })
+      : 0;
+    const willSoloClose = isLiveOrPaused && activeBeforeLeave <= 2;
+
     if (participant.franchise && (room.status === 'WAITING' || room.status === 'READY')) {
       await tx.franchise.delete({
         where: { id: participant.franchise.id },
       });
-    } else if (isLiveOrPaused) {
+    } else if (isLiveOrPaused && !willSoloClose) {
       await handleLiveParticipantRemovalTx(tx, room, userId, room.hostUserId, 'left the room');
+    }
+
+    if (isLiveOrPaused && !willSoloClose) {
+      const sess = await tx.auctionSession.findUnique({
+        where: { roomId: room.id },
+        select: { hostVoteTargetUserId: true },
+      });
+      if (sess?.hostVoteTargetUserId === userId) {
+        await clearHostVoteTx(tx, room.id);
+        hostVoteCleared = true;
+      }
     }
 
     await tx.roomParticipant.update({
@@ -1119,8 +1161,6 @@ export async function leaveRoom(userId, rawIdentifier) {
     });
 
     let newHost = null;
-    let soloClosed = false;
-    let auctionTimerUpdate = null;
 
     if (isLiveOrPaused) {
       // Only 1 player left during a live/paused auction -> immediately close the room!
@@ -1141,11 +1181,23 @@ export async function leaveRoom(userId, rawIdentifier) {
         soloClosed = true;
       } else {
         // Automatic host transfer if the host left while others continue playing.
+        // Prefer connected (ACTIVE) owners over DISCONNECTED ones, then lowest joinOrder.
         if (room.hostUserId === userId) {
-          const successor = remainingActive[0];
+          const sorted = [...remainingActive].sort((a, b) => {
+            const aConn = a.status === 'ACTIVE' ? 0 : 1;
+            const bConn = b.status === 'ACTIVE' ? 0 : 1;
+            if (aConn !== bConn) return aConn - bConn;
+            return a.joinOrder - b.joinOrder;
+          });
+          const successor = sorted[0];
           await tx.room.update({
             where: { id: room.id },
             data: { hostUserId: successor.userId },
+          });
+          await clearHostVoteTx(tx, room.id);
+          await tx.auctionSession.updateMany({
+            where: { roomId: room.id },
+            data: { version: { increment: 1 } },
           });
           newHost = {
             userId: successor.userId,
@@ -1206,6 +1258,7 @@ export async function leaveRoom(userId, rawIdentifier) {
       roomName: room.roomName,
       status: room.status,
       soloClosed,
+      hostVoteCleared,
       newHost,
       auctionTimerUpdate,
     };
@@ -1213,6 +1266,7 @@ export async function leaveRoom(userId, rawIdentifier) {
 
   if (result.soloClosed) {
     clearAuctionTimer(result.id);
+    clearHostVoteTimer(result.id);
     emitToRoom(result.id, 'room:soloClosed', {
       roomCode: result.roomCode,
       roomName: result.roomName,
@@ -1234,11 +1288,16 @@ export async function leaveRoom(userId, rawIdentifier) {
       result.auctionTimerUpdate.phase
     );
   }
+  if (result.hostVoteCleared) {
+    clearHostVoteTimer(result.id);
+  }
   if (result.newHost) {
+    clearHostVoteTimer(result.id);
     emitToRoom(result.id, 'room:hostTransferred', {
       roomCode: result.roomCode,
       newHostUserId: result.newHost.userId,
       newHostUsername: result.newHost.username,
+      reason: 'HOST_LEFT',
     });
   }
   emitToRoom(result.id, 'room:updated', { roomCode: result.roomCode });
@@ -1307,6 +1366,7 @@ export async function transferHost(hostUserId, rawIdentifier, targetUserId) {
       roomId: room.id,
       roomCode: room.roomCode,
       status: room.status,
+      targetStatus: target.status,
       newHost: {
         userId: target.userId,
         username: target.user?.username || 'player',
@@ -1314,6 +1374,10 @@ export async function transferHost(hostUserId, rawIdentifier, targetUserId) {
     };
   });
 
+  clearHostVoteTimer(outcome.roomId);
+  if (outcome.targetStatus === 'DISCONNECTED') {
+    scheduleHostDisconnectTimer(outcome.roomId, outcome.newHost.userId);
+  }
   emitToRoom(outcome.roomId, 'room:hostTransferred', {
     roomCode: outcome.roomCode,
     newHostUserId: outcome.newHost.userId,
@@ -1412,6 +1476,7 @@ export async function autoTransferDisconnectedHost(roomId, disconnectedHostUserI
 
   if (!outcome) return null;
 
+  clearHostVoteTimer(outcome.roomId);
   emitToRoom(outcome.roomId, 'room:hostTransferred', {
     roomCode: outcome.roomCode,
     newHostUserId: outcome.newHost.userId,
@@ -1437,14 +1502,6 @@ export async function saveParticipantFranchise(
     updatedRoom = await prisma.$transaction(async (tx) => {
       const room = await findRoomByIdentifier(tx, rawIdentifier);
 
-      if (room.status !== 'WAITING' && room.status !== 'READY') {
-        throw new AppError(
-          409,
-          'Franchise cannot be modified after the auction has started.',
-          'AUCTION_ALREADY_STARTED'
-        );
-      }
-
       const participant = await tx.roomParticipant.findUnique({
         where: {
           roomId_userId: {
@@ -1457,6 +1514,14 @@ export async function saveParticipantFranchise(
 
       if (!participant || !ACTIVE_PARTICIPANT_STATUSES.includes(participant.status)) {
         throw new AppError(403, 'You are not an active member of this room.', 'NOT_ROOM_MEMBER');
+      }
+
+      if (room.status !== 'WAITING' && room.status !== 'READY') {
+        throw new AppError(
+          409,
+          'Franchise cannot be modified after the auction has started.',
+          'AUCTION_ALREADY_STARTED'
+        );
       }
 
       // First-come, first-served uniqueness check (excluding this participant's own franchise).
@@ -1557,14 +1622,6 @@ export async function setParticipantReady(userId, rawIdentifier, { ready }) {
   const updatedRoom = await prisma.$transaction(async (tx) => {
     const room = await findRoomByIdentifier(tx, rawIdentifier);
 
-    if (room.status !== 'WAITING' && room.status !== 'READY') {
-      throw new AppError(
-        409,
-        'Ready status cannot be changed after the auction has started.',
-        'AUCTION_ALREADY_STARTED'
-      );
-    }
-
     const participant = await tx.roomParticipant.findUnique({
       where: {
         roomId_userId: {
@@ -1577,6 +1634,14 @@ export async function setParticipantReady(userId, rawIdentifier, { ready }) {
 
     if (!participant || !ACTIVE_PARTICIPANT_STATUSES.includes(participant.status)) {
       throw new AppError(403, 'You are not an active member of this room.', 'NOT_ROOM_MEMBER');
+    }
+
+    if (room.status !== 'WAITING' && room.status !== 'READY') {
+      throw new AppError(
+        409,
+        'Ready status cannot be changed after the auction has started.',
+        'AUCTION_ALREADY_STARTED'
+      );
     }
 
     if (ready && !participant.franchise) {

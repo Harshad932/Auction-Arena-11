@@ -75,6 +75,7 @@ export default function SquadDrawer({
   session,
   currentLot,
   seconds,
+  ownerHandle,
   hostHandle,
   search,
   setSearch,
@@ -103,7 +104,12 @@ export default function SquadDrawer({
       })
       .sort((a, b) => {
         if (key === 'name') return a.player.fullName.localeCompare(b.player.fullName) * dir;
-        if (key === 'age') return (a.player.dateOfBirth < b.player.dateOfBirth ? 1 : -1) * dir;
+        if (key === 'age') {
+          const dobA = String(a.player.dateOfBirth || '');
+          const dobB = String(b.player.dateOfBirth || '');
+          if (dobA === dobB) return 0;
+          return (dobA < dobB ? 1 : -1) * dir;
+        }
         return (a.purchasePriceCrores - b.purchasePriceCrores) * dir;
       });
   }, [filter, search, sort, squad]);
@@ -152,7 +158,7 @@ export default function SquadDrawer({
         </span>
         <div>
           <h2 className="font-display">My Squad</h2>
-          <small>{`${myFranchise?.teamName || 'My Franchise'} • @${hostHandle}`}</small>
+          <small>{`${myFranchise?.teamName || 'My Franchise'} • @${ownerHandle || myFranchise?.username || hostHandle}`}</small>
         </div>
         <button
           type="button"

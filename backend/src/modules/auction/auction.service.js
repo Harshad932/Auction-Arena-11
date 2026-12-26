@@ -39,6 +39,7 @@ import {
 } from './auction.constants.js';
 import { clearAuctionTimer, scheduleAuctionTimer } from './auction.scheduler.js';
 import { formatUserFullName } from '../../utils/userName.js';
+import { acquireRoomLock } from '../../utils/roomLock.js';
 
 const SESSION_INCLUDE = {
   room: {
@@ -63,13 +64,8 @@ const SESSION_INCLUDE = {
   },
 };
 
-function roomLockKey(roomId) {
-  const hash = crypto.createHash('sha256').update(`auction:${roomId}`).digest();
-  return hash.readBigInt64BE(0);
-}
-
 export async function acquireAuctionLock(tx, roomId) {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${roomLockKey(roomId)})`;
+  await acquireRoomLock(tx, roomId);
 }
 
 export async function clearCloseVoteTx(tx, roomId) {
@@ -471,6 +467,14 @@ async function buildSerializedState(tx, roomId, viewerUserId) {
       status: 'PENDING',
     },
   });
+  const currentCatSkippedCount = await tx.auctionLot.count({
+    where: {
+      sessionId: session.id,
+      category: session.currentCategory,
+      status: 'SKIPPED',
+    },
+  });
+  const isCategorySkipped = currentCatPendingCount === 0 && currentCatSkippedCount > 0;
   const totalPendingAll = await tx.auctionLot.count({
     where: { sessionId: session.id, status: 'PENDING' },
   });
@@ -638,8 +642,10 @@ async function buildSerializedState(tx, roomId, viewerUserId) {
         skipVotesCount === activeFranchiseCount &&
         currentCatPendingCount > 0 &&
         session.phase !== 'COMPLETED',
+      isCategorySkipped,
       skipCategoryImpact: {
         pendingInCurrentCategory: currentCatPendingCount,
+        skippedInCurrentCategory: currentCatSkippedCount,
         remainingAfterSkip: remainingPendingAfterSkip,
         willDisqualifyTeams,
       },
@@ -1177,6 +1183,30 @@ export async function recoverActiveAuctionTimers() {
   if (activeSessions.length > 0) {
     console.log(`[auction-scheduler] recovered ${activeSessions.length} active auction timer(s)`);
   }
+
+  // Recover active close-room and host-transfer vote timers across server restarts.
+  const activeVoteSessions = await prisma.auctionSession.findMany({
+    where: {
+      OR: [
+        { closeVoteEndsAt: { not: null } },
+        { hostVoteEndsAt: { not: null } },
+      ],
+      room: { status: { in: ['LIVE', 'PAUSED'] } },
+    },
+    select: {
+      roomId: true,
+      closeVoteEndsAt: true,
+      hostVoteEndsAt: true,
+    },
+  });
+  for (const vs of activeVoteSessions) {
+    if (vs.closeVoteEndsAt) {
+      scheduleCloseVoteExpiry(vs.roomId, vs.closeVoteEndsAt.getTime());
+    }
+    if (vs.hostVoteEndsAt) {
+      scheduleHostVoteResolution(vs.roomId, vs.hostVoteEndsAt.getTime());
+    }
+  }
 }
 
 export async function getAuctionState(userId, rawIdentifier) {
@@ -1544,11 +1574,27 @@ export async function toggleSkipVote(userId, rawIdentifier) {
     const franchise = participant.franchise;
     const session = room.auctionSession;
 
-    if (!session || session.phase === 'COMPLETED') {
+    if (!session || session.phase === 'COMPLETED' || (room.status !== 'LIVE' && room.status !== 'PAUSED')) {
       throw new AppError(409, 'Auction is not active.', 'AUCTION_NOT_LIVE');
     }
     if (!franchise) {
       throw new AppError(409, 'Your franchise is not ready.', 'FRANCHISE_REQUIRED');
+    }
+
+    const [pendingInCat, skippedInCat] = await Promise.all([
+      tx.auctionLot.count({
+        where: { sessionId: session.id, category: session.currentCategory, status: 'PENDING' },
+      }),
+      tx.auctionLot.count({
+        where: { sessionId: session.id, category: session.currentCategory, status: 'SKIPPED' },
+      }),
+    ]);
+    if (pendingInCat === 0 && skippedInCat > 0) {
+      throw new AppError(
+        409,
+        'This category has already been skipped. Wait for the current player to finish.',
+        'CATEGORY_ALREADY_SKIPPED'
+      );
     }
 
     const existing = await tx.categorySkipVote.findUnique({
@@ -1631,7 +1677,12 @@ export async function getMySquad(userId, rawIdentifier, { search = '', role = 'A
     const mult = dir === 'asc' ? 1 : -1;
     items.sort((a, b) => {
       if (sort === 'name') return a.player.fullName.localeCompare(b.player.fullName) * mult;
-      if (sort === 'age') return (a.player.dateOfBirth < b.player.dateOfBirth ? 1 : -1) * mult;
+      if (sort === 'age') {
+        const dobA = String(a.player.dateOfBirth || '');
+        const dobB = String(b.player.dateOfBirth || '');
+        if (dobA === dobB) return 0;
+        return (dobA < dobB ? 1 : -1) * mult;
+      }
       return (a.purchasePriceCrores - b.purchasePriceCrores) * mult;
     });
 
@@ -1760,11 +1811,15 @@ export async function skipCategory(hostUserId, rawIdentifier) {
     ensureHost(room, hostUserId);
     const session = room.auctionSession;
 
-    if (!session || session.phase === 'COMPLETED') {
+    if (!session || session.phase === 'COMPLETED' || (room.status !== 'LIVE' && room.status !== 'PAUSED')) {
       throw new AppError(409, 'Auction is not active.', 'AUCTION_NOT_LIVE');
     }
 
-    const activeFranchises = room.participants.filter((p) => p.franchise).map((p) => p.franchise);
+    const withFranchise = room.participants.filter((p) => p.franchise);
+    const connectedFranchises = withFranchise.filter((p) => p.status === 'ACTIVE');
+    const activeFranchises = (connectedFranchises.length > 0 ? connectedFranchises : withFranchise).map(
+      (p) => p.franchise
+    );
     const votes = await tx.categorySkipVote.findMany({
       where: {
         sessionId: session.id,
@@ -1976,6 +2031,7 @@ export async function initiateCloseVote(userId, rawIdentifier) {
 
   if (outcome.closed) {
     clearAuctionTimer(outcome.roomId);
+    clearCloseVoteTimer(outcome.roomId);
     emitToRoom(outcome.roomId, 'room:closed', {
       roomCode: outcome.roomCode,
       roomName: outcome.roomName,
@@ -1984,6 +2040,9 @@ export async function initiateCloseVote(userId, rawIdentifier) {
     return { closed: true };
   }
 
+  if (outcome.endsAt) {
+    scheduleCloseVoteExpiry(outcome.roomId, outcome.endsAt.getTime());
+  }
   broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:closeVoteUpdated', {
     endsAt: outcome.endsAt ? outcome.endsAt.getTime() : null,
   });
@@ -2008,9 +2067,10 @@ export async function castCloseVote(userId, rawIdentifier, approve) {
       throw new AppError(409, 'There is no active close-room vote.', 'NO_ACTIVE_VOTE');
     }
 
-    const activeUserIds = new Set(
-      room.participants.filter((p) => p.franchise).map((p) => p.userId)
-    );
+    const withFranchise = room.participants.filter((p) => p.franchise);
+    const connectedOwners = withFranchise.filter((p) => p.status === 'ACTIVE');
+    const eligibleOwners = connectedOwners.length > 0 ? connectedOwners : withFranchise;
+    const activeUserIds = new Set(eligibleOwners.map((p) => p.userId));
     const yesSet = new Set(
       (session.closeVoteYesUserIds || []).filter((id) => activeUserIds.has(id))
     );
@@ -2113,9 +2173,72 @@ export async function castCloseVote(userId, rawIdentifier, approve) {
   return outcome.state;
 }
 
+const closeVoteTimers = new Map();
+
+export function clearCloseVoteTimer(roomId) {
+  const existing = closeVoteTimers.get(roomId);
+  if (existing) {
+    clearTimeout(existing);
+    closeVoteTimers.delete(roomId);
+  }
+}
+
+async function expireCloseVote(roomId) {
+  const outcome = await prisma.$transaction(async (tx) => {
+    await acquireAuctionLock(tx, roomId);
+    const sess = await tx.auctionSession.findUnique({
+      where: { roomId },
+      include: { room: { select: { id: true, roomCode: true, status: true } } },
+    });
+    if (!sess || !sess.closeVoteEndsAt) return null;
+    const now = await getDbNow(tx);
+    if (sess.closeVoteEndsAt.getTime() > now.getTime()) return null;
+
+    await tx.auctionSession.update({
+      where: { id: sess.id },
+      data: {
+        closeVoteEndsAt: null,
+        closeVoteInitiatedBy: null,
+        closeVoteYesUserIds: [],
+        closeVoteNoUserIds: [],
+        version: { increment: 1 },
+      },
+    });
+    return {
+      roomId: sess.room.id,
+      roomCode: sess.room.roomCode,
+      shouldNotify: sess.room.status === 'LIVE' || sess.room.status === 'PAUSED',
+    };
+  });
+
+  if (outcome?.shouldNotify) {
+    emitToRoom(outcome.roomId, 'auction:closeVoteResult', {
+      roomCode: outcome.roomCode,
+      approved: false,
+      reason: 'EXPIRED',
+    });
+    broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:updated', {});
+  }
+}
+
+function scheduleCloseVoteExpiry(roomId, endsAtMs) {
+  clearCloseVoteTimer(roomId);
+  const delayMs = Math.max(0, endsAtMs - Date.now() + 80);
+  const timer = setTimeout(async () => {
+    closeVoteTimers.delete(roomId);
+    try {
+      await expireCloseVote(roomId);
+    } catch (err) {
+      console.error(`[close-vote] failed expiring vote for room ${roomId}:`, err.message);
+    }
+  }, delayMs);
+  timer.unref?.();
+  closeVoteTimers.set(roomId, timer);
+}
+
 const hostVoteTimers = new Map();
 
-function clearHostVoteTimer(roomId) {
+export function clearHostVoteTimer(roomId) {
   const existing = hostVoteTimers.get(roomId);
   if (existing) {
     clearTimeout(existing);
@@ -2355,7 +2478,11 @@ export async function confirmHostHere(hostUserId, rawIdentifier) {
     ensureHost(room, hostUserId);
 
     const session = room.auctionSession;
-    if (!session || !session.hostVoteEndsAt) {
+    if (!session || (room.status !== 'LIVE' && room.status !== 'PAUSED')) {
+      throw new AppError(409, 'Auction is not active.', 'AUCTION_NOT_LIVE');
+    }
+    const now = await getDbNow(tx);
+    if (!session.hostVoteEndsAt || session.hostVoteEndsAt.getTime() <= now.getTime()) {
       throw new AppError(409, 'There is no active host transfer vote.', 'NO_ACTIVE_HOST_VOTE');
     }
 
@@ -2459,6 +2586,13 @@ export async function removeLiveParticipant(hostUserId, rawIdentifier, targetUse
     await acquireAuctionLock(tx, roomRef.id);
 
     const room = await findRoomForAuction(tx, roomRef.id);
+    if (room.status !== 'LIVE' && room.status !== 'PAUSED') {
+      throw new AppError(
+        409,
+        'Participants can only be removed from the auction while it is live or paused.',
+        'INVALID_ROOM_STATE'
+      );
+    }
     ensureHost(room, hostUserId);
 
     const participant = room.participants.find((p) => p.userId === targetUserId);
@@ -2509,12 +2643,19 @@ export async function removeLiveParticipant(hostUserId, rawIdentifier, targetUse
       };
     }
 
+    let hostVoteCleared = false;
+    if (room.auctionSession?.hostVoteTargetUserId === targetUserId) {
+      await clearHostVoteTx(tx, room.id);
+      hostVoteCleared = true;
+    }
+
     const state = await buildSerializedState(tx, room.id, hostUserId);
     return {
       roomId: room.id,
       roomCode: room.roomCode,
       roomName: room.roomName,
       soloClosed: false,
+      hostVoteCleared,
       updatedTimer,
       state,
     };
@@ -2522,6 +2663,7 @@ export async function removeLiveParticipant(hostUserId, rawIdentifier, targetUse
 
   if (outcome.soloClosed) {
     clearAuctionTimer(outcome.roomId);
+    clearHostVoteTimer(outcome.roomId);
     emitToUser(targetUserId, 'room:participantRemoved', {
       roomCode: outcome.roomCode,
       roomName: outcome.roomName,
@@ -2534,6 +2676,9 @@ export async function removeLiveParticipant(hostUserId, rawIdentifier, targetUse
     return { soloClosed: true };
   }
 
+  if (outcome.hostVoteCleared) {
+    clearHostVoteTimer(outcome.roomId);
+  }
   if (outcome.updatedTimer) {
     scheduleFromSession(
       outcome.roomId,

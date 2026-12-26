@@ -1,35 +1,32 @@
 import { useEffect, useRef } from 'react';
 import { useDispatch } from 'react-redux';
-import { useRefreshSessionMutation } from '../../features/auth/authApi';
-import { clearCredentials, setCredentials } from '../../features/auth/authSlice';
+import { clearCredentials } from '../../features/auth/authSlice';
+import { runSingleRefresh } from '../../services/api/baseApi';
+import { disconnectSocket, setSocketAuthRefresher } from '../../services/socket/socketClient';
 
 function SessionBootstrap({ children }) {
   const dispatch = useDispatch();
-  const [refreshSession] = useRefreshSessionMutation();
   const hasBootstrappedRef = useRef(false);
+
+  useEffect(() => {
+    setSocketAuthRefresher(async () => {
+      const payload = await runSingleRefresh(dispatch);
+      return payload?.accessToken || null;
+    });
+    return () => setSocketAuthRefresher(null);
+  }, [dispatch]);
 
   useEffect(() => {
     if (hasBootstrappedRef.current) return;
     hasBootstrappedRef.current = true;
 
-    refreshSession()
-      .unwrap()
-      .then((res) => {
-        if (res?.data?.accessToken && res?.data?.user) {
-          dispatch(
-            setCredentials({
-              accessToken: res.data.accessToken,
-              user: res.data.user,
-            })
-          );
-        } else {
-          dispatch(clearCredentials());
-        }
-      })
-      .catch(() => {
+    runSingleRefresh(dispatch).then((payload) => {
+      if (!payload?.accessToken || !payload?.user) {
+        disconnectSocket();
         dispatch(clearCredentials());
-      });
-  }, [dispatch, refreshSession]);
+      }
+    });
+  }, [dispatch]);
 
   return children;
 }

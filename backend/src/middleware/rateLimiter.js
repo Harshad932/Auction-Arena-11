@@ -3,10 +3,12 @@ import { getRedisClient } from '../config/redis.js';
 
 const INCREMENT_WITH_EXPIRY = `
   local count = redis.call('INCR', KEYS[1])
-  if count == 1 then
+  local ttl = redis.call('PTTL', KEYS[1])
+  if count == 1 or ttl < 0 then
     redis.call('PEXPIRE', KEYS[1], ARGV[1])
+    ttl = tonumber(ARGV[1])
   end
-  return { count, redis.call('PTTL', KEYS[1]) }
+  return { count, ttl }
 `;
 
 function waitForRedisReady(redis, timeoutMs = 3000) {

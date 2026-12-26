@@ -14,6 +14,7 @@ import squadRoutes from './modules/squad/squad.routes.js';
 
 const app = express();
 
+app.set('trust proxy', env.trustProxy);
 app.use(helmet());
 app.use(
   cors({
@@ -25,7 +26,9 @@ app.use(cookieParser());
 app.use(express.json({ limit: '16kb' }));
 app.use(express.urlencoded({ extended: true, limit: '16kb' }));
 
-if (env.nodeEnv !== 'test') {
+if (env.nodeEnv === 'production') {
+  app.use(morgan('combined'));
+} else if (env.nodeEnv !== 'test') {
   app.use(morgan('dev'));
 }
 
@@ -38,7 +41,7 @@ app.get('/api/v1/health', async (req, res) => {
       data: {
         status: 'OK',
         database: 'connected',
-        environment: env.nodeEnv,
+        ...(env.nodeEnv !== 'production' ? { environment: env.nodeEnv } : {}),
         timestamp: new Date().toISOString(),
       },
     });
@@ -54,7 +57,7 @@ app.get('/api/v1/health', async (req, res) => {
       data: {
         status: 'DEGRADED',
         database: 'disconnected',
-        environment: env.nodeEnv,
+        ...(env.nodeEnv !== 'production' ? { environment: env.nodeEnv } : {}),
         timestamp: new Date().toISOString(),
       },
     });

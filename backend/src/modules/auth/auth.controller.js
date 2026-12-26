@@ -77,7 +77,10 @@ export async function refreshController(req, res, next) {
       },
     });
   } catch (err) {
-    res.clearCookie('refreshToken', getRefreshCookieOptions());
+    // Only clear cookie on auth rejection (401/403), never on transient 500/503 DB errors.
+    if (err?.statusCode === 401 || err?.statusCode === 403) {
+      res.clearCookie('refreshToken', getRefreshCookieOptions());
+    }
     return next(err);
   }
 }

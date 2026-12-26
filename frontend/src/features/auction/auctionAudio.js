@@ -1,4 +1,5 @@
 let audioCtx;
+let activeNodes = [];
 
 export function resumeAudio() {
   if (typeof window === 'undefined' || !window.AudioContext) return;
@@ -6,6 +7,29 @@ export function resumeAudio() {
   if (audioCtx.state !== 'running') {
     audioCtx.resume().catch(() => {});
   }
+}
+
+export function cancelAudio() {
+  for (const node of activeNodes) {
+    try {
+      node.stop();
+    } catch {
+      // Already stopped or never started.
+    }
+    try {
+      node.disconnect();
+    } catch {
+      // Ignore disconnect errors on ended nodes.
+    }
+  }
+  activeNodes = [];
+}
+
+function trackNode(node) {
+  activeNodes.push(node);
+  node.onended = () => {
+    activeNodes = activeNodes.filter((n) => n !== node);
+  };
 }
 
 export function tone(freq, at = 0, length = 0.12, type = 'triangle') {
@@ -20,6 +44,7 @@ export function tone(freq, at = 0, length = 0.12, type = 'triangle') {
   g.gain.setValueAtTime(0.18, t);
   g.gain.exponentialRampToValueAtTime(0.001, t + length);
   o.connect(g).connect(audioCtx.destination);
+  trackNode(o);
   o.start(t);
   o.stop(t + length);
 }
@@ -42,6 +67,7 @@ export function knock(at) {
   band.Q.value = 2;
   g.gain.value = 0.9;
   noise.connect(band).connect(g).connect(audioCtx.destination);
+  trackNode(noise);
   noise.start(t);
   tone(190, at, 0.14, 'sine');
   tone(430, at, 0.07, 'triangle');

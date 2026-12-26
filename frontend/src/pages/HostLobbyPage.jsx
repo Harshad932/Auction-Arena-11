@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { auctionApi } from '../features/auction/auctionApi';
-import { selectAccessToken } from '../features/auth/authSlice';
+import { selectAccessToken, selectCurrentUser } from '../features/auth/authSlice';
 import {
   useAcceptJoinRequestMutation,
   useCloseRoomMutation,
@@ -19,7 +19,9 @@ import {
 } from '../features/rooms/components/ArenaHudHeader';
 import ArenaTotemStage from '../features/rooms/components/ArenaTotemStage';
 import AuctionCountdownOverlay from '../features/rooms/components/AuctionCountdownOverlay';
-import { connectSocketWithToken, socket } from '../services/socket/socketClient';
+import NewHostDialog from '../features/rooms/components/NewHostDialog';
+import { connectSocketWithToken } from '../services/socket/socketClient';
+import { copyTextToClipboard } from '../utils/clipboard';
 
 const HEX_TO_KEY = new Map(
   ARENA_COLOR_LIST.map((colour) => [colour.hex.toUpperCase(), colour.key])
@@ -79,6 +81,7 @@ function HostLobbyPage() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const accessToken = useSelector(selectAccessToken);
+  const currentUser = useSelector(selectCurrentUser);
 
   const {
     data: roomByCodeResponse,
@@ -108,6 +111,7 @@ function HostLobbyPage() {
 
   const [activeIndex, setActiveIndex] = useState(0);
   const [removeTargetIdx, setRemoveTargetIdx] = useState(null);
+  const [newHostModal, setNewHostModal] = useState(null);
   const [showCloseModal, setShowCloseModal] = useState(false);
   const [busyRequestId, setBusyRequestId] = useState(null);
   const [isRemoving, setIsRemoving] = useState(false);
@@ -176,8 +180,13 @@ function HostLobbyPage() {
   }, [activeIndex, slots.length]);
 
   useEffect(() => {
-    if (room?.status === 'LIVE' && room?.roomCode && !isCountingDownRef.current) {
+    if (!room?.roomCode || isCountingDownRef.current) return;
+    if (room.status === 'LIVE' || room.status === 'PAUSED') {
       navigate(`/rooms/${room.roomCode}/auction`, { replace: true });
+    } else if (room.status === 'COMPLETED') {
+      navigate(`/rooms/${room.roomCode}/playing-xi`, { replace: true });
+    } else if (room.status === 'EVALUATING') {
+      navigate(`/rooms/${room.roomCode}/evaluating`, { replace: true });
     }
   }, [navigate, room?.roomCode, room?.status]);
 
@@ -205,6 +214,14 @@ function HostLobbyPage() {
         payload?.startsAt || null
       );
     };
+    const handleHostTransferred = (payload) => {
+      if (currentUser?.id && payload?.newHostUserId === currentUser.id) {
+        setNewHostModal({ reason: payload.reason || 'HOST_LEFT' });
+      } else if (payload?.newHostUsername) {
+        showToast(`@${payload.newHostUsername} is now the room host.`);
+      }
+      refetchRoom();
+    };
 
     if (sock.connected) {
       joinChannel();
@@ -213,16 +230,18 @@ function HostLobbyPage() {
     sock.on('room:updated', handleUpdated);
     sock.on('room:joinRequest', handleJoinRequest);
     sock.on('room:auctionStarting', handleAuctionStarting);
+    sock.on('room:hostTransferred', handleHostTransferred);
 
     return () => {
       sock.off('connect', joinChannel);
       sock.off('room:updated', handleUpdated);
       sock.off('room:joinRequest', handleJoinRequest);
       sock.off('room:auctionStarting', handleAuctionStarting);
+      sock.off('room:hostTransferred', handleHostTransferred);
       sock.emit('room:leave', room.id);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accessToken, room?.id, room?.roomCode, refetchRoom]);
+  }, [accessToken, currentUser?.id, room?.id, room?.roomCode, refetchRoom]);
 
   useEffect(() => {
     return () => {
@@ -306,15 +325,12 @@ function HostLobbyPage() {
   const displayRoomCode = `#${room.roomCode}`;
 
   const handleCopyCode = async () => {
-    try {
-      if (!navigator.clipboard?.writeText) {
-        throw new Error('Clipboard API unavailable');
-      }
-      await navigator.clipboard.writeText(displayRoomCode);
-      showToast(`COPIED TO CLIPBOARD · ${displayRoomCode}`);
-    } catch {
-      showToast(`COPY FAILED — COPY ${displayRoomCode} MANUALLY`);
-    }
+    const copied = await copyTextToClipboard(displayRoomCode);
+    showToast(
+      copied
+        ? `COPIED TO CLIPBOARD · ${displayRoomCode}`
+        : `COPY FAILED — COPY ${displayRoomCode} MANUALLY`
+    );
   };
 
   const handleRequestAction = async (request, action) => {
@@ -680,6 +696,11 @@ function HostLobbyPage() {
       )}
 
       <AuctionCountdownOverlay seconds={countdown} />
+      <NewHostDialog
+        isOpen={Boolean(newHostModal)}
+        reason={newHostModal?.reason}
+        onClose={() => setNewHostModal(null)}
+      />
     </div>
   );
 }

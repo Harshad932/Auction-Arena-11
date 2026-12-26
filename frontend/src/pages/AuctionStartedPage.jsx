@@ -18,9 +18,7 @@ import {
   useWithdrawFromLotMutation,
 } from '../features/auction/auctionApi';
 import LiveAuctionArena from '../features/auction/LiveAuctionArena';
-import { useLeavePostAuctionRoomMutation } from '../features/squad/squadApi';
 import {
-  useDeleteRoomMutation,
   useLeaveRoomMutation,
   useTransferHostMutation,
 } from '../features/rooms/roomsApi';
@@ -56,9 +54,7 @@ function AuctionStartedPage() {
   const [castHostTransferVote] = useCastHostTransferVoteMutation();
   const [confirmHostHere] = useConfirmHostHereMutation();
   const [transferHost] = useTransferHostMutation();
-  const [deleteRoom] = useDeleteRoomMutation();
   const [leaveRoom] = useLeaveRoomMutation();
-  const [leavePostAuction] = useLeavePostAuctionRoomMutation();
 
   const [busyAction, setBusyAction] = useState(null);
   const [liveState, setLiveState] = useState(null);
@@ -180,7 +176,7 @@ function AuctionStartedPage() {
       sock.off('room:soloClosed', handleSoloClosed);
       sock.off('room:closed', handleClosed);
       sock.off('room:participantRemoved', handleRemoved);
-      sock.emit('room:leave', roomId);
+      if (roomId) sock.emit('room:leave', roomId);
     };
   }, [accessToken, activeRoomCode, currentUser?.id, navigate, refetch, roomId]);
 
@@ -303,15 +299,6 @@ function AuctionStartedPage() {
           removeLiveParticipant({ roomIdentifier: activeRoomCode, participantUserId }).unwrap()
         )
       }
-      onCloseRoom={async () => {
-        setBusyAction('close');
-        try {
-          await deleteRoom(activeRoomCode).unwrap();
-          navigate('/dashboard', { replace: true });
-        } finally {
-          setBusyAction(null);
-        }
-      }}
       onLeaveRoom={async () => {
         setBusyAction('leave');
         try {
@@ -321,17 +308,6 @@ function AuctionStartedPage() {
           setBusyAction(null);
         }
       }}
-      onExitArena={async () => {
-        if (auctionState?.room?.status === 'COMPLETED' || auctionState?.room?.status === 'EVALUATING') {
-          try {
-            await leavePostAuction(activeRoomCode).unwrap();
-          } catch {
-            // Proceed to dashboard cleanly
-          }
-        }
-        navigate('/dashboard', { replace: true });
-      }}
-      onProceedToXi={() => navigate(`/rooms/${activeRoomCode}/playing-xi`, { replace: true })}
     />
     <NewHostDialog
       open={Boolean(newHostModal)}

@@ -15,29 +15,46 @@ function mapPrismaError(err) {
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
     switch (err.code) {
       case 'P2002': {
-        const targets = Array.isArray(err.meta?.target) ? err.meta.target : [];
-        const details = [];
-        if (targets.some((t) => String(t).includes('username'))) {
-          details.push({
-            field: 'username',
-            message: 'This username is already taken. Please choose another.',
-          });
+        const rawTarget = err.meta?.target;
+        const targets = Array.isArray(rawTarget)
+          ? rawTarget.map((t) => String(t))
+          : typeof rawTarget === 'string' && rawTarget
+            ? [rawTarget]
+            : [];
+        const isUsername = targets.some((t) => t.toLowerCase().includes('username'));
+        const isEmail = targets.some((t) => t.toLowerCase().includes('email'));
+        if (isUsername || isEmail) {
+          const details = [];
+          if (isUsername) {
+            details.push({
+              field: 'username',
+              message: 'This username is already taken. Please choose another.',
+            });
+          }
+          if (isEmail) {
+            details.push({
+              field: 'email',
+              message: 'An account with this email address already exists.',
+            });
+          }
+          const message =
+            details.length === 1
+              ? details[0].message
+              : 'An account with these details already exists.';
+          return {
+            statusCode: 409,
+            code: 'DUPLICATE_ACCOUNT',
+            message,
+            details,
+          };
         }
-        if (targets.some((t) => String(t).includes('email'))) {
-          details.push({
-            field: 'email',
-            message: 'An account with this email address already exists.',
-          });
-        }
-        const message =
-          details.length === 1
-            ? details[0].message
-            : 'An account with these details already exists.';
+
+        const fieldText = targets.length > 0 ? targets.join(', ') : 'value';
         return {
           statusCode: 409,
-          code: 'DUPLICATE_ACCOUNT',
-          message,
-          details,
+          code: 'DUPLICATE_CONFLICT',
+          message: `A record with this ${fieldText} already exists.`,
+          details: [],
         };
       }
       case 'P2000':
@@ -101,6 +118,17 @@ function mapPrismaError(err) {
 }
 
 export function errorHandler(err, req, res, next) {
+  if (res.headersSent) {
+    return next(err);
+  }
+  if (!err) {
+    return res.status(500).json({
+      success: false,
+      message: 'Internal server error. Please try again later.',
+      error: { code: 'INTERNAL_SERVER_ERROR', details: [] },
+    });
+  }
+
   // Handle malformed JSON request bodies from express.json()
   if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
     return res.status(400).json({

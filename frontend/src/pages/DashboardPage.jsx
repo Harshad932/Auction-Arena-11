@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link, useNavigate } from 'react-router-dom';
 import { useLogoutUserMutation } from '../features/auth/authApi';
@@ -14,6 +14,7 @@ import {
 import CreateRoomModal from '../features/dashboard/CreateRoomModal';
 import ChangePasswordModal from '../features/dashboard/ChangePasswordModal';
 import { connectSocketWithToken, disconnectSocket } from '../services/socket/socketClient';
+import { copyTextToClipboard } from '../utils/clipboard';
 import { baseApi } from '../services/api/baseApi';
 import { useHomepageMotion } from '../hooks/useHomepageMotion';
 
@@ -95,7 +96,7 @@ function DashboardPage() {
   const currentUser = useSelector(selectCurrentUser);
   const accessToken = useSelector(selectAccessToken);
 
-  const [logoutUser] = useLogoutUserMutation();
+  const [logoutUser, { isLoading: isLoggingOut }] = useLogoutUserMutation();
   const [changePassword] = useChangePasswordMutation();
   const [createRoom] = useCreateRoomMutation();
   const [createJoinRequest] = useCreateJoinRequestMutation();
@@ -112,7 +113,7 @@ function DashboardPage() {
 
   const { data: pendingReqResponse, refetch: refetchPendingRequest } = useGetMyPendingJoinRequestQuery(
     undefined,
-    { pollingInterval: 4000 }
+    { pollingInterval: 4000, skip: Boolean(activeRoom) }
   );
   const pendingJoinRequest = pendingReqResponse?.data?.request || null;
 
@@ -140,20 +141,22 @@ function DashboardPage() {
 
   useEffect(() => () => window.clearTimeout(copyTimerRef.current), []);
 
-  // Countdown for live lot snapshot inside #active-room
+  // Countdown for live lot snapshot inside #active-room (keyed on primitive phaseEndsAt so 5s polls don't reset the interval)
+  const snapIsPaused = activeRoom?.liveSnapshot?.isPaused;
+  const snapPhase = activeRoom?.liveSnapshot?.phase;
+  const snapPhaseEndsAt = activeRoom?.liveSnapshot?.phaseEndsAt;
   useEffect(() => {
-    const snap = activeRoom?.liveSnapshot;
-    if (!snap || snap.isPaused || snap.phase !== 'BIDDING' || !snap.phaseEndsAt) {
+    if (snapIsPaused || snapPhase !== 'BIDDING' || !snapPhaseEndsAt) {
       setLiveClockSec(null);
       return undefined;
     }
     const tick = () => {
-      setLiveClockSec(Math.max(0, Math.ceil((snap.phaseEndsAt - Date.now()) / 1000)));
+      setLiveClockSec(Math.max(0, Math.ceil((snapPhaseEndsAt - Date.now()) / 1000)));
     };
     tick();
     const id = window.setInterval(tick, 500);
     return () => window.clearInterval(id);
-  }, [activeRoom?.liveSnapshot]);
+  }, [snapIsPaused, snapPhase, snapPhaseEndsAt]);
 
   useEffect(() => {
     const handleOutsideClick = (event) => {
@@ -226,6 +229,7 @@ function DashboardPage() {
   }, [activeRoom, profile?.id]);
 
   const handleLogout = async () => {
+    if (isLoggingOut) return;
     try {
       await logoutUser().unwrap();
     } catch {
@@ -233,10 +237,13 @@ function DashboardPage() {
     } finally {
       disconnectSocket();
       dispatch(clearCredentials());
-      dispatch(baseApi.util.invalidateTags(['Room', 'User']));
+      dispatch(baseApi.util.resetApiState());
       navigate('/login', { replace: true });
     }
   };
+
+  const closeCreateModal = useCallback(() => setCreateModalOpen(false), []);
+  const closeChangePwModal = useCallback(() => setChangePwModalOpen(false), []);
 
   const handleCreateRoom = async (payload) => {
     const response = await createRoom(payload).unwrap();
@@ -244,6 +251,7 @@ function DashboardPage() {
     if (!createdRoom?.roomCode) {
       throw { data: { message: 'Room was created, but no room code was returned.' } };
     }
+    setRejectedNotice('');
     setCreateModalOpen(false);
     navigate(`/rooms/${createdRoom.roomCode}`);
   };
@@ -306,15 +314,62 @@ function DashboardPage() {
   const handleCopyInviteCode = async () => {
     if (!activeRoom?.roomCode) return;
     const formatted = `#${activeRoom.roomCode}`;
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
-      await navigator.clipboard.writeText(formatted);
-      setCopyStatus(`Copied ${formatted}!`);
-    } catch {
-      setCopyStatus(`Copy failed — ${formatted}`);
-    }
+    const copied = await copyTextToClipboard(formatted);
+    setCopyStatus(copied ? `Copied ${formatted}!` : `Copy failed — ${formatted}`);
     window.clearTimeout(copyTimerRef.current);
     copyTimerRef.current = window.setTimeout(() => setCopyStatus(''), 2200);
+  };
+
+  const handleInviteCodeChange = (event) => {
+    const input = event.target;
+    const next = input.value.toUpperCase();
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    setInviteCode(next);
+    if (rejectedNotice) setRejectedNotice('');
+    if (joinFeedback.message) setJoinFeedback({ message: '', tone: 'secondary' });
+    if (typeof start === 'number' && typeof end === 'number') {
+      window.requestAnimationFrame(() => {
+        if (document.activeElement === input) {
+          input.setSelectionRange(start, end);
+        }
+      });
+    }
+  };
+
+  const handleInviteCodePaste = (event) => {
+    const raw =
+      event.clipboardData?.getData('text/plain') ||
+      event.clipboardData?.getData('text') ||
+      '';
+    if (!raw) return;
+    event.preventDefault();
+    const cleaned = raw.replace(/[\r\n\t]+/g, ' ').trim().toUpperCase();
+    setInviteCode(cleaned);
+    if (rejectedNotice) setRejectedNotice('');
+    if (joinFeedback.message) setJoinFeedback({ message: '', tone: 'secondary' });
+  };
+
+  const handlePasteButtonClick = async () => {
+    if (hasActiveRoom) return;
+    if (navigator.clipboard?.readText) {
+      try {
+        const text = await navigator.clipboard.readText();
+        const cleaned = String(text || '').replace(/[\r\n\t]+/g, ' ').trim().toUpperCase();
+        if (cleaned) {
+          setInviteCode(cleaned);
+          if (rejectedNotice) setRejectedNotice('');
+          setJoinFeedback({ message: '', tone: 'secondary' });
+          return;
+        }
+      } catch {
+        // Fall through to helpful hint on non-HTTPS LAN origins or denied permission.
+      }
+    }
+    setJoinFeedback({
+      message: 'Tap and hold inside the code box, then select Paste.',
+      tone: 'secondary',
+    });
   };
 
   const firstPendingReq =
@@ -447,13 +502,14 @@ function DashboardPage() {
                     <button
                       type="button"
                       role="menuitem"
+                      disabled={isLoggingOut}
                       onClick={handleLogout}
-                      className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-DEFAULT text-left font-body text-label-lg text-error hover:bg-error-container/40 transition-colors"
+                      className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-DEFAULT text-left font-body text-label-lg text-error hover:bg-error-container/40 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <span className="material-symbols-outlined text-title-md" aria-hidden="true">
                         logout
                       </span>
-                      <span>Logout</span>
+                      <span>{isLoggingOut ? 'Logging out...' : 'Logout'}</span>
                     </button>
                   </div>
                 </div>
@@ -613,8 +669,8 @@ function DashboardPage() {
                 </div>
               </div>
 
-              {/* Join Auction Room Card */}
-              <div className="card-3d card-3d-gold rounded-lg bg-surface-container-low/90 backdrop-blur-sm border border-outline-variant/60 p-gutter-lg flex flex-col h-full">
+              {/* Join Auction Room Card (steady non-3D surface so mobile long-press paste works reliably) */}
+              <div className="card-steady-spotlight rounded-lg bg-surface-container-low/90 backdrop-blur-sm border border-secondary/50 p-gutter-lg flex flex-col h-full">
                 <div className="flex items-start justify-between gap-gutter-md mb-3">
                   <div>
                     <span className="font-mono text-mono-sm text-secondary uppercase tracking-widest">
@@ -640,16 +696,37 @@ function DashboardPage() {
                     <label htmlFor="invite-code-input" className="sr-only">
                       Enter invite code
                     </label>
-                    <input
-                      id="invite-code-input"
-                      type="text"
-                      autoComplete="off"
-                      disabled={hasActiveRoom}
-                      value={inviteCode}
-                      onChange={(e) => setInviteCode(e.target.value)}
-                      placeholder="Enter invite code (e.g. #AX-512)"
-                      className="arena-input arena-input-gold w-full px-4 py-3 rounded-DEFAULT border font-mono text-mono-md disabled:opacity-50"
-                    />
+                    <div className="relative z-10 flex items-center">
+                      <input
+                        id="invite-code-input"
+                        type="text"
+                        autoComplete="off"
+                        autoCapitalize="characters"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        enterKeyHint="go"
+                        disabled={hasActiveRoom}
+                        value={inviteCode}
+                        onChange={handleInviteCodeChange}
+                        onPaste={handleInviteCodePaste}
+                        placeholder="Enter invite code (e.g. #AX-512)"
+                        style={{
+                          WebkitUserSelect: 'text',
+                          userSelect: 'text',
+                          touchAction: 'manipulation',
+                        }}
+                        className="arena-input arena-input-gold w-full pl-4 pr-20 py-3 rounded-DEFAULT border font-mono text-mono-md uppercase select-text disabled:opacity-50"
+                      />
+                      <button
+                        type="button"
+                        disabled={hasActiveRoom}
+                        onClick={handlePasteButtonClick}
+                        aria-label="Paste room code"
+                        className="absolute right-2 px-2.5 py-1 rounded-sm bg-surface-container-high border border-secondary/40 text-secondary hover:bg-secondary/20 font-mono text-[11px] uppercase tracking-wider disabled:opacity-40 cursor-pointer"
+                      >
+                        Paste
+                      </button>
+                    </div>
 
                     {!hasActiveRoom && pendingJoinRequest && !rejectedNotice ? (
                       <p className="mt-2 font-body text-label-md text-secondary">
@@ -736,7 +813,7 @@ function DashboardPage() {
                             />
                           ) : (
                             <div className="w-full h-full flex items-center justify-center text-primary font-headline text-headline-md">
-                              {liveSnapshot.playerName.slice(0, 2).toUpperCase()}
+                              {(liveSnapshot.playerName || 'PL').slice(0, 2).toUpperCase()}
                             </div>
                           )}
                           <div className="absolute inset-x-0 bottom-0 bg-surface-container-lowest/90 px-2 py-1 border-t border-primary/40 flex items-center justify-center gap-1">
@@ -1022,13 +1099,13 @@ function DashboardPage() {
 
       <CreateRoomModal
         isOpen={createModalOpen}
-        onClose={() => setCreateModalOpen(false)}
+        onClose={closeCreateModal}
         onCreateRoom={handleCreateRoom}
       />
 
       <ChangePasswordModal
         isOpen={changePwModalOpen}
-        onClose={() => setChangePwModalOpen(false)}
+        onClose={closeChangePwModal}
         onChangePassword={handleChangePassword}
       />
     </div>
