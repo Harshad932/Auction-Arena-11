@@ -87,3 +87,4 @@ auction-arena/
 frontend/public/images/arena/
 frontend/public/players/
 auction_arena_xi_40_players.csv
+backend/prisma/seed-players.js

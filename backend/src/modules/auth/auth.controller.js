@@ -13,10 +13,11 @@ import {
 } from './auth.service.js';
 
 export function getRefreshCookieOptions(maxAge) {
+  const isCrossSite = env.cookieSameSite === 'none';
   return {
     httpOnly: true,
-    secure: env.nodeEnv === 'production',
-    sameSite: 'lax',
+    secure: env.nodeEnv === 'production' || isCrossSite,
+    sameSite: env.cookieSameSite,
     path: '/api/v1/auth',
     ...(typeof maxAge === 'number' ? { maxAge } : {}),
   };

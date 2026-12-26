@@ -33,10 +33,15 @@ function parseTrustProxy(raw, nodeEnv) {
 const nodeEnv = process.env.NODE_ENV || 'production';
 const jwtRefreshExpiresIn = process.env.JWT_REFRESH_EXPIRES_IN || '7d';
 
+const validSameSite = new Set(['lax', 'strict', 'none']);
+const rawSameSite = String(process.env.COOKIE_SAME_SITE || 'lax').trim().toLowerCase();
+const cookieSameSite = validSameSite.has(rawSameSite) ? rawSameSite : 'lax';
+
 export const env = {
   port: Number(process.env.PORT) || 5000,
   nodeEnv,
   trustProxy: parseTrustProxy(process.env.TRUST_PROXY, nodeEnv),
+  cookieSameSite,
   clientUrl: normalizeOriginUrl(process.env.CLIENT_URL || 'http://localhost:5173'),
   databaseUrl: process.env.DATABASE_URL || '',
   redisUrl: process.env.REDIS_URL || 'redis://localhost:6379',
@@ -79,6 +84,9 @@ export function validateStartupEnv() {
   }
   if (!VALID_DURATION_REGEX.test(String(env.jwtRefreshExpiresIn))) {
     issues.push('JWT_REFRESH_EXPIRES_IN must be a duration like "15m", "1h", or "7d".');
+  }
+  if (env.cookieSameSite === 'none' && env.nodeEnv !== 'production') {
+    issues.push('COOKIE_SAME_SITE=none requires NODE_ENV=production (HTTPS secure cookies).');
   }
   if (issues.length > 0) {
     throw new Error(`Invalid environment configuration:\n - ${issues.join('\n - ')}`);
