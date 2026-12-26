@@ -190,7 +190,7 @@ function ParticipantLobbyPage() {
   const readyCount = slots.filter((slot) => slot.ready).length;
   const selectedColorMeta = ARENA_COLORS[selectedColor] || ARENA_COLORS.emerald;
 
-  const beginStartCountdown = (targetRoomCode, seconds = 3, startsAt = null) => {
+  const beginStartCountdown = (targetRoomCode, seconds = 3, startsAt = null, serverNow = null) => {
     if (isCountingDownRef.current) return;
     isCountingDownRef.current = true;
     setShowLeaveModal(false);
@@ -201,7 +201,15 @@ function ParticipantLobbyPage() {
     const bgImg = new Image();
     bgImg.src = '/images/arena/stadium.webp';
 
-    const targetMs = startsAt && startsAt > Date.now() ? startsAt : Date.now() + seconds * 1000;
+    const maxDurationMs = Math.max(1000, Number(seconds || 3) * 1000);
+    const hasServerClock = Number.isFinite(startsAt) && Number.isFinite(serverNow);
+    const remainingFromClock = hasServerClock
+      ? startsAt - serverNow
+      : Number.isFinite(startsAt) && startsAt > Date.now()
+        ? startsAt - Date.now()
+        : maxDurationMs;
+    const clampedRemainingMs = Math.max(0, Math.min(remainingFromClock, maxDurationMs));
+    const targetMs = Date.now() + clampedRemainingMs;
     const tick = () => {
       const remainingMs = targetMs - Date.now();
       if (remainingMs <= 0) {
@@ -259,7 +267,8 @@ function ParticipantLobbyPage() {
       beginStartCountdown(
         payload?.roomCode || room.roomCode,
         payload?.countdownSeconds || 3,
-        payload?.startsAt || null
+        payload?.startsAt ?? null,
+        payload?.serverNow ?? null
       );
     };
     const handleRemoved = () => {
