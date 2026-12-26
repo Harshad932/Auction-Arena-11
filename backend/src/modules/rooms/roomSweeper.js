@@ -17,8 +17,11 @@ import {
 } from './rooms.constants.js';
 
 const SWEEP_INTERVAL_MS = 60 * 1000;
+const SESSION_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
+const REVOKED_SESSION_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 let sweeperInterval = null;
 let sweepInProgress = false;
+let lastSessionPruneAt = 0;
 
 /**
  * Runs on server startup and every 60 seconds:
@@ -27,6 +30,7 @@ let sweepInProgress = false;
  * 3) Expires stale 30-second close-room votes without >50% YES.
  * 4) Closes abandoned lobby / live rooms and releases orphaned ACTIVE memberships
  *    so users are never permanently trapped by the One Active Room index.
+ * 5) Prunes expired refresh sessions and revoked sessions older than 7 days (hourly + startup).
  */
 export async function runRoomSweep() {
   if (sweepInProgress) return;
@@ -301,6 +305,23 @@ export async function runRoomSweep() {
         reason: 'ABANDONED',
       });
       console.log(`[room-sweeper] closed abandoned live room #${room.roomCode}`);
+    }
+
+    // 7) Prune expired refresh sessions and revoked sessions older than 7 days (on startup + hourly).
+    if (now.getTime() - lastSessionPruneAt >= SESSION_PRUNE_INTERVAL_MS) {
+      const revokedCutoff = new Date(now.getTime() - REVOKED_SESSION_RETENTION_MS);
+      const pruned = await prisma.refreshSession.deleteMany({
+        where: {
+          OR: [
+            { expiresAt: { lte: now } },
+            { revokedAt: { not: null, lt: revokedCutoff } },
+          ],
+        },
+      });
+      lastSessionPruneAt = now.getTime();
+      if (pruned.count > 0) {
+        console.log(`[room-sweeper] pruned ${pruned.count} expired/old revoked refresh session(s)`);
+      }
     }
   } catch (err) {
     console.error('[room-sweeper] sweep error:', err.message);

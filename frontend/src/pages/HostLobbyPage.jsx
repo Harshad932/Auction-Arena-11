@@ -668,12 +668,12 @@ function HostLobbyPage() {
         </div>
       )}
 
-      {/* Toast Feedback */}
+      {/* Toast Feedback (top-center so it never covers Incoming Requests in the bottom-right dock) */}
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 chamfer-sm px-4 py-2.5 bg-[#08101E] border border-[#00D4FF] text-[#F8FAFC] font-mono text-[12px] uppercase shadow-2xl"
+          className="fixed top-[72px] left-1/2 -translate-x-1/2 z-50 pointer-events-none chamfer-sm px-4 py-2 bg-[#08101E]/95 backdrop-blur-md border border-[#00D4FF] text-[#F8FAFC] font-mono text-[12px] uppercase shadow-2xl max-w-[calc(100vw-2rem)] text-center whitespace-nowrap overflow-hidden text-ellipsis"
         >
           {toast}
         </div>
