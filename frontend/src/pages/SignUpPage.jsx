@@ -26,6 +26,8 @@ const STRENGTH_LABEL_CLASSES = [
   'text-success',
 ];
 
+const KNOWN_FIELDS = new Set(['firstName', 'lastName', 'username', 'email', 'password', 'confirmPassword']);
+
 const INITIAL_FORM = {
   firstName: '',
   lastName: '',
@@ -122,6 +124,8 @@ function SignUpPage() {
 
     if (!form.password || form.password.length < 8) {
       nextErrors.password = 'Password must be at least 8 characters.';
+    } else if (new TextEncoder().encode(form.password).length > 72) {
+      nextErrors.password = 'Password must be 72 bytes or fewer.';
     }
 
     if (!form.confirmPassword || form.confirmPassword !== form.password) {
@@ -147,18 +151,30 @@ function SignUpPage() {
         confirmPassword: form.confirmPassword,
       }).unwrap();
 
-      navigate('/login');
+      navigate('/login', {
+        state: { successMessage: 'Account created! Please sign in with your credentials.' },
+      });
     } catch (err) {
       const apiDetails = err?.data?.error?.details;
       if (Array.isArray(apiDetails) && apiDetails.length > 0) {
         const mappedFieldErrors = {};
+        const unknownMessages = [];
         apiDetails.forEach((detail) => {
-          if (detail?.field && detail?.message) {
+          if (detail?.field && detail?.message && KNOWN_FIELDS.has(detail.field)) {
             mappedFieldErrors[detail.field] = detail.message;
+          } else if (detail?.message) {
+            unknownMessages.push(detail.message);
           }
         });
         if (Object.keys(mappedFieldErrors).length > 0) {
           setErrors(mappedFieldErrors);
+          if (unknownMessages.length > 0) {
+            setFormError(unknownMessages[0]);
+          }
+          return;
+        }
+        if (unknownMessages.length > 0) {
+          setFormError(unknownMessages[0]);
           return;
         }
       }

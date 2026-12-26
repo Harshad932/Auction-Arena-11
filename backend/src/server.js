@@ -1,6 +1,6 @@
 import http from 'node:http';
 import app from './app.js';
-import { env } from './config/env.js';
+import { env, validateStartupEnv } from './config/env.js';
 import { checkDatabaseConnection, disconnectDatabase } from './config/prisma.js';
 import { closeRedisClient } from './config/redis.js';
 import { getIO, initSocketServer } from './sockets/index.js';
@@ -18,6 +18,13 @@ server.on('error', (err) => {
 });
 
 async function startServer() {
+  try {
+    validateStartupEnv();
+  } catch (err) {
+    console.error(err.message);
+    process.exit(1);
+  }
+
   try {
     await checkDatabaseConnection();
     console.log('PostgreSQL connected successfully');

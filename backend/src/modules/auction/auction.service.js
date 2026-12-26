@@ -1564,7 +1564,7 @@ export async function toggleSkipVote(userId, rawIdentifier) {
     const franchise = participant.franchise;
     const session = room.auctionSession;
 
-    if (!session || session.phase === 'COMPLETED') {
+    if (!session || session.phase === 'COMPLETED' || (room.status !== 'LIVE' && room.status !== 'PAUSED')) {
       throw new AppError(409, 'Auction is not active.', 'AUCTION_NOT_LIVE');
     }
     if (!franchise) {
@@ -1651,7 +1651,12 @@ export async function getMySquad(userId, rawIdentifier, { search = '', role = 'A
     const mult = dir === 'asc' ? 1 : -1;
     items.sort((a, b) => {
       if (sort === 'name') return a.player.fullName.localeCompare(b.player.fullName) * mult;
-      if (sort === 'age') return (a.player.dateOfBirth < b.player.dateOfBirth ? 1 : -1) * mult;
+      if (sort === 'age') {
+        const dobA = String(a.player.dateOfBirth || '');
+        const dobB = String(b.player.dateOfBirth || '');
+        if (dobA === dobB) return 0;
+        return (dobA < dobB ? 1 : -1) * mult;
+      }
       return (a.purchasePriceCrores - b.purchasePriceCrores) * mult;
     });
 
@@ -1780,11 +1785,15 @@ export async function skipCategory(hostUserId, rawIdentifier) {
     ensureHost(room, hostUserId);
     const session = room.auctionSession;
 
-    if (!session || session.phase === 'COMPLETED') {
+    if (!session || session.phase === 'COMPLETED' || (room.status !== 'LIVE' && room.status !== 'PAUSED')) {
       throw new AppError(409, 'Auction is not active.', 'AUCTION_NOT_LIVE');
     }
 
-    const activeFranchises = room.participants.filter((p) => p.franchise).map((p) => p.franchise);
+    const withFranchise = room.participants.filter((p) => p.franchise);
+    const connectedFranchises = withFranchise.filter((p) => p.status === 'ACTIVE');
+    const activeFranchises = (connectedFranchises.length > 0 ? connectedFranchises : withFranchise).map(
+      (p) => p.franchise
+    );
     const votes = await tx.categorySkipVote.findMany({
       where: {
         sessionId: session.id,
@@ -2032,9 +2041,10 @@ export async function castCloseVote(userId, rawIdentifier, approve) {
       throw new AppError(409, 'There is no active close-room vote.', 'NO_ACTIVE_VOTE');
     }
 
-    const activeUserIds = new Set(
-      room.participants.filter((p) => p.franchise).map((p) => p.userId)
-    );
+    const withFranchise = room.participants.filter((p) => p.franchise);
+    const connectedOwners = withFranchise.filter((p) => p.status === 'ACTIVE');
+    const eligibleOwners = connectedOwners.length > 0 ? connectedOwners : withFranchise;
+    const activeUserIds = new Set(eligibleOwners.map((p) => p.userId));
     const yesSet = new Set(
       (session.closeVoteYesUserIds || []).filter((id) => activeUserIds.has(id))
     );
@@ -2442,7 +2452,11 @@ export async function confirmHostHere(hostUserId, rawIdentifier) {
     ensureHost(room, hostUserId);
 
     const session = room.auctionSession;
-    if (!session || !session.hostVoteEndsAt) {
+    if (!session || (room.status !== 'LIVE' && room.status !== 'PAUSED')) {
+      throw new AppError(409, 'Auction is not active.', 'AUCTION_NOT_LIVE');
+    }
+    const now = await getDbNow(tx);
+    if (!session.hostVoteEndsAt || session.hostVoteEndsAt.getTime() <= now.getTime()) {
       throw new AppError(409, 'There is no active host transfer vote.', 'NO_ACTIVE_HOST_VOTE');
     }
 
@@ -2603,12 +2617,19 @@ export async function removeLiveParticipant(hostUserId, rawIdentifier, targetUse
       };
     }
 
+    let hostVoteCleared = false;
+    if (room.auctionSession?.hostVoteTargetUserId === targetUserId) {
+      await clearHostVoteTx(tx, room.id);
+      hostVoteCleared = true;
+    }
+
     const state = await buildSerializedState(tx, room.id, hostUserId);
     return {
       roomId: room.id,
       roomCode: room.roomCode,
       roomName: room.roomName,
       soloClosed: false,
+      hostVoteCleared,
       updatedTimer,
       state,
     };
@@ -2616,6 +2637,7 @@ export async function removeLiveParticipant(hostUserId, rawIdentifier, targetUse
 
   if (outcome.soloClosed) {
     clearAuctionTimer(outcome.roomId);
+    clearHostVoteTimer(outcome.roomId);
     emitToUser(targetUserId, 'room:participantRemoved', {
       roomCode: outcome.roomCode,
       roomName: outcome.roomName,
@@ -2628,6 +2650,9 @@ export async function removeLiveParticipant(hostUserId, rawIdentifier, targetUse
     return { soloClosed: true };
   }
 
+  if (outcome.hostVoteCleared) {
+    clearHostVoteTimer(outcome.roomId);
+  }
   if (outcome.updatedTimer) {
     scheduleFromSession(
       outcome.roomId,

@@ -201,7 +201,7 @@ export default function ChangePasswordModal({ isOpen, onClose, onChangePassword 
           {feedback.message ? (
             <p
               className={`font-body text-label-md ${feedback.isError ? 'text-error' : 'text-success'}`}
-              role="status"
+              role={feedback.isError ? 'alert' : 'status'}
             >
               {feedback.message}
             </p>

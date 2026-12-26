@@ -22,7 +22,7 @@ function clearHostDisconnectTimer(roomId, userId) {
   }
 }
 
-function scheduleHostDisconnectTimer(roomId, userId) {
+export function scheduleHostDisconnectTimer(roomId, userId) {
   clearHostDisconnectTimer(roomId, userId);
   const key = `${roomId}:${userId}`;
   const timer = setTimeout(async () => {
@@ -85,8 +85,8 @@ export function initSocketServer(httpServer) {
       if (!rawToken || typeof rawToken !== 'string') {
         return next(new Error('UNAUTHORIZED'));
       }
-      const payload = jwt.verify(rawToken, env.jwtAccessSecret);
-      if (!payload || payload.type !== 'access' || !payload.sub) {
+      const payload = jwt.verify(rawToken, env.jwtAccessSecret, { algorithms: ['HS256'] });
+      if (!payload || payload.type !== 'access' || !payload.sub || !isUuid(payload.sub)) {
         return next(new Error('UNAUTHORIZED'));
       }
       const user = await prisma.user.findUnique({
@@ -109,9 +109,20 @@ export function initSocketServer(httpServer) {
   io.on('connection', (socket) => {
     const userId = socket.data.userId;
     socket.join(`user:${userId}`);
+    const joinAttempts = [];
 
     socket.on('room:join', async (rawIdentifier, ack) => {
       try {
+        const nowMs = Date.now();
+        while (joinAttempts.length > 0 && nowMs - joinAttempts[0] > 10_000) {
+          joinAttempts.shift();
+        }
+        if (joinAttempts.length >= 10) {
+          ack?.({ ok: false, error: 'Too many room join attempts. Please slow down.' });
+          return;
+        }
+        joinAttempts.push(nowMs);
+
         const normalized = normalizeRoomIdentifier(rawIdentifier);
         if (!normalized) {
           ack?.({ ok: false, error: 'Invalid room identifier.' });
@@ -139,7 +150,7 @@ export function initSocketServer(httpServer) {
           },
         });
 
-        if (!room || (room.hostUserId !== userId && room.participants.length === 0)) {
+        if (!room || room.participants.length === 0) {
           ack?.({ ok: false, error: 'Not authorized for this room.' });
           return;
         }

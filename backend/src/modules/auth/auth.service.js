@@ -6,9 +6,11 @@ import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../utils/AppError.js';
 import { formatUserFullName } from '../../utils/userName.js';
 import { disconnectUserSockets } from '../../sockets/index.js';
+import { isUuid } from '../rooms/rooms.validation.js';
 
 export const BCRYPT_SALT_ROUNDS = 12;
 const DEFAULT_REFRESH_FALLBACK_MS = 7 * 24 * 60 * 60 * 1000;
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync('aa11-timing-equalizer-placeholder', BCRYPT_SALT_ROUNDS);
 
 export function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
@@ -201,6 +203,7 @@ export async function loginUser({ identifier, password }) {
   });
 
   if (!user) {
+    await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
     throw new AppError(401, 'Invalid username/email or password.', 'INVALID_CREDENTIALS');
   }
 
@@ -245,12 +248,12 @@ export async function refreshUserSession(rawRefreshToken) {
 
   let payload;
   try {
-    payload = jwt.verify(rawRefreshToken, env.jwtRefreshSecret);
+    payload = jwt.verify(rawRefreshToken, env.jwtRefreshSecret, { algorithms: ['HS256'] });
   } catch {
     throw new AppError(401, 'Your session has expired. Please sign in again.', 'INVALID_REFRESH_TOKEN');
   }
 
-  if (!payload || payload.type !== 'refresh' || !payload.sub) {
+  if (!payload || payload.type !== 'refresh' || !payload.sub || !isUuid(payload.sub)) {
     throw new AppError(401, 'Invalid authentication session.', 'INVALID_REFRESH_TOKEN');
   }
 

@@ -118,6 +118,17 @@ function mapPrismaError(err) {
 }
 
 export function errorHandler(err, req, res, next) {
+  if (res.headersSent) {
+    return next(err);
+  }
+  if (!err) {
+    return res.status(500).json({
+      success: false,
+      message: 'Internal server error. Please try again later.',
+      error: { code: 'INTERNAL_SERVER_ERROR', details: [] },
+    });
+  }
+
   // Handle malformed JSON request bodies from express.json()
   if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
     return res.status(400).json({

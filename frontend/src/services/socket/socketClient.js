@@ -10,6 +10,31 @@ export const socket = io(socketUrl, {
 });
 
 let currentSocketToken = null;
+let authRefresher = null;
+let isRefreshingSocketToken = false;
+
+export function setSocketAuthRefresher(fn) {
+  authRefresher = typeof fn === 'function' ? fn : null;
+}
+
+socket.on('connect_error', async (err) => {
+  if (err?.message !== 'UNAUTHORIZED' || !authRefresher || isRefreshingSocketToken) return;
+  isRefreshingSocketToken = true;
+  try {
+    const newToken = await authRefresher();
+    if (newToken && newToken !== currentSocketToken) {
+      currentSocketToken = newToken;
+      socket.auth = { token: newToken };
+      socket.connect();
+    } else if (!newToken) {
+      disconnectSocket();
+    }
+  } catch {
+    disconnectSocket();
+  } finally {
+    isRefreshingSocketToken = false;
+  }
+});
 
 export function disconnectSocket() {
   currentSocketToken = null;

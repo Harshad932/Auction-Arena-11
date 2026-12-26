@@ -2,6 +2,7 @@ import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { prisma } from '../config/prisma.js';
 import { AppError } from '../utils/AppError.js';
+import { isUuid } from '../modules/rooms/rooms.validation.js';
 
 export async function authenticate(req, res, next) {
   try {
@@ -25,7 +26,7 @@ export async function authenticate(req, res, next) {
 
     let payload;
     try {
-      payload = jwt.verify(token, env.jwtAccessSecret);
+      payload = jwt.verify(token, env.jwtAccessSecret, { algorithms: ['HS256'] });
     } catch (err) {
       if (err?.name === 'TokenExpiredError') {
         throw new AppError(401, 'Access token expired.', 'TOKEN_EXPIRED');
@@ -33,7 +34,7 @@ export async function authenticate(req, res, next) {
       throw new AppError(401, 'Invalid access token.', 'UNAUTHORIZED');
     }
 
-    if (!payload || payload.type !== 'access' || !payload.sub) {
+    if (!payload || payload.type !== 'access' || !payload.sub || !isUuid(payload.sub)) {
       throw new AppError(401, 'Invalid access token.', 'UNAUTHORIZED');
     }
 

@@ -668,7 +668,7 @@ export default function LiveAuctionArena({
                 {stateLabel}
               </span>
             ) : null}
-            <h2>{session?.currentBidCrores !== null ? 'Current highest bid' : 'Starting price'}</h2>
+            <h2>{session?.currentBidCrores != null ? 'Current highest bid' : 'Starting price'}</h2>
             <div key={session?.version ?? 0} className="mx-price font-display">
               {`${formatMoneyCr(currentPriceCrores)} CR`}
             </div>
@@ -865,6 +865,7 @@ export default function LiveAuctionArena({
             session={session}
             currentLot={currentLot}
             seconds={seconds}
+            ownerHandle={myFranchise?.username}
             hostHandle={hostHandle}
             search={search}
             setSearch={setSearch}
@@ -939,7 +940,7 @@ export default function LiveAuctionArena({
                   ? isHost
                     ? 'Leave this live auction? Host controls will automatically transfer to the next active owner so everyone else can keep playing.'
                     : 'Leave this auction room? If you hold the highest bid, it stays standing unless outbid.'
-                  : `Withdraw from ${player?.lastName || player?.fullName}? You can't bid on this player again.`}
+                  : `Withdraw from ${player?.lastName || player?.fullName || 'this player'}? You can't bid on this player again.`}
               </p>
               {modalError ? <p className="bx-err">{modalError}</p> : null}
               <div className="bx-row">

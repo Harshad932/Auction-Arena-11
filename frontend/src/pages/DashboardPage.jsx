@@ -112,7 +112,7 @@ function DashboardPage() {
 
   const { data: pendingReqResponse, refetch: refetchPendingRequest } = useGetMyPendingJoinRequestQuery(
     undefined,
-    { pollingInterval: 4000 }
+    { pollingInterval: 4000, skip: Boolean(activeRoom) }
   );
   const pendingJoinRequest = pendingReqResponse?.data?.request || null;
 
@@ -140,20 +140,22 @@ function DashboardPage() {
 
   useEffect(() => () => window.clearTimeout(copyTimerRef.current), []);
 
-  // Countdown for live lot snapshot inside #active-room
+  // Countdown for live lot snapshot inside #active-room (keyed on primitive phaseEndsAt so 5s polls don't reset the interval)
+  const snapIsPaused = activeRoom?.liveSnapshot?.isPaused;
+  const snapPhase = activeRoom?.liveSnapshot?.phase;
+  const snapPhaseEndsAt = activeRoom?.liveSnapshot?.phaseEndsAt;
   useEffect(() => {
-    const snap = activeRoom?.liveSnapshot;
-    if (!snap || snap.isPaused || snap.phase !== 'BIDDING' || !snap.phaseEndsAt) {
+    if (snapIsPaused || snapPhase !== 'BIDDING' || !snapPhaseEndsAt) {
       setLiveClockSec(null);
       return undefined;
     }
     const tick = () => {
-      setLiveClockSec(Math.max(0, Math.ceil((snap.phaseEndsAt - Date.now()) / 1000)));
+      setLiveClockSec(Math.max(0, Math.ceil((snapPhaseEndsAt - Date.now()) / 1000)));
     };
     tick();
     const id = window.setInterval(tick, 500);
     return () => window.clearInterval(id);
-  }, [activeRoom?.liveSnapshot]);
+  }, [snapIsPaused, snapPhase, snapPhaseEndsAt]);
 
   useEffect(() => {
     const handleOutsideClick = (event) => {
@@ -248,6 +250,7 @@ function DashboardPage() {
     if (!createdRoom?.roomCode) {
       throw { data: { message: 'Room was created, but no room code was returned.' } };
     }
+    setRejectedNotice('');
     setCreateModalOpen(false);
     navigate(`/rooms/${createdRoom.roomCode}`);
   };
@@ -741,7 +744,7 @@ function DashboardPage() {
                             />
                           ) : (
                             <div className="w-full h-full flex items-center justify-center text-primary font-headline text-headline-md">
-                              {liveSnapshot.playerName.slice(0, 2).toUpperCase()}
+                              {(liveSnapshot.playerName || 'PL').slice(0, 2).toUpperCase()}
                             </div>
                           )}
                           <div className="absolute inset-x-0 bottom-0 bg-surface-container-lowest/90 px-2 py-1 border-t border-primary/40 flex items-center justify-center gap-1">

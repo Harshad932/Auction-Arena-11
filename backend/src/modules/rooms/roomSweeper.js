@@ -1,3 +1,4 @@
+import { env } from '../../config/env.js';
 import { prisma } from '../../config/prisma.js';
 import { emitToRoom } from '../../sockets/index.js';
 import { clearAuctionTimer } from '../auction/auction.scheduler.js';
@@ -20,7 +21,7 @@ import {
 
 const SWEEP_INTERVAL_MS = 60 * 1000;
 const SESSION_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
-const REVOKED_SESSION_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const REVOKED_SESSION_RETENTION_MS = Math.max(env.refreshTtlMs, 7 * 24 * 60 * 60 * 1000);
 let sweeperInterval = null;
 let sweepInProgress = false;
 let lastSessionPruneAt = 0;
@@ -117,6 +118,7 @@ export async function runRoomSweep() {
         ],
       },
       select: { id: true, roomCode: true },
+      orderBy: [{ xiDeadlineAt: 'asc' }, { updatedAt: 'asc' }],
       take: 50,
     });
     for (const roomRef of xiRoomRefs) {

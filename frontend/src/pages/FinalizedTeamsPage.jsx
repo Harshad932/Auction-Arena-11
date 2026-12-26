@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { selectAccessToken, selectCurrentUser } from '../features/auth/authSlice';
@@ -39,6 +39,9 @@ export default function FinalizedTeamsPage() {
   const [hostOpen, setHostOpen] = useState(false);
   const [newHostModal, setNewHostModal] = useState(null);
   const [toast, setToast] = useState(null);
+  const toastTimerRef = useRef(null);
+
+  useEffect(() => () => window.clearTimeout(toastTimerRef.current), []);
 
   useEffect(() => {
     if (!franchises.length) return;
@@ -109,7 +112,8 @@ export default function FinalizedTeamsPage() {
 
   const showToast = (msg) => {
     setToast(msg);
-    window.setTimeout(() => {
+    window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
       setToast((curr) => (curr === msg ? null : curr));
     }, 2800);
   };
@@ -383,7 +387,9 @@ export default function FinalizedTeamsPage() {
                       ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-300'
                       : selectedTeam.status === 'INCOMPLETE'
                         ? 'bg-amber-500/20 border border-amber-400/40 text-amber-300'
-                        : 'bg-sky-500/15 border border-sky-400/35 text-sky-300'
+                        : selectedTeam.status === 'FORFEITED'
+                          ? 'bg-rose-500/20 border border-rose-400/40 text-rose-300'
+                          : 'bg-sky-500/15 border border-sky-400/35 text-sky-300'
                   }`}
                 >
                   {selectedTeam.status === 'INCOMPLETE' ? 'DISQUALIFIED' : selectedTeam.status}

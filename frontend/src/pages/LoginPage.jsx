@@ -39,7 +39,9 @@ function LoginPage() {
   });
   const [showPassword, setShowPassword] = useState(false);
   const [alert, setAlert] = useState('');
-  const [successMessage, setSuccessMessage] = useState('');
+  const [successMessage, setSuccessMessage] = useState(
+    () => (typeof location.state?.successMessage === 'string' ? location.state.successMessage : '')
+  );
 
   const [resetEmail, setResetEmail] = useState('');
   const [resetUsername, setResetUsername] = useState('');

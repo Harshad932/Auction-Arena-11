@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { prisma } from '../../config/prisma.js';
-import { emitToRoom, emitToUser } from '../../sockets/index.js';
+import { emitToRoom, emitToUser, scheduleHostDisconnectTimer } from '../../sockets/index.js';
 import { AppError } from '../../utils/AppError.js';
 import { formatUserFullName } from '../../utils/userName.js';
 import {
@@ -813,7 +813,10 @@ export async function startAuction(hostUserId, rawIdentifier) {
   });
 
   const serialized = serializeRoom(startedResult.room, hostUserId);
-  if (startedResult.session && !startedResult.alreadyLive) {
+  if (startedResult.alreadyLive) {
+    return serialized;
+  }
+  if (startedResult.session) {
     scheduleFromSession(
       serialized.id,
       startedResult.session.phaseEndsAt,
@@ -1030,6 +1033,10 @@ export async function deleteAuctionRoom(hostUserId, rawIdentifier) {
       );
     }
 
+    if (room.status === 'CLOSED' || room.status === 'CLEANUP') {
+      return { id: room.id, roomCode: room.roomCode, roomName: room.roomName, deleted: false, alreadyClosed: true };
+    }
+
     // Lobby rooms can be deleted immediately; completed/evaluating rooms keep a 30-min cleanupAfter grace window.
     if (room.status === 'WAITING' || room.status === 'READY') {
       await tx.room.delete({ where: { id: room.id } });
@@ -1053,6 +1060,14 @@ export async function deleteAuctionRoom(hostUserId, rawIdentifier) {
     return { id: room.id, roomCode: room.roomCode, roomName: room.roomName, deleted: false };
   });
 
+  if (closedRoom.alreadyClosed) {
+    return {
+      id: closedRoom.id,
+      roomCode: closedRoom.roomCode,
+      roomName: closedRoom.roomName,
+      deleted: false,
+    };
+  }
   clearAuctionTimer(closedRoom.id);
   clearHostVoteTimer(closedRoom.id);
   emitToRoom(closedRoom.id, 'room:closed', {
@@ -1099,12 +1114,34 @@ export async function leaveRoom(userId, rawIdentifier) {
     const isLiveOrPaused = room.status === 'LIVE' || room.status === 'PAUSED';
     const isPostAuction = room.status === 'COMPLETED' || room.status === 'EVALUATING';
 
+    let soloClosed = false;
+    let hostVoteCleared = false;
+    let auctionTimerUpdate = null;
+
+    const activeBeforeLeave = isLiveOrPaused
+      ? await tx.roomParticipant.count({
+          where: { roomId: room.id, status: { in: ACTIVE_PARTICIPANT_STATUSES } },
+        })
+      : 0;
+    const willSoloClose = isLiveOrPaused && activeBeforeLeave <= 2;
+
     if (participant.franchise && (room.status === 'WAITING' || room.status === 'READY')) {
       await tx.franchise.delete({
         where: { id: participant.franchise.id },
       });
-    } else if (isLiveOrPaused) {
+    } else if (isLiveOrPaused && !willSoloClose) {
       await handleLiveParticipantRemovalTx(tx, room, userId, room.hostUserId, 'left the room');
+    }
+
+    if (isLiveOrPaused && !willSoloClose) {
+      const sess = await tx.auctionSession.findUnique({
+        where: { roomId: room.id },
+        select: { hostVoteTargetUserId: true },
+      });
+      if (sess?.hostVoteTargetUserId === userId) {
+        await clearHostVoteTx(tx, room.id);
+        hostVoteCleared = true;
+      }
     }
 
     await tx.roomParticipant.update({
@@ -1130,8 +1167,6 @@ export async function leaveRoom(userId, rawIdentifier) {
     });
 
     let newHost = null;
-    let soloClosed = false;
-    let auctionTimerUpdate = null;
 
     if (isLiveOrPaused) {
       // Only 1 player left during a live/paused auction -> immediately close the room!
@@ -1229,6 +1264,7 @@ export async function leaveRoom(userId, rawIdentifier) {
       roomName: room.roomName,
       status: room.status,
       soloClosed,
+      hostVoteCleared,
       newHost,
       auctionTimerUpdate,
     };
@@ -1258,12 +1294,16 @@ export async function leaveRoom(userId, rawIdentifier) {
       result.auctionTimerUpdate.phase
     );
   }
+  if (result.hostVoteCleared) {
+    clearHostVoteTimer(result.id);
+  }
   if (result.newHost) {
     clearHostVoteTimer(result.id);
     emitToRoom(result.id, 'room:hostTransferred', {
       roomCode: result.roomCode,
       newHostUserId: result.newHost.userId,
       newHostUsername: result.newHost.username,
+      reason: 'HOST_LEFT',
     });
   }
   emitToRoom(result.id, 'room:updated', { roomCode: result.roomCode });
@@ -1332,6 +1372,7 @@ export async function transferHost(hostUserId, rawIdentifier, targetUserId) {
       roomId: room.id,
       roomCode: room.roomCode,
       status: room.status,
+      targetStatus: target.status,
       newHost: {
         userId: target.userId,
         username: target.user?.username || 'player',
@@ -1340,6 +1381,9 @@ export async function transferHost(hostUserId, rawIdentifier, targetUserId) {
   });
 
   clearHostVoteTimer(outcome.roomId);
+  if (outcome.targetStatus === 'DISCONNECTED') {
+    scheduleHostDisconnectTimer(outcome.roomId, outcome.newHost.userId);
+  }
   emitToRoom(outcome.roomId, 'room:hostTransferred', {
     roomCode: outcome.roomCode,
     newHostUserId: outcome.newHost.userId,
@@ -1464,14 +1508,6 @@ export async function saveParticipantFranchise(
     updatedRoom = await prisma.$transaction(async (tx) => {
       const room = await findRoomByIdentifier(tx, rawIdentifier);
 
-      if (room.status !== 'WAITING' && room.status !== 'READY') {
-        throw new AppError(
-          409,
-          'Franchise cannot be modified after the auction has started.',
-          'AUCTION_ALREADY_STARTED'
-        );
-      }
-
       const participant = await tx.roomParticipant.findUnique({
         where: {
           roomId_userId: {
@@ -1484,6 +1520,14 @@ export async function saveParticipantFranchise(
 
       if (!participant || !ACTIVE_PARTICIPANT_STATUSES.includes(participant.status)) {
         throw new AppError(403, 'You are not an active member of this room.', 'NOT_ROOM_MEMBER');
+      }
+
+      if (room.status !== 'WAITING' && room.status !== 'READY') {
+        throw new AppError(
+          409,
+          'Franchise cannot be modified after the auction has started.',
+          'AUCTION_ALREADY_STARTED'
+        );
       }
 
       // First-come, first-served uniqueness check (excluding this participant's own franchise).
@@ -1584,14 +1628,6 @@ export async function setParticipantReady(userId, rawIdentifier, { ready }) {
   const updatedRoom = await prisma.$transaction(async (tx) => {
     const room = await findRoomByIdentifier(tx, rawIdentifier);
 
-    if (room.status !== 'WAITING' && room.status !== 'READY') {
-      throw new AppError(
-        409,
-        'Ready status cannot be changed after the auction has started.',
-        'AUCTION_ALREADY_STARTED'
-      );
-    }
-
     const participant = await tx.roomParticipant.findUnique({
       where: {
         roomId_userId: {
@@ -1604,6 +1640,14 @@ export async function setParticipantReady(userId, rawIdentifier, { ready }) {
 
     if (!participant || !ACTIVE_PARTICIPANT_STATUSES.includes(participant.status)) {
       throw new AppError(403, 'You are not an active member of this room.', 'NOT_ROOM_MEMBER');
+    }
+
+    if (room.status !== 'WAITING' && room.status !== 'READY') {
+      throw new AppError(
+        409,
+        'Ready status cannot be changed after the auction has started.',
+        'AUCTION_ALREADY_STARTED'
+      );
     }
 
     if (ready && !participant.franchise) {
