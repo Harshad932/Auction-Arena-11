@@ -134,15 +134,19 @@ export default function SquadHostControlsDrawer({
               const badgeText =
                 f.status === 'LOCKED'
                   ? 'LOCKED'
-                  : f.status === 'INCOMPLETE'
-                    ? 'DQ'
-                    : 'SELECTING';
+                  : f.status === 'FORFEITED'
+                    ? 'AFK'
+                    : f.status === 'INCOMPLETE'
+                      ? 'DQ'
+                      : 'SELECTING';
               const badgeColor =
                 f.status === 'LOCKED'
                   ? 'text-emerald-300'
-                  : f.status === 'INCOMPLETE'
-                    ? 'text-amber-300'
-                    : 'text-sky-300';
+                  : f.status === 'FORFEITED'
+                    ? 'text-rose-300'
+                    : f.status === 'INCOMPLETE'
+                      ? 'text-amber-300'
+                      : 'text-sky-300';
               return (
                 <div
                   key={f.id}

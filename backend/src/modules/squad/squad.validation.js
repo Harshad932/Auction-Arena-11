@@ -60,3 +60,18 @@ export function validateLockPlayingXiInput(body) {
     wicketkeeperSquadPlayerId: wicketkeeperId,
   };
 }
+
+export function validateSaveDraftInput(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw new AppError(400, 'Request body must be a valid JSON object.', 'VALIDATION_ERROR');
+  }
+  const rawSlots = Array.isArray(body.slots) ? body.slots.slice(0, 11) : [];
+  const slots = rawSlots.map((id) => (typeof id === 'string' && isUuid(id) ? id.trim() : null));
+  const sanitizeId = (val) => (typeof val === 'string' && isUuid(val) ? val.trim() : null);
+  return {
+    slots,
+    captainSquadPlayerId: sanitizeId(body.captainSquadPlayerId),
+    viceCaptainSquadPlayerId: sanitizeId(body.viceCaptainSquadPlayerId),
+    wicketkeeperSquadPlayerId: sanitizeId(body.wicketkeeperSquadPlayerId),
+  };
+}

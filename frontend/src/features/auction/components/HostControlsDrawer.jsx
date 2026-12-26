@@ -73,13 +73,19 @@ export default function HostControlsDrawer({
         <button
           type="button"
           className="hp-skipbtn"
-          onClick={() =>
+          onClick={() => {
+            const impact = session?.skipCategoryImpact;
+            const atRisk = impact?.willDisqualifyTeams || [];
+            const warningText =
+              atRisk.length > 0
+                ? ` Warning: skipping leaves ${atRisk.map((t) => `${t.abbreviation} (${t.squadCount}→max ${t.maxPossibleAfterSkip})`).join(', ')} mathematically unable to reach 15 players!`
+                : '';
             askHost({
               type: 'skip',
-              text: `Skip the ${session?.currentCategoryLabel || 'current'} category?`,
-              yes: 'Skip',
-            })
-          }
+              text: `Skip ${impact?.pendingInCurrentCategory ?? 'remaining'} pending player(s) in ${session?.currentCategoryLabel || 'current'}? The current player will finish normally.${warningText}`,
+              yes: 'Skip remaining',
+            });
+          }}
           disabled={!canSkip || Boolean(busyAction)}
         >
           ⏭ Skip category
@@ -113,7 +119,7 @@ export default function HostControlsDrawer({
                   askHost({
                     type: 'remove',
                     userId: f.userId,
-                    text: `Remove ${f.teamName} (@${f.username}) from the room?${f.isLeading ? ' Their highest bid will be cancelled.' : ''}`,
+                    text: `Remove ${f.teamName} (@${f.username}) from the room?${f.isLeading ? ' Their highest bid will remain standing unless outbid.' : ''}`,
                     yes: 'Remove',
                   })
                 }
@@ -127,16 +133,16 @@ export default function HostControlsDrawer({
       <button
         type="button"
         className="hp-end"
-        disabled={Boolean(busyAction)}
+        disabled={Boolean(busyAction) || Boolean(session?.closeVote?.active)}
         onClick={() =>
           askHost({
-            type: 'close',
-            text: 'Close this room permanently? The auction session will end.',
-            yes: 'Close room',
+            type: 'closeVote',
+            text: 'Start a 30-second majority vote (>50% of active owners must agree) to close this live auction for everyone?',
+            yes: 'Start Vote',
           })
         }
       >
-        ⏻ Close room
+        {session?.closeVote?.active ? 'Vote in progress...' : '⏻ Start Close Vote (30s)'}
       </button>
     </aside>
   );

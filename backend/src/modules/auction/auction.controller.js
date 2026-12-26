@@ -1,7 +1,9 @@
 import { validateUuidParam } from '../rooms/rooms.validation.js';
 import {
+  castCloseVote,
   getAuctionState,
   getMySquad,
+  initiateCloseVote,
   pauseAuction,
   placeBid,
   removeLiveParticipant,
@@ -123,7 +125,36 @@ export async function removeLiveParticipantController(req, res, next) {
     const state = await removeLiveParticipant(req.user.id, req.params.roomIdentifier, targetUserId);
     res.status(200).json({
       success: true,
-      message: 'Participant removed from the auction.',
+      message: state?.soloClosed
+        ? 'Only one player remained — room closed.'
+        : 'Participant removed from the auction.',
+      data: state,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function initiateCloseVoteController(req, res, next) {
+  try {
+    const state = await initiateCloseVote(req.user.id, req.params.roomIdentifier);
+    res.status(200).json({
+      success: true,
+      message: state?.closed ? 'Room closed by vote.' : 'Close-room vote started (30s).',
+      data: state,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function castCloseVoteController(req, res, next) {
+  try {
+    const approve = Boolean(req.body?.approve);
+    const state = await castCloseVote(req.user.id, req.params.roomIdentifier, approve);
+    res.status(200).json({
+      success: true,
+      message: state?.closed ? 'Majority reached — room closed.' : 'Vote recorded.',
       data: state,
     });
   } catch (err) {

@@ -10,6 +10,7 @@ import {
   DEFAULT_MAX_PARTICIPANTS,
   DEFAULT_MIN_PARTICIPANTS,
   INITIAL_PURSE_RUPEES,
+  ROOM_CLEANUP_GRACE_MS,
 } from './rooms.constants.js';
 import { isUuid, normalizeRoomIdentifier } from './rooms.validation.js';
 import { clearAuctionTimer } from '../auction/auction.scheduler.js';
@@ -503,16 +504,17 @@ export async function rejectJoinRequest(hostUserId, rawIdentifier, requestId) {
 }
 
 export async function removeParticipant(hostUserId, rawIdentifier, participantUserId) {
-  const updatedRoom = await prisma.$transaction(async (tx) => {
+  const outcome = await prisma.$transaction(async (tx) => {
     const room = await findRoomByIdentifier(tx, rawIdentifier);
     ensureRoomHost(room, hostUserId);
 
-    if (room.status === 'CLOSED' || room.status === 'COMPLETED' || room.status === 'CLEANUP') {
+    // Allow host to remove participants during WAITING, READY, LIVE, PAUSED, COMPLETED (Selecting XI / Finalized), and EVALUATING.
+    if (room.status === 'CLOSED' || room.status === 'CLEANUP') {
       throw new AppError(409, 'This room is already closed.', 'ROOM_CLOSED');
     }
 
     if (participantUserId === hostUserId) {
-      throw new AppError(400, 'Host cannot remove themselves. Use Close Room instead.', 'CANNOT_REMOVE_HOST');
+      throw new AppError(400, 'Host cannot remove themselves. Use Leave Room or Close Room instead.', 'CANNOT_REMOVE_HOST');
     }
 
     const participant = await tx.roomParticipant.findUnique({
@@ -536,7 +538,13 @@ export async function removeParticipant(hostUserId, rawIdentifier, participantUs
         where: { id: participant.franchise.id },
       });
     } else if (room.status === 'LIVE' || room.status === 'PAUSED') {
-      auctionTimerUpdate = await handleLiveParticipantRemovalTx(tx, room, participantUserId, hostUserId);
+      auctionTimerUpdate = await handleLiveParticipantRemovalTx(
+        tx,
+        room,
+        participantUserId,
+        hostUserId,
+        'was removed from the room'
+      );
     }
 
     await tx.roomParticipant.update({
@@ -548,20 +556,59 @@ export async function removeParticipant(hostUserId, rawIdentifier, participantUs
       },
     });
 
+    // If only 1 active player remains during a live/paused auction, immediately close the room.
+    if (room.status === 'LIVE' || room.status === 'PAUSED') {
+      const remainingActive = room.participants.filter((p) => p.userId !== participantUserId);
+      if (remainingActive.length <= 1) {
+        const now = new Date();
+        await tx.roomParticipant.updateMany({
+          where: { roomId: room.id, status: { in: ACTIVE_PARTICIPANT_STATUSES } },
+          data: { status: 'LEFT', ready: false, leftPostAuctionAt: now },
+        });
+        await tx.room.update({
+          where: { id: room.id },
+          data: {
+            status: 'CLOSED',
+            completedAt: now,
+            cleanupAfter: new Date(now.getTime() + ROOM_CLEANUP_GRACE_MS),
+          },
+        });
+        const closedRef = await tx.room.findUnique({
+          where: { id: room.id },
+          include: ROOM_FULL_INCLUDE,
+        });
+        return { room: closedRef, soloClosed: true, auctionTimerUpdate: null };
+      }
+    }
+
     const refreshed = await tx.room.findUnique({
       where: { id: room.id },
       include: ROOM_FULL_INCLUDE,
     });
-    return { room: refreshed, auctionTimerUpdate };
+    return { room: refreshed, soloClosed: false, auctionTimerUpdate };
   });
 
-  const serialized = serializeRoom(updatedRoom.room, hostUserId);
-  if (updatedRoom.auctionTimerUpdate) {
+  const serialized = serializeRoom(outcome.room, hostUserId);
+  if (outcome.soloClosed) {
+    clearAuctionTimer(serialized.id);
+    emitToUser(participantUserId, 'room:participantRemoved', {
+      roomCode: serialized.roomCode,
+      roomName: serialized.roomName,
+    });
+    emitToRoom(serialized.id, 'room:soloClosed', {
+      roomCode: serialized.roomCode,
+      roomName: serialized.roomName,
+      message: 'All other players left the auction. This room is now closed.',
+    });
+    return { ...serialized, soloClosed: true };
+  }
+
+  if (outcome.auctionTimerUpdate) {
     scheduleFromSession(
       serialized.id,
-      updatedRoom.auctionTimerUpdate.phaseEndsAt,
-      updatedRoom.auctionTimerUpdate.isPaused,
-      updatedRoom.auctionTimerUpdate.phase
+      outcome.auctionTimerUpdate.phaseEndsAt,
+      outcome.auctionTimerUpdate.isPaused,
+      outcome.auctionTimerUpdate.phase
     );
   }
   emitToUser(participantUserId, 'room:participantRemoved', {
@@ -569,9 +616,9 @@ export async function removeParticipant(hostUserId, rawIdentifier, participantUs
     roomName: serialized.roomName,
   });
   emitToRoom(serialized.id, 'room:updated', { roomCode: serialized.roomCode });
-  if (updatedRoom.room.status === 'LIVE' || updatedRoom.room.status === 'PAUSED') {
+  if (outcome.room.status === 'LIVE' || outcome.room.status === 'PAUSED') {
     emitToRoom(serialized.id, 'auction:updated', { roomCode: serialized.roomCode, timestamp: Date.now() });
-  } else if (updatedRoom.room.status === 'COMPLETED' || updatedRoom.room.status === 'EVALUATING') {
+  } else if (outcome.room.status === 'COMPLETED' || outcome.room.status === 'EVALUATING') {
     emitToRoom(serialized.id, 'squad:updated', { roomCode: serialized.roomCode, timestamp: Date.now() });
   }
   return serialized;
@@ -582,7 +629,16 @@ export async function closeRoom(hostUserId, rawIdentifier) {
     const room = await findRoomByIdentifier(tx, rawIdentifier);
     ensureRoomHost(room, hostUserId);
 
-    if (room.status === 'CLOSED' || room.status === 'COMPLETED' || room.status === 'CLEANUP') {
+    // During LIVE or PAUSED auctions, closing for everyone requires a majority vote (>50% in 30s).
+    if (room.status === 'LIVE' || room.status === 'PAUSED') {
+      throw new AppError(
+        409,
+        'During a live auction, closing the room requires a majority vote (>50% of active owners within 30s). Use Leave Room to transfer host instead.',
+        'VOTE_REQUIRED_LIVE'
+      );
+    }
+
+    if (room.status === 'CLOSED' || room.status === 'CLEANUP') {
       return room;
     }
 
@@ -608,6 +664,7 @@ export async function closeRoom(hostUserId, rawIdentifier) {
       data: {
         status: 'LEFT',
         ready: false,
+        leftPostAuctionAt: now,
       },
     });
 
@@ -615,7 +672,8 @@ export async function closeRoom(hostUserId, rawIdentifier) {
       where: { id: room.id },
       data: {
         status: 'CLOSED',
-        completedAt: now,
+        completedAt: room.completedAt || now,
+        cleanupAfter: new Date(now.getTime() + ROOM_CLEANUP_GRACE_MS),
       },
       include: ROOM_FULL_INCLUDE,
     });
@@ -890,40 +948,61 @@ export async function cancelJoinRequest(userId, requestId) {
 }
 
 export async function deleteAuctionRoom(hostUserId, rawIdentifier) {
-  const deletedRoom = await prisma.$transaction(async (tx) => {
+  const closedRoom = await prisma.$transaction(async (tx) => {
     const room = await findRoomByIdentifier(tx, rawIdentifier);
     ensureRoomHost(room, hostUserId);
 
-    // Cascade deletes participants, join requests, and franchises so everyone is removed cleanly.
-    await tx.room.delete({
-      where: { id: room.id },
+    // Block unilateral delete during LIVE / PAUSED auctions (requires >50% majority vote).
+    if (room.status === 'LIVE' || room.status === 'PAUSED') {
+      throw new AppError(
+        409,
+        'During a live auction, closing the room requires a majority vote (>50% of active owners within 30s). Use Leave Room to transfer host instead.',
+        'VOTE_REQUIRED_LIVE'
+      );
+    }
+
+    // Lobby rooms can be deleted immediately; completed/evaluating rooms keep a 30-min cleanupAfter grace window.
+    if (room.status === 'WAITING' || room.status === 'READY') {
+      await tx.room.delete({ where: { id: room.id } });
+      return { id: room.id, roomCode: room.roomCode, roomName: room.roomName, deleted: true };
+    }
+
+    const now = new Date();
+    await tx.roomParticipant.updateMany({
+      where: { roomId: room.id, status: { in: ACTIVE_PARTICIPANT_STATUSES } },
+      data: { status: 'LEFT', ready: false, leftPostAuctionAt: now },
     });
-
-    return {
-      id: room.id,
-      roomCode: room.roomCode,
-      roomName: room.roomName,
-    };
+    await tx.room.update({
+      where: { id: room.id },
+      data: {
+        status: 'CLOSED',
+        completedAt: room.completedAt || now,
+        cleanupAfter: new Date(now.getTime() + ROOM_CLEANUP_GRACE_MS),
+      },
+    });
+    return { id: room.id, roomCode: room.roomCode, roomName: room.roomName, deleted: false };
   });
 
-  clearAuctionTimer(deletedRoom.id);
-  emitToRoom(deletedRoom.id, 'room:closed', {
-    roomCode: deletedRoom.roomCode,
-    roomName: deletedRoom.roomName,
-    deleted: true,
+  clearAuctionTimer(closedRoom.id);
+  emitToRoom(closedRoom.id, 'room:closed', {
+    roomCode: closedRoom.roomCode,
+    roomName: closedRoom.roomName,
+    deleted: closedRoom.deleted,
   });
 
-  return deletedRoom;
+  return closedRoom;
 }
 
 export async function leaveRoom(userId, rawIdentifier) {
   const result = await prisma.$transaction(async (tx) => {
     const room = await findRoomByIdentifier(tx, rawIdentifier);
 
-    if (room.hostUserId === userId) {
+    // In lobby (WAITING/READY), host must use Close Room.
+    // During LIVE/PAUSED, host CAN leave -> host role transfers automatically!
+    if (room.hostUserId === userId && (room.status === 'WAITING' || room.status === 'READY')) {
       throw new AppError(
         400,
-        'The host cannot leave using Leave Room. Use Close Room instead.',
+        'The host cannot leave the lobby using Leave Room. Use Close Room instead.',
         'HOST_CANNOT_LEAVE'
       );
     }
@@ -942,10 +1021,16 @@ export async function leaveRoom(userId, rawIdentifier) {
       throw new AppError(404, 'You are not an active participant in this room.', 'NOT_ROOM_MEMBER');
     }
 
+    const now = new Date();
+    const isLiveOrPaused = room.status === 'LIVE' || room.status === 'PAUSED';
+    const isPostAuction = room.status === 'COMPLETED' || room.status === 'EVALUATING';
+
     if (participant.franchise && (room.status === 'WAITING' || room.status === 'READY')) {
       await tx.franchise.delete({
         where: { id: participant.franchise.id },
       });
+    } else if (isLiveOrPaused) {
+      await handleLiveParticipantRemovalTx(tx, room, userId, room.hostUserId, 'left the room');
     }
 
     await tx.roomParticipant.update({
@@ -953,14 +1038,120 @@ export async function leaveRoom(userId, rawIdentifier) {
       data: {
         status: 'LEFT',
         ready: false,
+        leftPostAuctionAt: isPostAuction ? participant.leftPostAuctionAt || now : null,
       },
     });
 
-    return { id: room.id, roomCode: room.roomCode, roomName: room.roomName };
+    const remainingActive = room.participants
+      .filter((p) => p.userId !== userId && ACTIVE_PARTICIPANT_STATUSES.includes(p.status))
+      .sort((a, b) => a.joinOrder - b.joinOrder);
+
+    let newHost = null;
+    let soloClosed = false;
+    let auctionTimerUpdate = null;
+
+    if (isLiveOrPaused) {
+      // Only 1 player left during a live/paused auction -> immediately close the room!
+      if (remainingActive.length <= 1) {
+        await tx.roomParticipant.updateMany({
+          where: { roomId: room.id, status: { in: ACTIVE_PARTICIPANT_STATUSES } },
+          data: { status: 'LEFT', ready: false, leftPostAuctionAt: now },
+        });
+        await tx.room.update({
+          where: { id: room.id },
+          data: {
+            status: 'CLOSED',
+            completedAt: now,
+            cleanupAfter: new Date(now.getTime() + ROOM_CLEANUP_GRACE_MS),
+          },
+        });
+        soloClosed = true;
+      } else {
+        // Automatic host transfer if the host left while others continue playing.
+        if (room.hostUserId === userId) {
+          const successor = remainingActive[0];
+          await tx.room.update({
+            where: { id: room.id },
+            data: { hostUserId: successor.userId },
+          });
+          newHost = {
+            userId: successor.userId,
+            username: successor.user?.username || 'player',
+          };
+        }
+        // Refresh session timer if auto-resolution occurred during handleLiveParticipantRemovalTx
+        const session = await tx.auctionSession.findUnique({ where: { roomId: room.id } });
+        if (session && !session.isPaused && session.phaseEndsAt) {
+          auctionTimerUpdate = {
+            phase: session.phase,
+            phaseEndsAt: session.phaseEndsAt,
+            isPaused: false,
+          };
+        }
+      }
+    } else if (isPostAuction) {
+      // Keep results alive for 30 minutes rather than deleting immediately.
+      if (!room.cleanupAfter || remainingActive.length === 0) {
+        await tx.room.update({
+          where: { id: room.id },
+          data: { cleanupAfter: room.cleanupAfter || new Date(now.getTime() + ROOM_CLEANUP_GRACE_MS) },
+        });
+      }
+    }
+
+    return {
+      id: room.id,
+      roomCode: room.roomCode,
+      roomName: room.roomName,
+      status: room.status,
+      soloClosed,
+      newHost,
+      auctionTimerUpdate,
+    };
   });
 
+  if (result.soloClosed) {
+    clearAuctionTimer(result.id);
+    emitToRoom(result.id, 'room:soloClosed', {
+      roomCode: result.roomCode,
+      roomName: result.roomName,
+      message: 'All other players left the auction. This room is now closed.',
+    });
+    return {
+      id: result.id,
+      roomCode: result.roomCode,
+      roomName: result.roomName,
+      soloClosed: true,
+    };
+  }
+
+  if (result.auctionTimerUpdate) {
+    scheduleFromSession(
+      result.id,
+      result.auctionTimerUpdate.phaseEndsAt,
+      result.auctionTimerUpdate.isPaused,
+      result.auctionTimerUpdate.phase
+    );
+  }
+  if (result.newHost) {
+    emitToRoom(result.id, 'room:hostTransferred', {
+      roomCode: result.roomCode,
+      newHostUserId: result.newHost.userId,
+      newHostUsername: result.newHost.username,
+    });
+  }
   emitToRoom(result.id, 'room:updated', { roomCode: result.roomCode });
-  return result;
+  if (result.status === 'LIVE' || result.status === 'PAUSED') {
+    emitToRoom(result.id, 'auction:updated', { roomCode: result.roomCode, timestamp: Date.now() });
+  } else if (result.status === 'COMPLETED' || result.status === 'EVALUATING') {
+    emitToRoom(result.id, 'squad:updated', { roomCode: result.roomCode, timestamp: Date.now() });
+  }
+  return {
+    id: result.id,
+    roomCode: result.roomCode,
+    roomName: result.roomName,
+    newHost: result.newHost,
+  };
 }
 
 export async function saveParticipantFranchise(

@@ -5,6 +5,7 @@ import {
   getSquadStateController,
   leavePostAuctionRoomController,
   lockPlayingXiController,
+  savePlayingXiDraftController,
 } from './squad.controller.js';
 
 const router = Router();
@@ -12,6 +13,7 @@ const router = Router();
 router.use(authenticate);
 
 router.get('/:roomIdentifier', getSquadStateController);
+router.put('/:roomIdentifier/draft', savePlayingXiDraftController);
 router.post('/:roomIdentifier/playing-xi', lockPlayingXiController);
 router.post('/:roomIdentifier/begin-evaluation', beginAiEvaluationController);
 router.post('/:roomIdentifier/leave', leavePostAuctionRoomController);

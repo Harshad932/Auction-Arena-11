@@ -3,7 +3,9 @@ import { useSelector } from 'react-redux';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { selectAccessToken } from '../features/auth/authSlice';
 import {
+  useCastCloseVoteMutation,
   useGetAuctionStateQuery,
+  useInitiateCloseVoteMutation,
   usePauseAuctionMutation,
   usePlaceAuctionBidMutation,
   useRemoveLiveParticipantMutation,
@@ -42,12 +44,16 @@ function AuctionStartedPage() {
   const [resumeAuction] = useResumeAuctionMutation();
   const [skipAuctionCategory] = useSkipAuctionCategoryMutation();
   const [removeLiveParticipant] = useRemoveLiveParticipantMutation();
+  const [initiateCloseVote] = useInitiateCloseVoteMutation();
+  const [castCloseVote] = useCastCloseVoteMutation();
   const [deleteRoom] = useDeleteRoomMutation();
   const [leaveRoom] = useLeaveRoomMutation();
   const [leavePostAuction] = useLeavePostAuctionRoomMutation();
 
   const [busyAction, setBusyAction] = useState(null);
   const [liveState, setLiveState] = useState(null);
+  const [soloClosedMessage, setSoloClosedMessage] = useState(null);
+  const [noticeMessage, setNoticeMessage] = useState('');
 
   // Keep latest authoritative state synced from query response & auto-redirect after auction ends
   useEffect(() => {
@@ -93,6 +99,25 @@ function AuctionStartedPage() {
     const handleAuctionUpdated = () => {
       refetch();
     };
+    const handleSoloClosed = (payload) => {
+      setSoloClosedMessage(
+        payload?.message || 'All other players left the auction. This room is now closed.'
+      );
+    };
+    const handleHostTransferred = (payload) => {
+      if (payload?.newHostUsername) {
+        setNoticeMessage(`@${payload.newHostUsername} is now the room host.`);
+        window.setTimeout(() => setNoticeMessage(''), 4000);
+      }
+      refetch();
+    };
+    const handleCloseVoteResult = (payload) => {
+      if (!payload?.approved) {
+        setNoticeMessage('Close-room vote did not reach majority — auction continues.');
+        window.setTimeout(() => setNoticeMessage(''), 4000);
+      }
+      refetch();
+    };
     const handleClosed = () => {
       navigate('/dashboard', { replace: true });
     };
@@ -107,6 +132,10 @@ function AuctionStartedPage() {
     sock.on('auction:updated', handleAuctionUpdated);
     sock.on('auction:bidPlaced', handleAuctionUpdated);
     sock.on('auction:phaseChanged', handleAuctionUpdated);
+    sock.on('auction:closeVoteUpdated', handleAuctionUpdated);
+    sock.on('auction:closeVoteResult', handleCloseVoteResult);
+    sock.on('room:hostTransferred', handleHostTransferred);
+    sock.on('room:soloClosed', handleSoloClosed);
     sock.on('room:closed', handleClosed);
     sock.on('room:participantRemoved', handleRemoved);
 
@@ -115,6 +144,10 @@ function AuctionStartedPage() {
       sock.off('auction:updated', handleAuctionUpdated);
       sock.off('auction:bidPlaced', handleAuctionUpdated);
       sock.off('auction:phaseChanged', handleAuctionUpdated);
+      sock.off('auction:closeVoteUpdated', handleAuctionUpdated);
+      sock.off('auction:closeVoteResult', handleCloseVoteResult);
+      sock.off('room:hostTransferred', handleHostTransferred);
+      sock.off('room:soloClosed', handleSoloClosed);
       sock.off('room:closed', handleClosed);
       sock.off('room:participantRemoved', handleRemoved);
       sock.emit('room:leave', roomId);
@@ -125,7 +158,15 @@ function AuctionStartedPage() {
     setBusyAction(name);
     try {
       const res = await fn();
-      if (res?.data) {
+      if (res?.data?.soloClosed) {
+        setSoloClosedMessage('All other players left the auction. This room is now closed.');
+        return res;
+      }
+      if (res?.data?.closed) {
+        navigate('/dashboard', { replace: true });
+        return res;
+      }
+      if (res?.data?.session) {
         setLiveState(res.data);
       }
       return res;
@@ -164,16 +205,50 @@ function AuctionStartedPage() {
     );
   }
 
+  if (soloClosedMessage) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-[#050912] text-[#F8FAFC] p-6">
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          className="max-w-md w-full rounded-xl bg-[#0d1524] border border-amber-400/60 p-7 text-center space-y-4 shadow-2xl"
+        >
+          <span className="material-symbols-outlined text-[42px] text-amber-300" aria-hidden="true">
+            groups
+          </span>
+          <h1 className="font-headline text-[24px] uppercase tracking-wide text-white">
+            Room Closed
+          </h1>
+          <p className="text-[14px] text-slate-300 leading-relaxed">{soloClosedMessage}</p>
+          <button
+            type="button"
+            onClick={() => navigate('/dashboard', { replace: true })}
+            className="w-full py-2.5 rounded-lg bg-amber-400 text-[#1c1300] font-bold text-[13px] uppercase tracking-wider cursor-pointer hover:brightness-110"
+          >
+            Back to Dashboard
+          </button>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <LiveAuctionArena
       auctionState={auctionState}
       busyAction={busyAction}
+      noticeMessage={noticeMessage}
       onPlaceBid={() => runAction('bid', () => placeBid(activeRoomCode).unwrap())}
       onWithdraw={() => runAction('withdraw', () => withdrawFromLot(activeRoomCode).unwrap())}
       onToggleSkipVote={() => runAction('skipVote', () => toggleSkipVote(activeRoomCode).unwrap())}
       onPause={() => runAction('pause', () => pauseAuction(activeRoomCode).unwrap())}
       onResume={() => runAction('resume', () => resumeAuction(activeRoomCode).unwrap())}
       onSkipCategory={() => runAction('skipCategory', () => skipAuctionCategory(activeRoomCode).unwrap())}
+      onInitiateCloseVote={() => runAction('closeVote', () => initiateCloseVote(activeRoomCode).unwrap())}
+      onCastCloseVote={(approve) =>
+        runAction('closeVoteCast', () =>
+          castCloseVote({ roomIdentifier: activeRoomCode, approve }).unwrap()
+        )
+      }
       onRemoveParticipant={(participantUserId) =>
         runAction('remove', () =>
           removeLiveParticipant({ roomIdentifier: activeRoomCode, participantUserId }).unwrap()

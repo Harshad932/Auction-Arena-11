@@ -5,6 +5,7 @@ import { selectAccessToken } from '../features/auth/authSlice';
 import {
   useGetSquadStateQuery,
   useLockPlayingXiMutation,
+  useSavePlayingXiDraftMutation,
 } from '../features/squad/squadApi';
 import PlayerCardModal from '../features/squad/components/PlayerCardModal';
 import SquadHostControlsDrawer from '../features/squad/components/SquadHostControlsDrawer';
@@ -32,6 +33,7 @@ export default function PlayingXiPage() {
     pollingInterval: 5000,
   });
   const [lockPlayingXi, { isLoading: isLocking }] = useLockPlayingXiMutation();
+  const [saveDraft] = useSavePlayingXiDraftMutation();
 
   const squadState = squadRes?.data || null;
   const room = squadState?.room || null;
@@ -42,6 +44,8 @@ export default function PlayingXiPage() {
   const [captainId, setCaptainId] = useState(null);
   const [viceCaptainId, setViceCaptainId] = useState(null);
   const [wicketkeeperId, setWicketkeeperId] = useState(null);
+  const [draftHydrated, setDraftHydrated] = useState(false);
+  const [xiSecondsLeft, setXiSecondsLeft] = useState(null);
   const [dragPayload, setDragPayload] = useState(null); // { source: 'squad' | 'slot', id, fromSlot }
   const [hoverSlot, setHoverSlot] = useState(null);
   const [selectedCardPlayer, setSelectedCardPlayer] = useState(null);
@@ -61,10 +65,69 @@ export default function PlayingXiPage() {
       navigate(`/rooms/${room.roomCode}/evaluating`, { replace: true });
       return;
     }
-    if (myFranchise && (!myFranchise.hasMinimumPlayers || myFranchise.isXiLocked)) {
+    if (
+      myFranchise &&
+      (!myFranchise.hasMinimumPlayers || myFranchise.isXiLocked || myFranchise.isForfeited)
+    ) {
       navigate(`/rooms/${room.roomCode}/finalized`, { replace: true });
     }
   }, [myFranchise, navigate, room, squadState]);
+
+  // Hydrate saved draft once on initial load
+  useEffect(() => {
+    if (draftHydrated || !squadState?.myDraft || !mySquad.length) return;
+    const draft = squadState.myDraft;
+    if (Array.isArray(draft.slots) && draft.slots.length > 0) {
+      const padded = [...draft.slots.slice(0, 11)];
+      while (padded.length < 11) padded.push(null);
+      setSlots(padded.map((id) => (id && squadById.has(id) ? id : null)));
+    }
+    if (draft.captainSquadPlayerId && squadById.has(draft.captainSquadPlayerId)) {
+      setCaptainId(draft.captainSquadPlayerId);
+    }
+    if (draft.viceCaptainSquadPlayerId && squadById.has(draft.viceCaptainSquadPlayerId)) {
+      setViceCaptainId(draft.viceCaptainSquadPlayerId);
+    }
+    if (draft.wicketkeeperSquadPlayerId && squadById.has(draft.wicketkeeperSquadPlayerId)) {
+      setWicketkeeperId(draft.wicketkeeperSquadPlayerId);
+    }
+    setDraftHydrated(true);
+  }, [draftHydrated, mySquad.length, squadById, squadState?.myDraft]);
+
+  // Debounced auto-save draft so AFK players with valid drafts get auto-submitted on timeout
+  useEffect(() => {
+    if (!room?.roomCode || !myFranchise?.canSelectXi) return undefined;
+    if (!slots.some(Boolean) && !captainId && !viceCaptainId && !wicketkeeperId) {
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      saveDraft({
+        roomIdentifier: room.roomCode,
+        slots,
+        captainSquadPlayerId: captainId,
+        viceCaptainSquadPlayerId: viceCaptainId,
+        wicketkeeperSquadPlayerId: wicketkeeperId,
+      }).catch(() => {});
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [captainId, myFranchise?.canSelectXi, room?.roomCode, saveDraft, slots, viceCaptainId, wicketkeeperId]);
+
+  // Live 5-minute Playing XI deadline countdown
+  useEffect(() => {
+    if (!room?.xiDeadlineAt) {
+      setXiSecondsLeft(null);
+      return undefined;
+    }
+    const offset = (squadState?.serverNow || Date.now()) - Date.now();
+    const tick = () => {
+      const rem = Math.max(0, Math.ceil((room.xiDeadlineAt - (Date.now() + offset)) / 1000));
+      setXiSecondsLeft(rem);
+      if (rem === 0) refetch();
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [refetch, room?.xiDeadlineAt, squadState?.serverNow]);
 
   useEffect(() => {
     const prev = document.title;
@@ -334,6 +397,18 @@ export default function PlayingXiPage() {
           <span className="px-2 py-0.5 rounded bg-[#2563eb] text-white text-[10px] font-bold tracking-wider uppercase whitespace-nowrap">
             Playing XI Selection
           </span>
+          {xiSecondsLeft !== null ? (
+            <span
+              className={`px-2 py-0.5 rounded text-[10.5px] font-mono font-bold tabular-nums whitespace-nowrap border ${
+                xiSecondsLeft <= 60
+                  ? 'bg-rose-500/20 border-rose-400/60 text-rose-300'
+                  : 'bg-amber-500/15 border-amber-400/40 text-amber-300'
+              }`}
+              title="Playing XI auto-lock / forfeit deadline"
+            >
+              {`⏱ ${String(Math.floor(xiSecondsLeft / 60)).padStart(2, '0')}:${String(xiSecondsLeft % 60).padStart(2, '0')}`}
+            </span>
+          ) : null}
         </div>
 
         <div className="flex items-center gap-2.5 px-3 py-1 rounded-lg bg-[#131d2f] border border-[#243248] shrink-0">

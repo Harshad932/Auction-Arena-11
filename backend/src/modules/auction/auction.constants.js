@@ -53,6 +53,9 @@ export const INTRO_DURATION_MS = 2800;
 export const BIDDING_DURATION_MS = 15000;
 export const HAMMER_DURATION_MS = 3200;
 export const REVEAL_DURATION_MS = 4100;
+export const PLAYING_XI_DEADLINE_MS = 5 * 60 * 1000;
+export const ROOM_CLEANUP_GRACE_MS = 30 * 60 * 1000;
+export const CLOSE_VOTE_DURATION_MS = 30 * 1000;
 
 export const MAX_SQUAD_SIZE = 20;
 export const MAX_OVERSEAS = 8;

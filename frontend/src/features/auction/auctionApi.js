@@ -60,6 +60,19 @@ export const auctionApi = baseApi.injectEndpoints({
         method: 'DELETE',
       }),
     }),
+    initiateCloseVote: builder.mutation({
+      query: (roomIdentifier) => ({
+        url: `/auction/${encodeURIComponent(roomIdentifier)}/close-vote`,
+        method: 'POST',
+      }),
+    }),
+    castCloseVote: builder.mutation({
+      query: ({ roomIdentifier, approve }) => ({
+        url: `/auction/${encodeURIComponent(roomIdentifier)}/close-vote/respond`,
+        method: 'POST',
+        body: { approve },
+      }),
+    }),
   }),
 });
 
@@ -73,4 +86,6 @@ export const {
   useResumeAuctionMutation,
   useSkipAuctionCategoryMutation,
   useRemoveLiveParticipantMutation,
+  useInitiateCloseVoteMutation,
+  useCastCloseVoteMutation,
 } = auctionApi;

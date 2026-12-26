@@ -20,12 +20,15 @@ export default function LiveAuctionArena({
   onPause,
   onResume,
   onSkipCategory,
+  onInitiateCloseVote,
+  onCastCloseVote,
   onRemoveParticipant,
   onCloseRoom,
   onLeaveRoom,
   onExitArena,
   onProceedToXi,
   busyAction,
+  noticeMessage,
 }) {
   const { room, session, currentLot, myFranchise, franchises, mySquad, feed } =
     auctionState;
@@ -52,6 +55,7 @@ export default function LiveAuctionArena({
   const [menu, setMenu] = useState(false);
   const [offset, setOffset] = useState(0);
   const [seconds, setSeconds] = useState(15);
+  const [voteSeconds, setVoteSeconds] = useState(0);
 
   const serverOffsetRef = useRef(0);
   const prevBidRef = useRef({ lotId: null, bidCount: 0 });
@@ -96,6 +100,22 @@ export default function LiveAuctionArena({
     }, 200);
     return () => window.clearInterval(timer);
   }, [paused, phase, session?.phaseEndsAt, session?.remainingMs]);
+
+  // Countdown for active 30s close-room majority vote
+  useEffect(() => {
+    const cv = session?.closeVote;
+    if (!cv?.active || !cv.endsAt) {
+      setVoteSeconds(0);
+      return undefined;
+    }
+    const update = () => {
+      const approxNow = Date.now() + serverOffsetRef.current;
+      setVoteSeconds(Math.max(0, Math.ceil((cv.endsAt - approxNow) / 1000)));
+    };
+    update();
+    const id = window.setInterval(update, 250);
+    return () => window.clearInterval(id);
+  }, [session?.closeVote]);
 
   // Ensure host controls cannot remain open if not host
   useEffect(() => {
@@ -332,6 +352,8 @@ export default function LiveAuctionArena({
         await onRemoveParticipant(hostAsk.userId);
       } else if (hostAsk.type === 'skip') {
         await onSkipCategory();
+      } else if (hostAsk.type === 'closeVote') {
+        await onInitiateCloseVote?.();
       } else if (hostAsk.type === 'close') {
         window.speechSynthesis?.cancel();
         await onCloseRoom();
@@ -350,11 +372,7 @@ export default function LiveAuctionArena({
         await onWithdraw();
       } else if (action === 'leave') {
         window.speechSynthesis?.cancel();
-        if (isHost) {
-          onExitArena?.();
-        } else {
-          await onLeaveRoom();
-        }
+        await onLeaveRoom();
       }
       ask(null);
     } catch (err) {
@@ -813,8 +831,8 @@ export default function LiveAuctionArena({
               <p>
                 {confirm === 'leave'
                   ? isHost
-                    ? 'Leave the arena view? As host, use Host Controls → Close room to end the session for everyone.'
-                    : 'Leave this auction room? You will be removed from the live auction.'
+                    ? 'Leave this live auction? Host controls will automatically transfer to the next active owner so everyone else can keep playing.'
+                    : 'Leave this auction room? If you hold the highest bid, it stays standing unless outbid.'
                   : `Withdraw from ${player?.lastName || player?.fullName}? You can't bid on this player again.`}
               </p>
               {modalError ? <p className="bx-err">{modalError}</p> : null}
@@ -839,13 +857,65 @@ export default function LiveAuctionArena({
                   {busyAction
                     ? 'Working...'
                     : confirm === 'leave'
-                      ? isHost
-                        ? 'Back to Dashboard'
-                        : 'Leave room'
+                      ? 'Leave room'
                       : 'Withdraw'}
                 </button>
               </div>
             </div>
+          </div>
+        ) : null}
+
+        {session?.closeVote?.active ? (
+          <div className="bx-modal">
+            <div role="alertdialog" aria-modal="true">
+              <p style={{ fontWeight: 700, color: '#fde68a', marginBottom: 6 }}>
+                {`Close Room Vote • ${voteSeconds}s left`}
+              </p>
+              <p style={{ fontSize: 13.5, marginBottom: 10 }}>
+                {`${session.closeVote.yesCount}/${session.closeVote.totalEligible} owners voted YES (need ${session.closeVote.requiredYesCount} for majority).`}
+              </p>
+              <div className="bx-row">
+                <button
+                  type="button"
+                  className="bx-btn"
+                  disabled={Boolean(busyAction) || session.closeVote.myVote === 'NO'}
+                  onClick={() => onCastCloseVote?.(false)}
+                >
+                  {session.closeVote.myVote === 'NO' ? 'Voted NO ✓' : 'Keep Playing (NO)'}
+                </button>
+                <button
+                  type="button"
+                  className="bx-btn danger"
+                  disabled={Boolean(busyAction) || session.closeVote.myVote === 'YES'}
+                  onClick={() => onCastCloseVote?.(true)}
+                >
+                  {session.closeVote.myVote === 'YES' ? 'Voted YES ✓' : 'Close Room (YES)'}
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {noticeMessage ? (
+          <div
+            role="status"
+            style={{
+              position: 'fixed',
+              bottom: 18,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 80,
+              padding: '8px 16px',
+              borderRadius: 8,
+              background: '#0d1524',
+              border: '1px solid rgba(251,191,36,0.6)',
+              color: '#fde68a',
+              fontSize: 12.5,
+              fontWeight: 600,
+              boxShadow: '0 10px 28px rgba(0,0,0,0.65)',
+            }}
+          >
+            {noticeMessage}
           </div>
         ) : null}
 

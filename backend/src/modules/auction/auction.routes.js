@@ -2,8 +2,10 @@ import { Router } from 'express';
 import { authenticate } from '../../middleware/authMiddleware.js';
 import { createRateLimiter } from '../../middleware/rateLimiter.js';
 import {
+  castCloseVoteController,
   getAuctionStateController,
   getMySquadController,
+  initiateCloseVoteController,
   pauseAuctionController,
   placeBidController,
   removeLiveParticipantController,
@@ -29,6 +31,10 @@ router.post('/:roomIdentifier/bid', bidLimiter, placeBidController);
 router.post('/:roomIdentifier/withdraw', withdrawFromLotController);
 router.post('/:roomIdentifier/skip-vote', toggleSkipVoteController);
 router.get('/:roomIdentifier/squad', getMySquadController);
+
+// Majority close-room vote (active owners during LIVE/PAUSED)
+router.post('/:roomIdentifier/close-vote', initiateCloseVoteController);
+router.post('/:roomIdentifier/close-vote/respond', castCloseVoteController);
 
 // Host-only controls (strictly enforced in service layer)
 router.post('/:roomIdentifier/pause', pauseAuctionController);

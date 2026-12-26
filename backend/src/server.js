@@ -4,6 +4,7 @@ import { env } from './config/env.js';
 import { checkDatabaseConnection, disconnectDatabase } from './config/prisma.js';
 import { initSocketServer } from './sockets/index.js';
 import { recoverActiveAuctionTimers } from './modules/auction/auction.service.js';
+import { runRoomSweep, startRoomSweeper, stopRoomSweeper } from './modules/rooms/roomSweeper.js';
 
 const server = http.createServer(app);
 
@@ -13,6 +14,8 @@ async function startServer() {
   try {
     await checkDatabaseConnection();
     console.log('PostgreSQL connected successfully');
+    await runRoomSweep();
+    startRoomSweeper();
     await recoverActiveAuctionTimers();
   } catch (err) {
     console.error('Failed to connect to PostgreSQL:', err.message);
@@ -26,6 +29,7 @@ async function startServer() {
 
 async function shutdown(signal) {
   console.log(`\n${signal} received. Shutting down gracefully...`);
+  stopRoomSweeper();
   server.close(async () => {
     await disconnectDatabase();
     process.exit(0);
