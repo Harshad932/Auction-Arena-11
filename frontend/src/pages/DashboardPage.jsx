@@ -5,19 +5,12 @@ import { useLogoutUserMutation } from '../features/auth/authApi';
 import { clearCredentials, selectAccessToken, selectCurrentUser } from '../features/auth/authSlice';
 import { useChangePasswordMutation, useGetMyProfileQuery } from '../features/users/usersApi';
 import {
-  useAcceptJoinRequestMutation,
   useCancelJoinRequestMutation,
   useCreateJoinRequestMutation,
   useCreateRoomMutation,
   useGetCurrentRoomQuery,
   useGetMyPendingJoinRequestQuery,
-  useRejectJoinRequestMutation,
 } from '../features/rooms/roomsApi';
-import {
-  useGetMyNotificationsQuery,
-  useMarkAllNotificationsReadMutation,
-  useMarkNotificationReadMutation,
-} from '../features/notifications/notificationsApi';
 import CreateRoomModal from '../features/dashboard/CreateRoomModal';
 import ChangePasswordModal from '../features/dashboard/ChangePasswordModal';
 import { connectSocketWithToken, disconnectSocket } from '../services/socket/socketClient';
@@ -44,15 +37,6 @@ function formatMemberSince(dateValue) {
     month: 'short',
     year: 'numeric',
   }).format(parsed);
-}
-
-function formatRelativeTime(dateValue) {
-  if (!dateValue) return '';
-  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(dateValue).getTime()) / 1000));
-  if (diffSec < 60) return 'Just now';
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
-  return `${Math.floor(diffSec / 86400)}d ago`;
 }
 
 function getGreetingName(fullName, username) {
@@ -101,29 +85,8 @@ function formatCrores(rupees) {
   return `₹${(num / 10_000_000).toFixed(2)} Cr`;
 }
 
-function getNotificationIcon(type) {
-  switch (type) {
-    case 'JOIN_REQUEST':
-      return { icon: 'person_add', cls: 'bg-secondary/15 border-secondary/40 text-secondary' };
-    case 'JOIN_ACCEPTED':
-      return { icon: 'check_circle', cls: 'bg-success/15 border-success/40 text-success' };
-    case 'JOIN_REJECTED':
-    case 'PARTICIPANT_REMOVED':
-      return { icon: 'person_remove', cls: 'bg-error-container/60 border-error/40 text-error' };
-    case 'OUTBID':
-      return { icon: 'trending_up', cls: 'bg-error-container/60 border-error/40 text-error' };
-    case 'AUCTION_STARTED':
-      return { icon: 'gavel', cls: 'bg-success/15 border-success/40 text-success' };
-    case 'HOST_TRANSFERRED':
-      return { icon: 'workspace_premium', cls: 'bg-secondary/15 border-secondary/40 text-secondary' };
-    default:
-      return { icon: 'notifications', cls: 'bg-primary-container/15 border-primary/40 text-primary' };
-  }
-}
-
 function DashboardPage() {
   const rootRef = useRef(null);
-  const notifRef = useRef(null);
   const profileRef = useRef(null);
   const copyTimerRef = useRef(null);
 
@@ -137,10 +100,6 @@ function DashboardPage() {
   const [createRoom] = useCreateRoomMutation();
   const [createJoinRequest] = useCreateJoinRequestMutation();
   const [cancelJoinRequest, { isLoading: isCancellingRequest }] = useCancelJoinRequestMutation();
-  const [acceptJoinRequest] = useAcceptJoinRequestMutation();
-  const [rejectJoinRequest] = useRejectJoinRequestMutation();
-  const [markRead] = useMarkNotificationReadMutation();
-  const [markAllRead, { isLoading: isMarkingAllRead }] = useMarkAllNotificationsReadMutation();
 
   const { data: profileResponse } = useGetMyProfileQuery();
   const profile = profileResponse?.data?.user || currentUser;
@@ -157,15 +116,7 @@ function DashboardPage() {
   );
   const pendingJoinRequest = pendingReqResponse?.data?.request || null;
 
-  const { data: notifResponse, refetch: refetchNotifications } = useGetMyNotificationsQuery(
-    undefined,
-    { pollingInterval: 10000 }
-  );
-  const notifications = notifResponse?.data?.notifications || [];
-  const unreadCount = notifResponse?.data?.unreadCount || 0;
-
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [changePwModalOpen, setChangePwModalOpen] = useState(false);
@@ -175,8 +126,6 @@ function DashboardPage() {
   const [isSendingJoin, setIsSendingJoin] = useState(false);
   const [rejectedNotice, setRejectedNotice] = useState('');
   const [copyStatus, setCopyStatus] = useState('');
-  const [busyNotifId, setBusyNotifId] = useState(null);
-  const [notifError, setNotifError] = useState('');
   const [liveClockSec, setLiveClockSec] = useState(null);
 
   useHomepageMotion(rootRef);
@@ -208,16 +157,12 @@ function DashboardPage() {
 
   useEffect(() => {
     const handleOutsideClick = (event) => {
-      if (notifRef.current && !notifRef.current.contains(event.target)) {
-        setNotificationsOpen(false);
-      }
       if (profileRef.current && !profileRef.current.contains(event.target)) {
         setProfileMenuOpen(false);
       }
     };
     const handleEscape = (event) => {
       if (event.key === 'Escape') {
-        setNotificationsOpen(false);
         setProfileMenuOpen(false);
       }
     };
@@ -229,14 +174,13 @@ function DashboardPage() {
     };
   }, []);
 
-  // Real-time Socket.IO events for join requests, rooms, and notifications
+  // Real-time Socket.IO events for join requests and active room
   useEffect(() => {
     if (!accessToken) return undefined;
     const sock = connectSocketWithToken(accessToken);
     if (!sock) return undefined;
 
     const handleRequestAccepted = (payload) => {
-      refetchNotifications();
       refetchCurrentRoom();
       if (payload?.roomCode) {
         navigate(`/rooms/${payload.roomCode}/participant`, { replace: true });
@@ -249,24 +193,16 @@ function DashboardPage() {
         : 'Your join request was declined by the host.';
       setRejectedNotice(msg);
       refetchPendingRequest();
-      refetchNotifications();
-    };
-
-    const handleNotificationNew = () => {
-      refetchNotifications();
-      refetchCurrentRoom();
     };
 
     sock.on('room:requestAccepted', handleRequestAccepted);
     sock.on('room:requestRejected', handleRequestRejected);
-    sock.on('notification:new', handleNotificationNew);
 
     return () => {
       sock.off('room:requestAccepted', handleRequestAccepted);
       sock.off('room:requestRejected', handleRequestRejected);
-      sock.off('notification:new', handleNotificationNew);
     };
-  }, [accessToken, navigate, refetchCurrentRoom, refetchNotifications, refetchPendingRequest]);
+  }, [accessToken, navigate, refetchCurrentRoom, refetchPendingRequest]);
 
   const fullName = (profile?.fullName || '').trim();
   const username = (profile?.username || '').trim();
@@ -295,7 +231,7 @@ function DashboardPage() {
     } finally {
       disconnectSocket();
       dispatch(clearCredentials());
-      dispatch(baseApi.util.invalidateTags(['Room', 'User', 'Notification']));
+      dispatch(baseApi.util.invalidateTags(['Room', 'User']));
       navigate('/login', { replace: true });
     }
   };
@@ -356,7 +292,6 @@ function DashboardPage() {
       setJoinFeedback({ message: '', tone: 'secondary' });
       setRejectedNotice('');
       refetchPendingRequest();
-      refetchNotifications();
     } catch (err) {
       setJoinFeedback({
         message: err?.data?.message || 'Unable to cancel join request.',
@@ -378,45 +313,6 @@ function DashboardPage() {
     }
     window.clearTimeout(copyTimerRef.current);
     copyTimerRef.current = window.setTimeout(() => setCopyStatus(''), 2200);
-  };
-
-  const handleNotifJoinAction = async (notif, action) => {
-    const requestId = notif.actionMeta?.requestId;
-    if (!notif.roomCode || !requestId || busyNotifId) return;
-    setBusyNotifId(notif.id);
-    setNotifError('');
-    try {
-      if (action === 'accept') {
-        await acceptJoinRequest({ roomIdentifier: notif.roomCode, requestId }).unwrap();
-      } else {
-        await rejectJoinRequest({ roomIdentifier: notif.roomCode, requestId }).unwrap();
-      }
-      refetchNotifications();
-      refetchCurrentRoom();
-    } catch (err) {
-      setNotifError(err?.data?.message || 'Could not process this join request.');
-      refetchNotifications();
-    } finally {
-      setBusyNotifId(null);
-    }
-  };
-
-  const handleMarkSingleRead = async (notif) => {
-    if (notif.isRead) return;
-    try {
-      await markRead(notif.id).unwrap();
-    } catch {
-      // Non-fatal
-    }
-  };
-
-  const handleMarkAllRead = async () => {
-    if (unreadCount === 0 || isMarkingAllRead) return;
-    try {
-      await markAllRead().unwrap();
-    } catch {
-      // Non-fatal
-    }
   };
 
   const firstPendingReq =
@@ -473,167 +369,13 @@ function DashboardPage() {
           </nav>
 
           <div className="flex items-center gap-gutter-sm shrink-0 relative">
-            {/* Live Database-Backed Notification Bell */}
-            <div ref={notifRef} className="relative">
-              <button
-                id="notifications-btn"
-                type="button"
-                aria-label="Open notifications"
-                aria-expanded={notificationsOpen}
-                aria-haspopup="true"
-                onClick={() => {
-                  setProfileMenuOpen(false);
-                  setNotificationsOpen((prev) => !prev);
-                }}
-                className="relative inline-flex items-center justify-center w-10 h-10 rounded-DEFAULT bg-surface-container-high border border-outline-variant/80 text-on-surface hover:text-primary hover:border-primary/60 transition-colors duration-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-              >
-                <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
-                  notifications
-                </span>
-                {unreadCount > 0 ? (
-                  <span className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 rounded-full bg-primary-container text-on-primary-container font-mono text-mono-sm leading-none inline-flex items-center justify-center tabular-nums border border-surface-container-lowest">
-                    {unreadCount > 99 ? '99+' : unreadCount}
-                  </span>
-                ) : null}
-              </button>
-
-              {notificationsOpen ? (
-                <div
-                  role="region"
-                  aria-label="Notifications"
-                  className="absolute right-0 mt-3 w-96 max-w-[92vw] rounded-lg bg-surface-container-low/95 backdrop-blur-md border border-outline-variant/70 shadow-2xl overflow-hidden z-50"
-                >
-                  <div className="px-gutter-md py-3 border-b border-outline-variant/50 flex items-center justify-between gap-2 bg-surface-container/60">
-                    <div className="flex items-center gap-2">
-                      <span className="font-headline text-title-md text-on-surface uppercase tracking-wide">
-                        Notifications
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-primary-container/20 text-primary font-mono text-mono-sm tabular-nums">
-                        {unreadCount > 0 ? `${unreadCount} unread` : 'All caught up'}
-                      </span>
-                    </div>
-                    {unreadCount > 0 ? (
-                      <button
-                        type="button"
-                        disabled={isMarkingAllRead}
-                        onClick={handleMarkAllRead}
-                        className="font-body text-label-md text-primary hover:underline transition-colors disabled:opacity-60"
-                      >
-                        Mark all read
-                      </button>
-                    ) : null}
-                  </div>
-
-                  {notifError ? (
-                    <div className="px-gutter-md py-2 bg-error-container/30 border-b border-error/40 text-error font-body text-label-sm">
-                      {notifError}
-                    </div>
-                  ) : null}
-
-                  <div className="divide-y divide-outline-variant/40 max-h-96 overflow-y-auto">
-                    {notifications.length === 0 ? (
-                      <div className="p-gutter-md text-center font-body text-body-md text-on-surface-variant">
-                        No notifications yet.
-                      </div>
-                    ) : (
-                      notifications.map((item) => {
-                        const iconMeta = getNotificationIcon(item.type);
-                        const resolved = item.actionMeta?.resolved;
-                        const canActOnJoin =
-                          item.type === 'JOIN_REQUEST' &&
-                          item.actionMeta?.requestId &&
-                          !resolved &&
-                          activeRoom?.role === 'HOST' &&
-                          activeRoom?.roomCode === item.roomCode;
-                        const isBusy = busyNotifId === item.id;
-
-                        return (
-                          <div
-                            key={item.id}
-                            onClick={() => handleMarkSingleRead(item)}
-                            className={`p-gutter-md hover:bg-surface-container/50 transition-colors cursor-pointer ${
-                              !item.isRead ? 'bg-secondary/5' : ''
-                            }`}
-                          >
-                            <div className="flex items-start gap-3">
-                              <span
-                                className={`w-8 h-8 rounded-DEFAULT border inline-flex items-center justify-center shrink-0 mt-0.5 ${iconMeta.cls}`}
-                              >
-                                <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                                  {iconMeta.icon}
-                                </span>
-                              </span>
-                              <div className="flex-1 min-w-0">
-                                <p className="font-body text-body-md text-on-surface text-pretty">
-                                  {item.title}
-                                </p>
-                                <p className="font-body text-label-sm text-on-surface-variant mt-0.5">
-                                  {`${formatRelativeTime(item.createdAt)}${item.message ? ` · ${item.message}` : ''}`}
-                                </p>
-
-                                {resolved ? (
-                                  <p
-                                    className={`mt-2 font-body text-label-md ${
-                                      resolved === 'ACCEPTED'
-                                        ? 'text-success'
-                                        : resolved === 'REJECTED'
-                                          ? 'text-error'
-                                          : 'text-outline'
-                                    }`}
-                                  >
-                                    {resolved === 'ACCEPTED'
-                                      ? `Accepted into #${item.roomCode}`
-                                      : resolved === 'REJECTED'
-                                        ? 'Request declined'
-                                        : 'Request cancelled'}
-                                  </p>
-                                ) : canActOnJoin ? (
-                                  <div className="mt-2.5 flex items-center gap-2">
-                                    <button
-                                      type="button"
-                                      disabled={isBusy}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleNotifJoinAction(item, 'accept');
-                                      }}
-                                      className="px-3 py-1 rounded-DEFAULT bg-success text-on-success font-body text-label-md hover:brightness-110 disabled:opacity-60"
-                                    >
-                                      Accept
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={isBusy}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleNotifJoinAction(item, 'reject');
-                                      }}
-                                      className="px-3 py-1 rounded-DEFAULT bg-error-container/70 border border-error/45 text-on-error-container font-body text-label-md hover:bg-error-container disabled:opacity-60"
-                                    >
-                                      Reject
-                                    </button>
-                                  </div>
-                                ) : null}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-              ) : null}
-            </div>
-
             {/* Profile Dropdown */}
             <div ref={profileRef} className="relative">
               <button
                 type="button"
                 aria-expanded={profileMenuOpen}
                 aria-haspopup="true"
-                onClick={() => {
-                  setNotificationsOpen(false);
-                  setProfileMenuOpen((prev) => !prev);
-                }}
+                onClick={() => setProfileMenuOpen((prev) => !prev)}
                 className="inline-flex items-center gap-2.5 pl-1.5 pr-3 py-1.5 rounded-DEFAULT bg-surface-container-high border border-outline-variant/80 hover:border-primary/60 transition-colors duration-state-change focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <span className="w-7 h-7 rounded-sm bg-primary-container text-on-primary-container font-headline text-label-lg inline-flex items-center justify-center shrink-0">

@@ -87,7 +87,6 @@ model User {
   auctionBids         AuctionBid[]
   lotWithdrawals      LotWithdrawal[]
   categorySkipVotes   CategorySkipVote[]
-  notifications       Notification[]
 
   @@map("users")
 }
@@ -407,21 +406,4 @@ model PlayingXiSlot {
 
   @@unique([playingXiId, slotNumber])
   @@map("playing_xi_slots")
-}
-
-model Notification {
-  id         String    @id @default(uuid()) @db.Uuid
-  userId     String    @map("user_id") @db.Uuid
-  type       String    @db.VarChar(40)
-  title      String    @db.VarChar(160)
-  message    String    @db.VarChar(320)
-  roomCode   String?   @map("room_code") @db.VarChar(12)
-  actionMeta Json?     @map("action_meta")
-  isRead     Boolean   @default(false) @map("is_read")
-  readAt     DateTime? @map("read_at")
-  createdAt  DateTime  @default(now()) @map("created_at")
-  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId, isRead, createdAt])
-  @@map("notifications")
 }
