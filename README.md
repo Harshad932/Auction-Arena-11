@@ -1,39 +1,36 @@
 # Auction Arena XI
 
-Auction Arena XI (AA11) is a multiplayer cricket auction strategy game in development. Players create private rooms, build franchises with a virtual purse, bid on players, and select a Playing XI. The planned V1 includes AI-assisted team evaluation and a final leaderboard.
+Auction Arena XI (AA11) is a private multiplayer cricket auction game. Players create franchises, compete in a real-time auction using a virtual ₹120 crore purse, build squads and select a Playing XI. The game is for entertainment and cricket strategy; it has no real-money betting and is not affiliated with IPL, BCCI, ICC or any official cricket franchise.
 
-AA11 is designed for entertainment and cricket strategy. It does not involve real-money betting and is not affiliated with or endorsed by IPL, BCCI, ICC, or any official cricket franchise.
+## Current status
 
-## Project status
+The repository includes the main product flows for authentication, private rooms and host-approved joining, franchise setup, live auctions, squad management, Playing XI selection and post-auction results. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for the current implementation snapshot, remaining work and recommended next steps.
 
-The project is at an early implementation stage. The public homepage and a simulated auction preview are implemented. Login/signup pages are placeholders; backend product APIs, database models, authentication, rooms, live auction, squad management, results, and AI evaluation are not implemented yet.
-
-See [PROJECT_STATUS.md](PROJECT_STATUS.md) for the current implementation snapshot, V1 rules, technical direction, known decisions, and AI handoff guidance.
+The full player dataset and licensed production portraits still need to be curated/imported. The evaluation flow is present, while the scoring/provider integration and end-to-end/concurrency verification remain outstanding.
 
 ## Repository structure
 
 ```text
-backend/    Express and Socket.IO application foundation; Prisma schema
-frontend/   React/Vite application, homepage, styling, and static assets
+backend/    Express and Socket.IO APIs, Prisma schema and migrations
+frontend/   React/Vite app, auction and squad UI, styles and assets
 ```
 
-Product requirements and detailed planning documents are maintained locally in the project workspace. See the status document for their names and descriptions.
+Detailed product, architecture, API and database planning documents are kept locally and excluded from Git. `PROJECT_STATUS.md` is the tracked handoff summary.
 
-## Technology direction
+## Technology
 
 - Frontend: React, JavaScript, Vite, Redux Toolkit, RTK Query, Tailwind CSS
 - Backend: Node.js, Express, Socket.IO
-- Planned persistence: PostgreSQL with Prisma
-- Planned coordination and jobs: Redis and BullMQ
-
-The backend and database technologies are currently foundation/scaffolding only; the listed V1 product workflows are not yet available.
+- Database: PostgreSQL with Prisma
+- Supporting packages include Redis and BullMQ for coordination and background work
 
 ## Local development
 
-### Prerequisites
+### Requirements
 
 - Node.js and npm
-- PostgreSQL and Redis are part of the planned full stack; the current homepage can be run independently.
+- PostgreSQL configured through backend environment variables
+- Redis where required by the configured real-time/background services
 
 ### Frontend
 
@@ -45,42 +42,32 @@ npm run dev
 
 Vite serves the frontend at `http://localhost:5173` by default.
 
-### Backend foundation
+### Backend
 
 ```bash
 cd backend
 npm install
 ```
 
-Copy `.env.example` to `.env` and configure the values for your local environment. Then start the development server:
+Copy `.env.example` to `.env`, configure local values, then generate Prisma Client, apply migrations and start the server:
 
 ```bash
+npm run prisma:generate
+npm run prisma:migrate
 npm run dev
 ```
 
-The current backend health endpoint is `GET http://localhost:5000/api/v1/health`. The Prisma schema has no application models yet, so database migrations and product API flows are not available.
+The health endpoint is `GET http://localhost:5000/api/v1/health`.
 
-Do not commit `.env` files, credentials, or secret keys. Keep local secrets out of source control.
+Never commit `.env` files, credentials or secret keys. Player image files and local working assets are excluded from Git; production image hosting still needs configuration.
 
-## Current application behavior
+## Game rules at a glance
 
-The homepage includes product information and a local interactive auction preview. Preview bids and state are held in the browser and are not real room data or server-validated bids. Login and signup routes currently display placeholders.
+- Private rooms support 2–10 participants and require host approval to join.
+- Each franchise starts with ₹120 crore.
+- Squads contain 15–20 players, with at most 8 overseas players.
+- A Playing XI has exactly 11 purchased players and at most 4 overseas players.
+- Live bidding is server-authoritative and uses a 15-second bidding countdown.
+- The V1 game has no real-money betting and does not retain completed auction history.
 
-## V1 product direction
-
-- Private rooms for 2–10 participants with host approval to join.
-- ₹120 crore virtual purse per franchise.
-- Squads of 15–20 players; maximum 8 overseas players in a squad.
-- Playing XI of exactly 11 purchased players; maximum 4 overseas players.
-- Server-authoritative live bidding with a 15-second countdown.
-- AI-assisted evaluation and leaderboard after Playing XI selection.
-- No real-money betting and no auction history in V1.
-
-Read the project status document and product requirements before changing game rules or implementation scope.
-
-## Development notes
-
-- The current branch is `main`.
-- The repository `.gitignore` excludes the planning documents (`prd.md`, `System Architecture.md`, `API desgin.md`, and `Auction Arena 11 DB design.md`) from Git tracking. They remain available locally to the project owner.
-- Update `PROJECT_STATUS.md` whenever meaningful features or project work are completed so the recorded status stays evidence-based.
-
+Use the PRD as the source of truth for game rules and update `PROJECT_STATUS.md` when a major feature is completed.

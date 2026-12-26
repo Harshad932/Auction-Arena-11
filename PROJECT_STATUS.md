@@ -1,30 +1,31 @@
 # Auction Arena XI — Project Status
 
-**Updated:** 2026-12-23
+**Updated:** 2026-12-26
 
 ## Project
 
-Auction Arena XI (AA11) is a free private multiplayer cricket auction strategy game. Players create franchises, bid with a virtual ₹120 crore purse, assemble squads, choose a Playing XI, and receive AI-assisted team rankings. It has no real-money betting or official cricket-league affiliation.
+Auction Arena XI (AA11) is a private multiplayer cricket auction strategy game. Players create franchises, bid with a virtual ₹120 crore purse, build squads, select a Playing XI and receive team evaluation. The product has no real-money betting or official cricket-league affiliation.
 
 ## Built
 
 - Responsive homepage, registration, login/session flows, protected routes and profile-backed dashboard.
-- Private room creation with host franchise setup, invitation codes, join requests and host accept/reject controls.
-- Host and participant lobby screens with franchise/colour setup, readiness state and real-time room updates.
-- Host controls to remove participants and close a room, including cleanup when the host abandons an auction.
-- Auction start transition with countdown screen and host delete-auction control.
-- Socket authentication, room events and session handling foundation.
+- Private rooms, host-approved join requests, franchise creation, unique colours, readiness, real-time lobby updates and host/participant controls.
+- Player pool schema and auction tables, live auction APIs and Socket.IO events for auction state, bids, withdrawal, category progression and host controls.
+- Auction frontend with player reveal, bidding, sold/unsold states, squad drawer and host controls.
+- Squad management, Playing XI selection, evaluation-phase flow, results screens and room lifecycle cleanup.
+- Prisma migrations for users, rooms, players, auction and squad data.
 
-## Current state and gaps
+## Current gaps
 
-- Room and franchise data models, migrations, APIs and core room lifecycle are implemented.
-- The auction start/countdown flow exists; the live player pool, bidding engine, purse/squad enforcement, finalisation, AI evaluation and results are still to be built.
-- Room status and join-request UI updates rely on the current API/socket integration; verify rejection, cancellation races and logout/re-login socket identity as part of integration hardening.
-- Homepage auction preview remains a local demo.
-- Password reset currently supports authenticated password change; email-based recovery remains future work.
+- Import and validate the curated full player pool and licensed player portraits. `frontend/public/players/` is ignored by Git; it is a local asset location, not production hosting.
+- Connect a real team-evaluation provider/scoring pipeline and persist/report its results; current evaluation flow does not itself constitute a completed AI evaluation service.
+- Run end-to-end and concurrency verification for auction timing, simultaneous bids, reconnects, squad constraints, evaluation and cleanup.
+- Configure production image object storage/CDN and deployment infrastructure.
+- Email-based password recovery remains future work; password change is implemented.
+- Homepage auction preview remains a local demonstration.
 
-## Next major feature
+## Next major work
 
-Build the live auction engine: player pool and auction state, server-authoritative real-time bidding, countdown and bid validation, purse/squad rules, plus reconnect handling. Then add post-auction squad finalisation, AI evaluation and results.
+Complete and verify the player dataset import, then exercise full auctions with multiple users. Follow with the evaluation provider/scoring integration and production deployment setup.
 
-Treat `prd.md` as the V1 product baseline. Update this file when a major feature is completed; keep it concise and distinguish implemented behavior from planned scope.
+Treat `prd.md` as the V1 product baseline. Update this file when major features are completed; keep implemented behavior separate from planned work.
