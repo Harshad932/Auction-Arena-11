@@ -1,0 +1,325 @@
+import { prisma } from '../../config/prisma.js';
+import { emitToRoom } from '../../sockets/index.js';
+import { clearAuctionTimer } from '../auction/auction.scheduler.js';
+import {
+  acquireAuctionLock,
+  clearCloseVoteTx,
+  resolveHostTransferVote,
+} from '../auction/auction.service.js';
+import { acquireSquadLock, enforcePlayingXiDeadlineTx } from '../squad/squad.service.js';
+import { autoTransferDisconnectedHost } from './rooms.service.js';
+import {
+  ACTIVE_PARTICIPANT_STATUSES,
+  HOST_DISCONNECT_GRACE_MS,
+  ROOM_CLEANUP_GRACE_MS,
+  STALE_LIVE_TIMEOUT_MS,
+  STALE_LOBBY_TIMEOUT_MS,
+} from './rooms.constants.js';
+
+const SWEEP_INTERVAL_MS = 60 * 1000;
+let sweeperInterval = null;
+let sweepInProgress = false;
+
+/**
+ * Runs on server startup and every 60 seconds:
+ * 1) Deletes rooms whose 30-minute cleanup_after grace window has expired.
+ * 2) Enforces the 5-minute Playing XI selection deadline (auto-lock valid draft or forfeit).
+ * 3) Expires stale 30-second close-room votes without >50% YES.
+ * 4) Closes abandoned lobby / live rooms and releases orphaned ACTIVE memberships
+ *    so users are never permanently trapped by the One Active Room index.
+ */
+export async function runRoomSweep() {
+  if (sweepInProgress) return;
+  sweepInProgress = true;
+  const now = new Date();
+
+  try {
+    // 1) Release orphaned ACTIVE/DISCONNECTED memberships inside already CLOSED/CLEANUP rooms.
+    const orphaned = await prisma.roomParticipant.updateMany({
+      where: {
+        status: { in: ACTIVE_PARTICIPANT_STATUSES },
+        room: { status: { in: ['CLOSED', 'CLEANUP'] } },
+      },
+      data: {
+        status: 'LEFT',
+        ready: false,
+        leftPostAuctionAt: now,
+      },
+    });
+    if (orphaned.count > 0) {
+      console.log(`[room-sweeper] released ${orphaned.count} orphaned active membership(s)`);
+    }
+
+    // 2) Delete expired rooms after their 30-minute cleanupAfter grace window.
+    //    - CLOSED / CLEANUP rooms: delete once cleanupAfter <= NOW().
+    //    - COMPLETED / EVALUATING rooms: ONLY delete once cleanupAfter <= NOW() AND 0 active participants remain!
+    const expiredRooms = await prisma.room.findMany({
+      where: {
+        cleanupAfter: { not: null, lte: now },
+        status: { in: ['CLOSED', 'CLEANUP', 'COMPLETED', 'EVALUATING'] },
+      },
+      select: { id: true, roomCode: true, status: true },
+      take: 50,
+    });
+    for (const roomRef of expiredRooms) {
+      try {
+        const deleted = await prisma.$transaction(async (tx) => {
+          await acquireSquadLock(tx, roomRef.id);
+          const fresh = await tx.room.findUnique({
+            where: { id: roomRef.id },
+            select: { id: true, status: true, cleanupAfter: true },
+          });
+          if (!fresh || !fresh.cleanupAfter || fresh.cleanupAfter.getTime() > now.getTime()) {
+            return false;
+          }
+          if (fresh.status === 'COMPLETED' || fresh.status === 'EVALUATING') {
+            const activeCount = await tx.roomParticipant.count({
+              where: {
+                roomId: fresh.id,
+                status: { in: ACTIVE_PARTICIPANT_STATUSES },
+                leftPostAuctionAt: null,
+              },
+            });
+            if (activeCount > 0) {
+              // Players are still inside — cancel cleanup deadline until all leave.
+              await tx.room.update({
+                where: { id: fresh.id },
+                data: { cleanupAfter: null },
+              });
+              return false;
+            }
+          }
+          await tx.room.delete({ where: { id: fresh.id } });
+          return true;
+        });
+        if (deleted) {
+          clearAuctionTimer(roomRef.id);
+          console.log(`[room-sweeper] cleaned up expired room #${roomRef.roomCode}`);
+        }
+      } catch (err) {
+        console.error(`[room-sweeper] cleanup failed for #${roomRef.roomCode}:`, err.message);
+      }
+    }
+
+    // 3) Enforce 5-minute Playing XI deadlines on COMPLETED rooms (locked + re-fetched inside transaction).
+    const xiRoomRefs = await prisma.room.findMany({
+      where: {
+        status: 'COMPLETED',
+        OR: [
+          { xiDeadlineAt: null },
+          { xiDeadlineAt: { lte: now } },
+        ],
+      },
+      select: { id: true, roomCode: true },
+      take: 50,
+    });
+    for (const roomRef of xiRoomRefs) {
+      try {
+        const changed = await prisma.$transaction(async (tx) => {
+          await acquireSquadLock(tx, roomRef.id);
+          const freshRoom = await tx.room.findUnique({
+            where: { id: roomRef.id },
+            include: {
+              participants: {
+                include: {
+                  franchise: {
+                    include: {
+                      squadPlayers: { include: { player: true } },
+                      playingXi: true,
+                    },
+                  },
+                },
+              },
+            },
+          });
+          if (!freshRoom || freshRoom.status !== 'COMPLETED') return false;
+          return enforcePlayingXiDeadlineTx(tx, freshRoom, now);
+        });
+        if (changed) {
+          emitToRoom(roomRef.id, 'squad:updated', {
+            roomCode: roomRef.roomCode,
+            timestamp: Date.now(),
+          });
+        }
+      } catch (err) {
+        console.error(`[room-sweeper] XI deadline check failed for #${roomRef.roomCode}:`, err.message);
+      }
+    }
+
+    // 4) Clear expired 30-second close-room votes inside the auction lock.
+    //    Only emit auction:closeVoteResult if the room is still LIVE or PAUSED.
+    const expiredVoteRefs = await prisma.auctionSession.findMany({
+      where: {
+        closeVoteEndsAt: { not: null, lte: now },
+      },
+      select: { id: true, roomId: true },
+    });
+    for (const ref of expiredVoteRefs) {
+      try {
+        const outcome = await prisma.$transaction(async (tx) => {
+          await acquireAuctionLock(tx, ref.roomId);
+          const sess = await tx.auctionSession.findUnique({
+            where: { id: ref.id },
+            include: { room: { select: { id: true, roomCode: true, status: true } } },
+          });
+          if (!sess || !sess.closeVoteEndsAt || sess.closeVoteEndsAt.getTime() > now.getTime()) {
+            return null;
+          }
+          await tx.auctionSession.update({
+            where: { id: sess.id },
+            data: {
+              closeVoteEndsAt: null,
+              closeVoteInitiatedBy: null,
+              closeVoteYesUserIds: [],
+              closeVoteNoUserIds: [],
+              version: { increment: 1 },
+            },
+          });
+          return {
+            roomId: sess.room.id,
+            roomCode: sess.room.roomCode,
+            shouldNotify: sess.room.status === 'LIVE' || sess.room.status === 'PAUSED',
+          };
+        });
+        if (outcome?.shouldNotify) {
+          emitToRoom(outcome.roomId, 'auction:closeVoteResult', {
+            roomCode: outcome.roomCode,
+            approved: false,
+            reason: 'EXPIRED',
+          });
+          emitToRoom(outcome.roomId, 'auction:updated', {
+            roomCode: outcome.roomCode,
+            timestamp: Date.now(),
+          });
+        }
+      } catch (err) {
+        console.error(`[room-sweeper] vote expiry failed for room ${ref.roomId}:`, err.message);
+      }
+    }
+
+    // 4b) Resolve expired 30-second AFK host-transfer votes (majority of non-host YES after 30s transfers host).
+    const expiredHostVoteRefs = await prisma.auctionSession.findMany({
+      where: {
+        hostVoteEndsAt: { not: null, lte: now },
+      },
+      select: { roomId: true },
+    });
+    for (const ref of expiredHostVoteRefs) {
+      await resolveHostTransferVote(ref.roomId).catch((err) => {
+        console.error(`[room-sweeper] host vote resolve failed for room ${ref.roomId}:`, err.message);
+      });
+    }
+
+    // 4c) Belt-and-suspenders: auto-transfer host if DISCONNECTED >= 90s (e.g., after server restart).
+    const hostDisconnectCutoff = new Date(now.getTime() - HOST_DISCONNECT_GRACE_MS);
+    const disconnectedHostRows = await prisma.roomParticipant.findMany({
+      where: {
+        status: 'DISCONNECTED',
+        disconnectedAt: { not: null, lte: hostDisconnectCutoff },
+        leftPostAuctionAt: null,
+        room: {
+          status: { in: ['WAITING', 'READY', 'LIVE', 'PAUSED', 'COMPLETED', 'EVALUATING'] },
+        },
+      },
+      select: { roomId: true, userId: true, room: { select: { hostUserId: true } } },
+      take: 50,
+    });
+    for (const row of disconnectedHostRows) {
+      if (row.room.hostUserId === row.userId) {
+        await autoTransferDisconnectedHost(row.roomId, row.userId).catch((err) => {
+          console.error(`[room-sweeper] disconnected host transfer failed for ${row.roomId}:`, err.message);
+        });
+      }
+    }
+
+    // 5) Sweep abandoned lobby rooms (WAITING/READY untouched > 12h)
+    const staleLobbyCutoff = new Date(now.getTime() - STALE_LOBBY_TIMEOUT_MS);
+    const staleLobbies = await prisma.room.findMany({
+      where: {
+        status: { in: ['WAITING', 'READY'] },
+        updatedAt: { lt: staleLobbyCutoff },
+      },
+      select: { id: true, roomCode: true },
+      take: 50,
+    });
+    for (const room of staleLobbies) {
+      await prisma.$transaction([
+        prisma.roomParticipant.updateMany({
+          where: { roomId: room.id, status: { in: ACTIVE_PARTICIPANT_STATUSES } },
+          data: { status: 'LEFT', ready: false, leftPostAuctionAt: now },
+        }),
+        prisma.room.update({
+          where: { id: room.id },
+          data: {
+            status: 'CLOSED',
+            completedAt: now,
+            cleanupAfter: new Date(now.getTime() + ROOM_CLEANUP_GRACE_MS),
+          },
+        }),
+      ]);
+      console.log(`[room-sweeper] closed stale lobby #${room.roomCode}`);
+    }
+
+    // 6) Sweep stale LIVE/PAUSED rooms with 0 active members or idle > 6h
+    const staleLiveCutoff = new Date(now.getTime() - STALE_LIVE_TIMEOUT_MS);
+    const liveRooms = await prisma.room.findMany({
+      where: { status: { in: ['LIVE', 'PAUSED'] } },
+      include: {
+        participants: {
+          where: { status: { in: ACTIVE_PARTICIPANT_STATUSES } },
+          select: { id: true },
+        },
+        auctionSession: { select: { updatedAt: true } },
+      },
+      take: 50,
+    });
+    for (const room of liveRooms) {
+      const lastActivity = room.auctionSession?.updatedAt || room.updatedAt;
+      const isAbandoned =
+        room.participants.length === 0 || lastActivity.getTime() < staleLiveCutoff.getTime();
+      if (!isAbandoned) continue;
+
+      clearAuctionTimer(room.id);
+      await prisma.$transaction(async (tx) => {
+        await acquireAuctionLock(tx, room.id);
+        await clearCloseVoteTx(tx, room.id);
+        await tx.roomParticipant.updateMany({
+          where: { roomId: room.id, status: { in: ACTIVE_PARTICIPANT_STATUSES } },
+          data: { status: 'LEFT', ready: false, leftPostAuctionAt: now },
+        });
+        await tx.room.update({
+          where: { id: room.id },
+          data: {
+            status: 'CLOSED',
+            completedAt: now,
+            cleanupAfter: new Date(now.getTime() + ROOM_CLEANUP_GRACE_MS),
+          },
+        });
+      });
+      emitToRoom(room.id, 'room:closed', {
+        roomCode: room.roomCode,
+        reason: 'ABANDONED',
+      });
+      console.log(`[room-sweeper] closed abandoned live room #${room.roomCode}`);
+    }
+  } catch (err) {
+    console.error('[room-sweeper] sweep error:', err.message);
+  } finally {
+    sweepInProgress = false;
+  }
+}
+
+export function startRoomSweeper() {
+  if (sweeperInterval) return;
+  sweeperInterval = setInterval(() => {
+    runRoomSweep().catch((err) => console.error('[room-sweeper] interval error:', err.message));
+  }, SWEEP_INTERVAL_MS);
+  sweeperInterval.unref?.();
+}
+
+export function stopRoomSweeper() {
+  if (sweeperInterval) {
+    clearInterval(sweeperInterval);
+    sweeperInterval = null;
+  }
+}

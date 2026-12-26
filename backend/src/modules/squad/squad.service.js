@@ -7,7 +7,9 @@ import {
   BATTING_STYLE_LABELS,
   BOWLING_STYLE_LABELS,
   CATEGORY_LABELS,
+  PLAYING_XI_DEADLINE_MS,
   ROLE_LABELS,
+  ROOM_CLEANUP_GRACE_MS,
   calculateAge,
   formatEnumLabel,
   getCountryFlagCode,
@@ -75,8 +77,16 @@ function squadLockKey(roomId) {
   return hash.readBigInt64BE(0);
 }
 
-async function acquireSquadLock(tx, roomId) {
+export async function acquireSquadLock(tx, roomId) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${squadLockKey(roomId)})`;
+}
+
+function isActiveSquadParticipant(participant) {
+  return (
+    Boolean(participant) &&
+    ACTIVE_PARTICIPANT_STATUSES.includes(participant.status) &&
+    !participant.leftPostAuctionAt
+  );
 }
 
 function getShortCountry(nationality) {
@@ -220,7 +230,7 @@ async function findRoomForSquad(tx, rawIdentifier) {
 
 function buildSquadStatePayload(room, viewerUserId) {
   const viewerParticipant = room.participants.find(
-    (p) => p.userId === viewerUserId && p.status !== 'REMOVED'
+    (p) => p.userId === viewerUserId && isActiveSquadParticipant(p)
   );
   if (!viewerParticipant) {
     throw new AppError(403, 'You are not a member of this room.', 'NOT_ROOM_MEMBER');
@@ -233,6 +243,7 @@ function buildSquadStatePayload(room, viewerUserId) {
 
   let lockedTeams = 0;
   let incompleteTeams = 0;
+  let forfeitedTeams = 0;
   let selectingTeams = 0;
 
   const franchises = franchiseParticipants.map((p) => {
@@ -248,6 +259,9 @@ function buildSquadStatePayload(room, viewerUserId) {
     } else if (isLocked) {
       status = 'LOCKED';
       lockedTeams += 1;
+    } else if (p.xiForfeited || !isActiveSquadParticipant(p)) {
+      status = 'FORFEITED';
+      forfeitedTeams += 1;
     } else {
       selectingTeams += 1;
     }
@@ -272,6 +286,7 @@ function buildSquadStatePayload(room, viewerUserId) {
       spentCrores: rupeesToCrores(f.initialPurse - f.remainingPurse),
       hasMinimumPlayers,
       isXiLocked: status === 'LOCKED',
+      isForfeited: status === 'FORFEITED',
       status,
       playingXi: visiblePlayingXi,
     };
@@ -283,7 +298,11 @@ function buildSquadStatePayload(room, viewerUserId) {
     ? viewerFranchiseRaw.squadPlayers.map(serializeSquadEntry)
     : [];
 
+  const noWinner =
+    franchises.length > 0 && selectingTeams === 0 && lockedTeams === 0;
+
   return {
+    serverNow: Date.now(),
     room: {
       id: room.id,
       roomCode: room.roomCode,
@@ -293,6 +312,8 @@ function buildSquadStatePayload(room, viewerUserId) {
       hostUsername: room.host.username,
       isHost,
       aiEvaluationStarted: room.status === 'EVALUATING',
+      xiDeadlineAt: room.xiDeadlineAt ? room.xiDeadlineAt.getTime() : null,
+      cleanupAfter: room.cleanupAfter ? room.cleanupAfter.getTime() : null,
     },
     myFranchise: viewerFranchiseObj
       ? {
@@ -307,10 +328,15 @@ function buildSquadStatePayload(room, viewerUserId) {
           spentCrores: viewerFranchiseObj.spentCrores,
           hasMinimumPlayers: viewerFranchiseObj.hasMinimumPlayers,
           isXiLocked: viewerFranchiseObj.isXiLocked,
+          isForfeited: viewerFranchiseObj.isForfeited,
           status: viewerFranchiseObj.status,
-          canSelectXi: viewerFranchiseObj.hasMinimumPlayers && !viewerFranchiseObj.isXiLocked,
+          canSelectXi:
+            viewerFranchiseObj.hasMinimumPlayers &&
+            !viewerFranchiseObj.isXiLocked &&
+            !viewerFranchiseObj.isForfeited,
         }
       : null,
+    myDraft: viewerParticipant.xiDraft || null,
     mySquad,
     myPlayingXi: viewerFranchiseObj?.playingXi || null,
     franchises,
@@ -318,7 +344,12 @@ function buildSquadStatePayload(room, viewerUserId) {
       totalTeams: franchises.length,
       lockedTeams,
       incompleteTeams,
+      forfeitedTeams,
       selectingTeams,
+      noWinner,
+      noWinnerMessage: noWinner
+        ? 'No Winner — No franchise reached 15 players.'
+        : null,
       allTeamsFinalized:
         franchises.length > 0 && selectingTeams === 0,
       canBeginEvaluation:
@@ -331,9 +362,146 @@ function buildSquadStatePayload(room, viewerUserId) {
   };
 }
 
-export async function getSquadState(userId, rawIdentifier) {
+/**
+ * Enforces the 5-minute Playing XI selection deadline:
+ * - If a team saved a complete valid draft -> auto-lock it!
+ * - Otherwise -> mark participant xiForfeited = true so remaining teams can proceed!
+ */
+export async function enforcePlayingXiDeadlineTx(tx, room, now = new Date()) {
+  if (!room || room.status !== 'COMPLETED') return false;
+
+  // Backfill deadline for legacy completed rooms missing xiDeadlineAt.
+  // Do NOT set cleanupAfter here — 30-minute cleanup starts only when all players exit or the room closes.
+  if (!room.xiDeadlineAt) {
+    const newDeadline = new Date(now.getTime() + PLAYING_XI_DEADLINE_MS);
+    await tx.room.update({
+      where: { id: room.id },
+      data: { xiDeadlineAt: newDeadline },
+    });
+    room.xiDeadlineAt = newDeadline;
+    return false;
+  }
+
+  if (now.getTime() < room.xiDeadlineAt.getTime()) return false;
+
+  let changed = false;
+  for (const participant of room.participants) {
+    if (
+      !participant.franchise ||
+      participant.status === 'REMOVED' ||
+      participant.status === 'LEFT' ||
+      participant.leftPostAuctionAt ||
+      participant.franchise.playingXi?.isLocked ||
+      participant.xiForfeited ||
+      participant.franchise.squadPlayers.length < MIN_PLAYING_XI_PLAYERS
+    ) {
+      continue;
+    }
+
+    const draft = participant.xiDraft;
+    const squadById = new Map(participant.franchise.squadPlayers.map((sp) => [sp.id, sp]));
+    const draftSlots = Array.isArray(draft?.slots) ? draft.slots.filter(Boolean) : [];
+    const uniqueSlots = new Set(draftSlots);
+    const capId = draft?.captainSquadPlayerId;
+    const vcId = draft?.viceCaptainSquadPlayerId;
+    const wkId = draft?.wicketkeeperSquadPlayerId;
+
+    const validEntries =
+      draftSlots.length === 11 &&
+      uniqueSlots.size === 11 &&
+      draftSlots.every((id) => squadById.has(id)) &&
+      capId &&
+      vcId &&
+      wkId &&
+      capId !== vcId &&
+      uniqueSlots.has(capId) &&
+      uniqueSlots.has(vcId) &&
+      uniqueSlots.has(wkId)
+        ? draftSlots.map((id) => squadById.get(id))
+        : null;
+
+    const wkEntry = validEntries ? squadById.get(wkId) : null;
+    const isWkValid =
+      wkEntry &&
+      (wkEntry.player.primaryRole === 'WICKETKEEPER' ||
+        wkEntry.player.secondaryRole === 'WICKETKEEPER');
+    const osCount = validEntries
+      ? validEntries.filter((sp) => !isIndianNationality(sp.player.nationality)).length
+      : 99;
+
+    if (validEntries && isWkValid && osCount <= MAX_XI_OVERSEAS) {
+      const capEntry = squadById.get(capId);
+      const vcEntry = squadById.get(vcId);
+      await tx.playingXi.create({
+        data: {
+          roomId: room.id,
+          franchiseId: participant.franchise.id,
+          captainPlayerId: capEntry.playerId,
+          viceCaptainPlayerId: vcEntry.playerId,
+          wicketkeeperPlayerId: wkEntry.playerId,
+          isLocked: true,
+          slots: {
+            create: validEntries.map((entry, idx) => ({
+              slotNumber: idx + 1,
+              squadPlayerId: entry.id,
+              playerId: entry.playerId,
+              isCaptain: entry.id === capEntry.id,
+              isViceCaptain: entry.id === vcEntry.id,
+              isWicketkeeper: entry.id === wkEntry.id,
+            })),
+          },
+        },
+      });
+    } else {
+      await tx.roomParticipant.update({
+        where: { id: participant.id },
+        data: { xiForfeited: true },
+      });
+    }
+    changed = true;
+  }
+
+  return changed;
+}
+
+export async function savePlayingXiDraft(userId, rawIdentifier, draft) {
   return prisma.$transaction(async (tx) => {
-    const room = await findRoomForSquad(tx, rawIdentifier);
+    const roomRef = await findRoomForSquad(tx, rawIdentifier);
+    await acquireSquadLock(tx, roomRef.id);
+
+    const room = await findRoomForSquad(tx, roomRef.id);
+    if (room.status !== 'COMPLETED') {
+      throw new AppError(409, 'Draft can only be saved during Playing XI selection.', 'INVALID_ROOM_STATE');
+    }
+
+    const now = new Date();
+    if (room.xiDeadlineAt && now.getTime() >= room.xiDeadlineAt.getTime()) {
+      await enforcePlayingXiDeadlineTx(tx, room, now);
+      return { saved: false, reason: 'DEADLINE_PASSED' };
+    }
+
+    const participant = room.participants.find(
+      (p) => p.userId === userId && isActiveSquadParticipant(p)
+    );
+    if (!participant || !participant.franchise) {
+      throw new AppError(403, 'You do not have an active franchise in this room.', 'NOT_ROOM_MEMBER');
+    }
+    if (participant.franchise.playingXi?.isLocked || participant.xiForfeited) {
+      return { saved: false };
+    }
+    await tx.roomParticipant.update({
+      where: { id: participant.id },
+      data: { xiDraft: draft },
+    });
+    return { saved: true };
+  });
+}
+
+export async function getSquadState(userId, rawIdentifier) {
+  const outcome = await prisma.$transaction(async (tx) => {
+    const roomRef = await findRoomForSquad(tx, rawIdentifier);
+    await acquireSquadLock(tx, roomRef.id);
+    const room = await findRoomForSquad(tx, roomRef.id);
     if (!POST_AUCTION_STATUSES.includes(room.status)) {
       throw new AppError(
         409,
@@ -341,8 +509,23 @@ export async function getSquadState(userId, rawIdentifier) {
         'AUCTION_NOT_COMPLETED'
       );
     }
-    return buildSquadStatePayload(room, userId);
+    const deadlineChanged = await enforcePlayingXiDeadlineTx(tx, room, new Date());
+    const finalRoom = deadlineChanged ? await findRoomForSquad(tx, room.id) : room;
+    return {
+      roomId: finalRoom.id,
+      roomCode: finalRoom.roomCode,
+      deadlineChanged,
+      state: buildSquadStatePayload(finalRoom, userId),
+    };
   });
+
+  if (outcome.deadlineChanged) {
+    emitToRoom(outcome.roomId, 'squad:updated', {
+      roomCode: outcome.roomCode,
+      timestamp: Date.now(),
+    });
+  }
+  return outcome.state;
 }
 
 export async function lockPlayingXi(userId, rawIdentifier, payload) {
@@ -359,11 +542,31 @@ export async function lockPlayingXi(userId, rawIdentifier, payload) {
       );
     }
 
+    const now = new Date();
+    const deadlinePassed = Boolean(
+      room.xiDeadlineAt && now.getTime() >= room.xiDeadlineAt.getTime()
+    );
+    if (deadlinePassed) {
+      await enforcePlayingXiDeadlineTx(tx, room, now);
+      throw new AppError(
+        409,
+        'The 5-minute Playing XI selection deadline has passed.',
+        'XI_DEADLINE_PASSED'
+      );
+    }
+
     const participant = room.participants.find(
-      (p) => p.userId === userId && p.status !== 'REMOVED'
+      (p) => p.userId === userId && isActiveSquadParticipant(p)
     );
     if (!participant || !participant.franchise) {
       throw new AppError(403, 'You do not have an active franchise in this room.', 'NOT_ROOM_MEMBER');
+    }
+    if (participant.xiForfeited) {
+      throw new AppError(
+        409,
+        'Your Playing XI deadline expired and your franchise was forfeited.',
+        'XI_FORFEITED'
+      );
     }
 
     const franchise = participant.franchise;
@@ -481,7 +684,10 @@ export async function beginAiEvaluation(hostUserId, rawIdentifier) {
       );
     }
 
-    const activeState = buildSquadStatePayload(room, hostUserId);
+    const now = new Date();
+    const deadlineChanged = await enforcePlayingXiDeadlineTx(tx, room, now);
+    const freshRoom = deadlineChanged ? await findRoomForSquad(tx, room.id) : room;
+    const activeState = buildSquadStatePayload(freshRoom, hostUserId);
     if (activeState.stats.selectingTeams > 0) {
       throw new AppError(
         409,
@@ -492,7 +698,7 @@ export async function beginAiEvaluation(hostUserId, rawIdentifier) {
     if (activeState.stats.lockedTeams === 0) {
       throw new AppError(
         409,
-        `No qualified teams have locked a Playing XI (minimum ${MIN_PLAYING_XI_PLAYERS} players required).`,
+        'No Winner — No franchise reached 15 players.',
         'NO_QUALIFIED_TEAMS'
       );
     }
@@ -519,9 +725,8 @@ export async function beginAiEvaluation(hostUserId, rawIdentifier) {
 
 /**
  * Post-auction exit to dashboard.
- * ONLY deletes room & all related auction/game data if:
- *   1) room.status is COMPLETED or EVALUATING (NEVER while WAITING / READY / LIVE / PAUSED), AND
- *   2) ALL participants have now left to dashboard (0 remaining).
+ * Keeps results alive for the 30-minute cleanup_after grace window (NO immediate delete on refresh!).
+ * The periodic roomSweeper deletes the room cleanly after cleanupAfter passes.
  */
 export async function leavePostAuctionRoom(userId, rawIdentifier) {
   const outcome = await prisma.$transaction(async (tx) => {
@@ -544,7 +749,7 @@ export async function leavePostAuctionRoom(userId, rawIdentifier) {
         data: {
           status: 'LEFT',
           ready: false,
-          leftPostAuctionAt: new Date(),
+          leftPostAuctionAt: participant.leftPostAuctionAt || new Date(),
         },
       });
     }
@@ -557,18 +762,75 @@ export async function leavePostAuctionRoom(userId, rawIdentifier) {
       },
     });
 
+    // Only start the 30-minute cleanup timer once ALL participants have left to Dashboard.
+    let cleanupAfter = null;
+    let newHost = null;
     if (remainingActive === 0) {
-      // Safe cascade wipe: deletes room, auction, lots, bids, withdrawals, skip votes, squad players, events, Playing XIs, franchises, join requests, participants.
-      // Preserves users, refresh_sessions, and players tables 100%.
-      await tx.room.delete({ where: { id: room.id } });
-      return { roomId: room.id, roomCode: room.roomCode, deleted: true, remainingActive: 0 };
+      cleanupAfter = new Date(Date.now() + ROOM_CLEANUP_GRACE_MS);
+      await tx.room.update({
+        where: { id: room.id },
+        data: { cleanupAfter },
+      });
+    } else {
+      const updateData = {};
+      if (room.cleanupAfter) {
+        updateData.cleanupAfter = null;
+      }
+      // Post-auction host leave: automatically transfer host to next active owner (ACTIVE preferred, lowest joinOrder).
+      if (room.hostUserId === userId) {
+        const candidates = await tx.roomParticipant.findMany({
+          where: {
+            roomId: room.id,
+            status: { in: ACTIVE_PARTICIPANT_STATUSES },
+            leftPostAuctionAt: null,
+          },
+          orderBy: { joinOrder: 'asc' },
+          include: { user: { select: { id: true, username: true } } },
+        });
+        candidates.sort((a, b) => {
+          const aConn = a.status === 'ACTIVE' ? 0 : 1;
+          const bConn = b.status === 'ACTIVE' ? 0 : 1;
+          if (aConn !== bConn) return aConn - bConn;
+          return a.joinOrder - b.joinOrder;
+        });
+        if (candidates[0]) {
+          updateData.hostUserId = candidates[0].userId;
+          newHost = {
+            userId: candidates[0].userId,
+            username: candidates[0].user?.username || 'player',
+          };
+        }
+      }
+      if (Object.keys(updateData).length > 0) {
+        await tx.room.update({
+          where: { id: room.id },
+          data: updateData,
+        });
+      }
     }
 
-    return { roomId: room.id, roomCode: room.roomCode, deleted: false, remainingActive };
+    return {
+      roomId: room.id,
+      roomCode: room.roomCode,
+      deleted: false,
+      newHost,
+      scheduledCleanupAt: cleanupAfter ? cleanupAfter.getTime() : null,
+      remainingActive,
+    };
   });
 
-  if (outcome.deleted) {
-    clearAuctionTimer(outcome.roomId);
+  if (outcome.newHost) {
+    emitToRoom(outcome.roomId, 'room:hostTransferred', {
+      roomCode: outcome.roomCode,
+      newHostUserId: outcome.newHost.userId,
+      newHostUsername: outcome.newHost.username,
+      reason: 'HOST_LEFT',
+    });
   }
+  emitToRoom(outcome.roomId, 'squad:updated', {
+    roomCode: outcome.roomCode,
+    timestamp: Date.now(),
+  });
+
   return outcome;
 }

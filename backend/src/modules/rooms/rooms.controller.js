@@ -14,6 +14,7 @@ import {
   saveParticipantFranchise,
   setParticipantReady,
   startAuction,
+  transferHost,
 } from './rooms.service.js';
 import {
   validateCreateRoomInput,
@@ -247,6 +248,21 @@ export async function startAuctionController(req, res, next) {
       success: true,
       message: 'Auction starting in 3 seconds.',
       data: { room },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function transferHostController(req, res, next) {
+  try {
+    const targetUserId = validateUuidParam(req.body?.targetUserId, 'target user ID');
+    const result = await transferHost(req.user.id, req.params.roomIdentifier, targetUserId);
+
+    return res.status(200).json({
+      success: true,
+      message: `Host transferred to @${result.newHost.username}.`,
+      data: result,
     });
   } catch (err) {
     return next(err);

@@ -117,6 +117,7 @@ model Room {
   updatedAt       DateTime          @updatedAt @map("updated_at")
   startedAt       DateTime?         @map("started_at")
   completedAt     DateTime?         @map("completed_at")
+  xiDeadlineAt    DateTime?         @map("xi_deadline_at")
   cleanupAfter    DateTime?         @map("cleanup_after")
   host            User              @relation("RoomHost", fields: [hostUserId], references: [id])
   participants    RoomParticipant[]
@@ -143,6 +144,8 @@ model RoomParticipant {
   disconnectedAt    DateTime?         @map("disconnected_at")
   removedAt         DateTime?         @map("removed_at")
   leftPostAuctionAt DateTime?         @map("left_post_auction_at")
+  xiForfeited       Boolean           @default(false) @map("xi_forfeited")
+  xiDraft           Json?             @map("xi_draft")
   room           Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
   user           User              @relation(fields: [userId], references: [id])
   franchise      Franchise?
@@ -237,6 +240,16 @@ model AuctionSession {
   isPaused                 Boolean            @default(false) @map("is_paused")
   pausedRemainingMs        Int?               @map("paused_remaining_ms")
   phaseEndsAt              DateTime?          @map("phase_ends_at")
+  closeVoteEndsAt          DateTime?          @map("close_vote_ends_at")
+  closeVoteInitiatedBy     String?            @map("close_vote_initiated_by") @db.Uuid
+  closeVoteYesUserIds      String[]           @default([]) @map("close_vote_yes_user_ids")
+  closeVoteNoUserIds       String[]           @default([]) @map("close_vote_no_user_ids")
+  hostVoteEndsAt           DateTime?          @map("host_vote_ends_at")
+  hostVoteInitiatedBy      String?            @map("host_vote_initiated_by") @db.Uuid
+  hostVoteTargetUserId     String?            @map("host_vote_target_user_id") @db.Uuid
+  hostVoteYesUserIds       String[]           @default([]) @map("host_vote_yes_user_ids")
+  hostVoteNoUserIds        String[]           @default([]) @map("host_vote_no_user_ids")
+  hostVoteCooldownUntil    DateTime?          @map("host_vote_cooldown_until")
   version                  Int                @default(0)
   createdAt                DateTime           @default(now()) @map("created_at")
   updatedAt                DateTime           @updatedAt @map("updated_at")

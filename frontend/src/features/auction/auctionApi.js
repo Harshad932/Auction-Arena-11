@@ -60,6 +60,38 @@ export const auctionApi = baseApi.injectEndpoints({
         method: 'DELETE',
       }),
     }),
+    initiateCloseVote: builder.mutation({
+      query: (roomIdentifier) => ({
+        url: `/auction/${encodeURIComponent(roomIdentifier)}/close-vote`,
+        method: 'POST',
+      }),
+    }),
+    castCloseVote: builder.mutation({
+      query: ({ roomIdentifier, approve }) => ({
+        url: `/auction/${encodeURIComponent(roomIdentifier)}/close-vote/respond`,
+        method: 'POST',
+        body: { approve },
+      }),
+    }),
+    initiateHostTransferVote: builder.mutation({
+      query: (roomIdentifier) => ({
+        url: `/auction/${encodeURIComponent(roomIdentifier)}/host-transfer-vote`,
+        method: 'POST',
+      }),
+    }),
+    castHostTransferVote: builder.mutation({
+      query: ({ roomIdentifier, approve }) => ({
+        url: `/auction/${encodeURIComponent(roomIdentifier)}/host-transfer-vote/respond`,
+        method: 'POST',
+        body: { approve },
+      }),
+    }),
+    confirmHostHere: builder.mutation({
+      query: (roomIdentifier) => ({
+        url: `/auction/${encodeURIComponent(roomIdentifier)}/host-transfer-vote/im-here`,
+        method: 'POST',
+      }),
+    }),
   }),
 });
 
@@ -73,4 +105,9 @@ export const {
   useResumeAuctionMutation,
   useSkipAuctionCategoryMutation,
   useRemoveLiveParticipantMutation,
+  useInitiateCloseVoteMutation,
+  useCastCloseVoteMutation,
+  useInitiateHostTransferVoteMutation,
+  useCastHostTransferVoteMutation,
+  useConfirmHostHereMutation,
 } = auctionApi;

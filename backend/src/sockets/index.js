@@ -5,10 +5,37 @@ import { prisma } from '../config/prisma.js';
 import {
   ACTIVE_PARTICIPANT_STATUSES,
   ACTIVE_ROOM_STATUSES,
+  HOST_DISCONNECT_GRACE_MS,
 } from '../modules/rooms/rooms.constants.js';
 import { isUuid, normalizeRoomIdentifier } from '../modules/rooms/rooms.validation.js';
+import { autoTransferDisconnectedHost } from '../modules/rooms/rooms.service.js';
 
 let ioInstance = null;
+const hostDisconnectTimers = new Map(); // key: `${roomId}:${userId}`
+
+function clearHostDisconnectTimer(roomId, userId) {
+  const key = `${roomId}:${userId}`;
+  const existing = hostDisconnectTimers.get(key);
+  if (existing) {
+    clearTimeout(existing);
+    hostDisconnectTimers.delete(key);
+  }
+}
+
+function scheduleHostDisconnectTimer(roomId, userId) {
+  clearHostDisconnectTimer(roomId, userId);
+  const key = `${roomId}:${userId}`;
+  const timer = setTimeout(async () => {
+    hostDisconnectTimers.delete(key);
+    try {
+      await autoTransferDisconnectedHost(roomId, userId);
+    } catch (err) {
+      console.error(`[socket] host disconnect auto-transfer failed for room ${roomId}:`, err.message);
+    }
+  }, HOST_DISCONNECT_GRACE_MS);
+  timer.unref?.();
+  hostDisconnectTimers.set(key, timer);
+}
 
 export function getIO() {
   return ioInstance;
@@ -97,6 +124,24 @@ export function initSocketServer(httpServer) {
         const roomChannel = `room:${room.id}`;
         await socket.join(roomChannel);
         socket.data.activeRoomChannel = roomChannel;
+        socket.data.activeRoomId = room.id;
+
+        // Clear any pending disconnect grace timer & mark DISCONNECTED participant back to ACTIVE
+        // (never revives LEFT/REMOVED and never yanks host away if already transferred!).
+        clearHostDisconnectTimer(room.id, userId);
+        await prisma.roomParticipant.updateMany({
+          where: {
+            roomId: room.id,
+            userId,
+            status: 'DISCONNECTED',
+            leftPostAuctionAt: null,
+          },
+          data: {
+            status: 'ACTIVE',
+            disconnectedAt: null,
+          },
+        });
+
         ack?.({ ok: true, roomId: room.id });
       } catch {
         ack?.({ ok: false, error: 'Unable to join room channel.' });
@@ -112,8 +157,45 @@ export function initSocketServer(httpServer) {
       }
     });
 
-    socket.on('disconnect', () => {
-      // Socket.IO automatically removes disconnected sockets from rooms.
+    socket.on('disconnect', async () => {
+      const roomId = socket.data.activeRoomId;
+      if (!roomId) return;
+      try {
+        const socketsInRoom = await io.in(`room:${roomId}`).fetchSockets();
+        const stillConnected = socketsInRoom.some((s) => s.data.userId === userId);
+        if (stillConnected) return;
+
+        const now = new Date();
+        const updated = await prisma.roomParticipant.updateMany({
+          where: {
+            roomId,
+            userId,
+            status: 'ACTIVE',
+            leftPostAuctionAt: null,
+          },
+          data: {
+            status: 'DISCONNECTED',
+            disconnectedAt: now,
+          },
+        });
+
+        if (updated.count === 0) return;
+
+        const room = await prisma.room.findUnique({
+          where: { id: roomId },
+          select: { hostUserId: true, status: true },
+        });
+        if (
+          room &&
+          room.hostUserId === userId &&
+          room.status !== 'CLOSED' &&
+          room.status !== 'CLEANUP'
+        ) {
+          scheduleHostDisconnectTimer(roomId, userId);
+        }
+      } catch (err) {
+        console.error(`[socket] disconnect tracking failed for room ${roomId}:`, err.message);
+      }
     });
   });
 

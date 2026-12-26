@@ -114,6 +114,14 @@ export const roomsApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['Room'],
     }),
+    transferHost: builder.mutation({
+      query: ({ roomIdentifier, targetUserId }) => ({
+        url: `/rooms/${encodeURIComponent(roomIdentifier)}/transfer-host`,
+        method: 'POST',
+        body: { targetUserId },
+      }),
+      invalidatesTags: ['Room', 'Squad'],
+    }),
   }),
 });
 
@@ -133,4 +141,5 @@ export const {
   useCloseRoomMutation,
   useDeleteRoomMutation,
   useStartAuctionMutation,
+  useTransferHostMutation,
 } = roomsApi;

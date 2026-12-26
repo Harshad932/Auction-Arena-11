@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { selectAccessToken } from '../features/auth/authSlice';
+import { selectAccessToken, selectCurrentUser } from '../features/auth/authSlice';
 import {
   useBeginAiEvaluationMutation,
   useGetSquadStateQuery,
@@ -10,6 +10,7 @@ import {
 import PlayerCardModal from '../features/squad/components/PlayerCardModal';
 import SquadHostControlsDrawer from '../features/squad/components/SquadHostControlsDrawer';
 import { Portrait, formatMoneyCr } from '../features/auction/components/AuctionVisuals';
+import NewHostDialog from '../features/rooms/components/NewHostDialog';
 import { connectSocketWithToken } from '../services/socket/socketClient';
 import '../features/squad/squad.css';
 
@@ -17,6 +18,7 @@ export default function FinalizedTeamsPage() {
   const { roomCode } = useParams();
   const navigate = useNavigate();
   const accessToken = useSelector(selectAccessToken);
+  const currentUser = useSelector(selectCurrentUser);
 
   const { data: squadRes, isLoading, error, refetch } = useGetSquadStateQuery(roomCode, {
     skip: !roomCode,
@@ -35,6 +37,7 @@ export default function FinalizedTeamsPage() {
   const [selectedTeamId, setSelectedTeamId] = useState(null);
   const [selectedCard, setSelectedCard] = useState(null);
   const [hostOpen, setHostOpen] = useState(false);
+  const [newHostModal, setNewHostModal] = useState(null);
   const [toast, setToast] = useState(null);
 
   useEffect(() => {
@@ -70,22 +73,32 @@ export default function FinalizedTeamsPage() {
     const join = () => sock.emit('room:join', room.roomCode);
     const onUpdated = () => refetch();
     const onEval = () => navigate(`/rooms/${room.roomCode}/evaluating`, { replace: true });
+    const onHostTransferred = (payload) => {
+      if (currentUser?.id && payload?.newHostUserId === currentUser.id) {
+        setNewHostModal({ reason: payload.reason || 'HOST_LEFT' });
+      } else if (payload?.newHostUsername) {
+        showToast(`@${payload.newHostUsername} is now the room host.`);
+      }
+      refetch();
+    };
     const onClosed = () => navigate('/dashboard', { replace: true });
 
     if (sock.connected) join();
     sock.on('connect', join);
     sock.on('squad:updated', onUpdated);
     sock.on('squad:evaluationStarted', onEval);
+    sock.on('room:hostTransferred', onHostTransferred);
     sock.on('room:closed', onClosed);
 
     return () => {
       sock.off('connect', join);
       sock.off('squad:updated', onUpdated);
       sock.off('squad:evaluationStarted', onEval);
+      sock.off('room:hostTransferred', onHostTransferred);
       sock.off('room:closed', onClosed);
       sock.emit('room:leave', room.id);
     };
-  }, [accessToken, navigate, refetch, room?.id, room?.roomCode]);
+  }, [accessToken, currentUser?.id, navigate, refetch, room?.id, room?.roomCode]);
 
   const showToast = (msg) => {
     setToast(msg);
@@ -151,22 +164,25 @@ export default function FinalizedTeamsPage() {
   }
 
   const allLocked = stats.totalTeams > 0 && stats.lockedTeams === stats.totalTeams;
+  const noWinner = Boolean(stats.noWinner);
   const readyForEval =
     stats.totalTeams > 0 && stats.selectingTeams === 0 && stats.lockedTeams >= 1;
-  const allReadyLabel = allLocked
-    ? `ALL ${stats.totalTeams} TEAMS LOCKED`
-    : readyForEval
-      ? `${stats.lockedTeams} LOCKED • ${stats.incompleteTeams} DISQUALIFIED`
-      : stats.incompleteTeams > 0
-        ? `${stats.lockedTeams}/${stats.totalTeams} LOCKED • ${stats.incompleteTeams} DISQUALIFIED`
-        : `${stats.lockedTeams}/${stats.totalTeams} TEAMS LOCKED`;
+  const allReadyLabel = noWinner
+    ? 'NO WINNER • 0 QUALIFIED'
+    : allLocked
+      ? `ALL ${stats.totalTeams} TEAMS LOCKED`
+      : readyForEval
+        ? `${stats.lockedTeams} LOCKED • ${(stats.incompleteTeams || 0) + (stats.forfeitedTeams || 0)} OUT`
+        : stats.incompleteTeams > 0 || stats.forfeitedTeams > 0
+          ? `${stats.lockedTeams}/${stats.totalTeams} LOCKED • ${(stats.incompleteTeams || 0) + (stats.forfeitedTeams || 0)} OUT`
+          : `${stats.lockedTeams}/${stats.totalTeams} TEAMS LOCKED`;
 
-  const footerMessage = allLocked
-    ? `All ${stats.totalTeams} franchises have locked their Playing XI.`
-    : readyForEval
-      ? `${stats.incompleteTeams} team(s) disqualified (< 15 players). All qualified teams are locked and ready for AI evaluation.`
-      : stats.selectingTeams === 0 && stats.lockedTeams === 0
-        ? 'No teams qualified with 15+ players for AI evaluation.'
+  const footerMessage = noWinner
+    ? 'No Winner — No franchise reached 15 players. Results remain available for 30 minutes before cleanup.'
+    : allLocked
+      ? `All ${stats.totalTeams} franchises have locked their Playing XI.`
+      : readyForEval
+        ? `${stats.incompleteTeams || 0} disqualified, ${stats.forfeitedTeams || 0} forfeited. All qualified teams are locked and ready for AI evaluation.`
         : `Waiting for ${stats.selectingTeams} qualified franchise(s) to lock their Playing XI.`;
 
   return (
@@ -237,17 +253,22 @@ export default function FinalizedTeamsPage() {
               const active = f.id === selectedTeam?.id;
               const isLocked = f.status === 'LOCKED';
               const isDq = f.status === 'INCOMPLETE';
+              const isForfeited = f.status === 'FORFEITED';
 
               const pillLabel = isLocked
                 ? 'XI LOCKED ✓'
-                : isDq
-                  ? 'DISQUALIFIED'
-                  : 'SELECTING...';
+                : isForfeited
+                  ? 'FORFEITED (AFK)'
+                  : isDq
+                    ? 'DISQUALIFIED'
+                    : 'SELECTING...';
               const pillCls = isLocked
                 ? 'bg-emerald-500/15 border border-emerald-400/40 text-emerald-300'
-                : isDq
-                  ? 'bg-amber-500/15 border border-amber-400/40 text-amber-300'
-                  : 'bg-sky-500/15 border border-sky-400/35 text-sky-300';
+                : isForfeited
+                  ? 'bg-rose-500/15 border border-rose-400/40 text-rose-300'
+                  : isDq
+                    ? 'bg-amber-500/15 border border-amber-400/40 text-amber-300'
+                    : 'bg-sky-500/15 border border-sky-400/35 text-sky-300';
 
               const playersLine =
                 isLocked && f.playingXi
@@ -515,20 +536,48 @@ export default function FinalizedTeamsPage() {
                 })}
               </div>
             </section>
+          ) : noWinner ? (
+            <section className="flex-1 min-h-0 xi-panel p-8 flex flex-col items-center justify-center text-center gap-3">
+              <span className="material-symbols-outlined text-[48px] text-rose-400" aria-hidden="true">
+                sentiment_dissatisfied
+              </span>
+              <h2 className="text-[22px] font-extrabold text-white uppercase tracking-wide">
+                No Winner — No franchise reached 15 players
+              </h2>
+              <p className="text-[13.5px] text-slate-300 max-w-md leading-relaxed">
+                Every franchise either finished with fewer than 15 players or forfeited before locking a Playing XI. Room results remain viewable for 30 minutes before automatic cleanup.
+              </p>
+              <button
+                type="button"
+                disabled={isLeaving}
+                onClick={handleBackToDashboard}
+                className="mt-2 px-5 py-2.5 rounded-lg bg-amber-400 text-[#1c1300] text-[12px] font-extrabold uppercase tracking-wider cursor-pointer hover:brightness-110"
+              >
+                {isLeaving ? 'Returning...' : 'Back to Dashboard'}
+              </button>
+            </section>
           ) : (
             <section className="flex-1 min-h-0 xi-panel p-8 flex flex-col items-center justify-center text-center gap-2.5">
               <span className="material-symbols-outlined text-[40px] text-slate-400" aria-hidden="true">
-                {selectedTeam?.status === 'INCOMPLETE' ? 'group_off' : 'lock'}
+                {selectedTeam?.status === 'INCOMPLETE'
+                  ? 'group_off'
+                  : selectedTeam?.status === 'FORFEITED'
+                    ? 'timer_off'
+                    : 'lock'}
               </span>
               <h2 className="text-[19px] font-extrabold text-white uppercase">
                 {selectedTeam?.status === 'INCOMPLETE'
                   ? `${selectedTeam.teamName} — Disqualified (${selectedTeam.squadCount}/15)`
-                  : `${selectedTeam?.teamName || 'Team'} — Still Selecting Playing XI`}
+                  : selectedTeam?.status === 'FORFEITED'
+                    ? `${selectedTeam.teamName} — Forfeited (AFK)`
+                    : `${selectedTeam?.teamName || 'Team'} — Still Selecting Playing XI`}
               </h2>
               <p className="text-[13px] text-slate-400 max-w-md">
                 {selectedTeam?.status === 'INCOMPLETE'
                   ? 'This franchise finished the auction with fewer than 15 players and is disqualified from AI evaluation.'
-                  : 'A team’s Playing XI stays hidden until they lock it in. Select another locked team on the left to view their squad.'}
+                  : selectedTeam?.status === 'FORFEITED'
+                    ? 'This franchise missed the 5-minute Playing XI selection deadline without a valid draft and was forfeited.'
+                    : 'A team’s Playing XI stays hidden until they lock it in. Select another locked team on the left to view their squad.'}
               </p>
             </section>
           )}
@@ -584,6 +633,14 @@ export default function FinalizedTeamsPage() {
           onToast={showToast}
         />
       ) : null}
+
+      <NewHostDialog
+        open={Boolean(newHostModal)}
+        roomName={room.roomName}
+        roomCode={room.roomCode}
+        reason={newHostModal?.reason}
+        onClose={() => setNewHostModal(null)}
+      />
 
       {toast ? (
         <div className="fixed bottom-14 right-5 z-50 px-4 py-2 rounded-lg bg-[#152031] border border-amber-400/50 text-amber-200 text-[12px] font-medium shadow-2xl">

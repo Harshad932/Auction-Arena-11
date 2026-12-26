@@ -3,8 +3,12 @@ import {
   getSquadState,
   leavePostAuctionRoom,
   lockPlayingXi,
+  savePlayingXiDraft,
 } from './squad.service.js';
-import { validateLockPlayingXiInput } from './squad.validation.js';
+import {
+  validateLockPlayingXiInput,
+  validateSaveDraftInput,
+} from './squad.validation.js';
 
 export async function getSquadStateController(req, res, next) {
   try {
@@ -51,9 +55,21 @@ export async function leavePostAuctionRoomController(req, res, next) {
     const result = await leavePostAuctionRoom(req.user.id, req.params.roomIdentifier);
     res.status(200).json({
       success: true,
-      message: result.deleted
-        ? 'All players left — completed auction data cleaned up.'
-        : 'Returned to dashboard.',
+      message: 'Returned to dashboard. Results remain accessible for 30 minutes.',
+      data: result,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function savePlayingXiDraftController(req, res, next) {
+  try {
+    const draft = validateSaveDraftInput(req.body);
+    const result = await savePlayingXiDraft(req.user.id, req.params.roomIdentifier, draft);
+    res.status(200).json({
+      success: true,
+      message: 'Draft saved.',
       data: result,
     });
   } catch (err) {

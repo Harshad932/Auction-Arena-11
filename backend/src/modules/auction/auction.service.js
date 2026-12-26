@@ -10,15 +10,20 @@ import {
   BOWLING_STYLE_LABELS,
   CATEGORY_LABELS,
   CATEGORY_ORDER,
+  CLOSE_VOTE_DURATION_MS,
   FIRST_INTRO_DURATION_MS,
   HAMMER_DURATION_MS,
+  HOST_VOTE_COOLDOWN_MS,
+  HOST_VOTE_DURATION_MS,
   INTRO_DURATION_MS,
   MAX_OVERSEAS,
   MAX_SQUAD_SIZE,
   MIN_PLAYER_RESERVE_RUPEES,
   MIN_SQUAD_FOR_RESERVE,
+  PLAYING_XI_DEADLINE_MS,
   REVEAL_DURATION_MS,
   ROLE_LABELS,
+  ROOM_CLEANUP_GRACE_MS,
   START_COUNTDOWN_MS,
   calculateAge,
   formatCrores,
@@ -62,8 +67,123 @@ function roomLockKey(roomId) {
   return hash.readBigInt64BE(0);
 }
 
-async function acquireAuctionLock(tx, roomId) {
+export async function acquireAuctionLock(tx, roomId) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${roomLockKey(roomId)})`;
+}
+
+export async function clearCloseVoteTx(tx, roomId) {
+  await tx.auctionSession.updateMany({
+    where: { roomId },
+    data: {
+      closeVoteEndsAt: null,
+      closeVoteInitiatedBy: null,
+      closeVoteYesUserIds: [],
+      closeVoteNoUserIds: [],
+      hostVoteEndsAt: null,
+      hostVoteInitiatedBy: null,
+      hostVoteTargetUserId: null,
+      hostVoteYesUserIds: [],
+      hostVoteNoUserIds: [],
+    },
+  });
+}
+
+export async function clearHostVoteTx(tx, roomId) {
+  await tx.auctionSession.updateMany({
+    where: { roomId },
+    data: {
+      hostVoteEndsAt: null,
+      hostVoteInitiatedBy: null,
+      hostVoteTargetUserId: null,
+      hostVoteYesUserIds: [],
+      hostVoteNoUserIds: [],
+    },
+  });
+}
+
+async function lockLotForUpdate(tx, lotId) {
+  if (!lotId) return null;
+  const rows = await tx.$queryRaw`
+    SELECT id, status FROM auction_lots WHERE id = ${lotId}::uuid FOR UPDATE
+  `;
+  return rows?.[0] || null;
+}
+
+async function getDbNow(tx) {
+  const rows = await tx.$queryRaw`SELECT NOW() AS now`;
+  return rows?.[0]?.now instanceof Date ? rows[0].now : new Date();
+}
+
+function areAllActiveTeamsFull(activeParticipants) {
+  const withFranchise = (activeParticipants || []).filter((p) => p.franchise);
+  return (
+    withFranchise.length > 0 &&
+    withFranchise.every((p) => p.franchise.squadCount >= MAX_SQUAD_SIZE)
+  );
+}
+
+async function completeAuctionTx(tx, session, roomId, now, eventMessage) {
+  const xiDeadlineAt = new Date(now.getTime() + PLAYING_XI_DEADLINE_MS);
+
+  await tx.auctionSession.update({
+    where: { id: session.id },
+    data: {
+      phase: 'COMPLETED',
+      currentLotId: null,
+      currentBidAmount: null,
+      highestBidderFranchiseId: null,
+      highestBidderUserId: null,
+      bidCount: 0,
+      isPaused: false,
+      pausedRemainingMs: null,
+      phaseEndsAt: null,
+      closeVoteEndsAt: null,
+      closeVoteInitiatedBy: null,
+      closeVoteYesUserIds: [],
+      closeVoteNoUserIds: [],
+      version: { increment: 1 },
+    },
+  });
+
+  // Do NOT start the 30-min cleanup timer while players are still selecting XIs / viewing results!
+  // cleanupAfter is only set once the room is CLOSED or all players have left post-auction.
+  await tx.room.update({
+    where: { id: roomId },
+    data: {
+      status: 'COMPLETED',
+      completedAt: now,
+      xiDeadlineAt,
+      cleanupAfter: null,
+    },
+  });
+
+  await addAuctionEvent(tx, session.id, eventMessage);
+  return { phase: 'COMPLETED', phaseEndsAt: null, isPaused: false, xiDeadlineAt };
+}
+
+function hasAnyEligibleOutbidder(
+  activeParticipants,
+  lot,
+  session,
+  withdrawnSet,
+  nextBidRupees
+) {
+  if (!lot) return false;
+  return activeParticipants.some((p) => {
+    const f = p.franchise;
+    if (!f) return false;
+    if (session.highestBidderFranchiseId === f.id) return false;
+    if (withdrawnSet.has(f.id)) return false;
+    const reason = computeCannotBidReason({
+      session: { ...session, phase: 'BIDDING', isPaused: false, phaseEndsAt: null },
+      lot,
+      franchise: f,
+      isWithdrawn: false,
+      isLeading: false,
+      nextBidRupees,
+    });
+    return reason === '';
+  });
 }
 
 async function findRoomForAuction(tx, rawIdentifier) {
@@ -288,8 +408,16 @@ async function buildSerializedState(tx, roomId, viewerUserId) {
       .map((v) => v.franchiseId)
   );
 
-  const highestBidderParticipant = session.highestBidderFranchiseId
-    ? activeParticipants.find((p) => p.franchise.id === session.highestBidderFranchiseId)
+  // Fetch highest bidder directly from DB so a left/removed team holding the bid is still shown accurately.
+  const highestBidderFranchise = session.highestBidderFranchiseId
+    ? await tx.franchise.findUnique({
+        where: { id: session.highestBidderFranchiseId },
+        include: {
+          participant: {
+            include: { user: { select: { id: true, username: true, fullName: true } } },
+          },
+        },
+      })
     : null;
 
   const currentBidRupees = session.currentBidAmount ?? null;
@@ -333,6 +461,106 @@ async function buildSerializedState(tx, roomId, viewerUserId) {
   const activeFranchiseIds = new Set(activeParticipants.map((p) => p.franchise.id));
   const skipVotesCount = [...skipVoteSet].filter((id) => activeFranchiseIds.has(id)).length;
   const activeFranchiseCount = activeParticipants.length;
+
+  // Compute warning if skipping remaining PENDING players in this category would disqualify any team (<15).
+  const currentCatPendingCount = await tx.auctionLot.count({
+    where: {
+      sessionId: session.id,
+      category: session.currentCategory,
+      status: 'PENDING',
+    },
+  });
+  const totalPendingAll = await tx.auctionLot.count({
+    where: { sessionId: session.id, status: 'PENDING' },
+  });
+  const remainingPendingAfterSkip = Math.max(0, totalPendingAll - currentCatPendingCount);
+  const willDisqualifyTeams = activeParticipants
+    .filter((p) => p.franchise.squadCount + remainingPendingAfterSkip < MIN_SQUAD_FOR_RESERVE)
+    .map((p) => ({
+      id: p.franchise.id,
+      abbreviation: p.franchise.abbreviation,
+      teamName: p.franchise.teamName,
+      squadCount: p.franchise.squadCount,
+      maxPossibleAfterSkip: p.franchise.squadCount + remainingPendingAfterSkip,
+    }));
+
+  const closeVoteActive = Boolean(
+    session.closeVoteEndsAt && session.closeVoteEndsAt.getTime() > nowMs
+  );
+  const activeUserIdsSet = new Set(activeParticipants.map((p) => p.userId));
+  const yesUserIds = closeVoteActive
+    ? (session.closeVoteYesUserIds || []).filter((id) => activeUserIdsSet.has(id))
+    : [];
+  const noUserIds = closeVoteActive
+    ? (session.closeVoteNoUserIds || []).filter((id) => activeUserIdsSet.has(id))
+    : [];
+  const requiredYesCount = Math.floor(activeParticipants.length / 2) + 1;
+  const closeVote = closeVoteActive
+    ? {
+        active: true,
+        endsAt: session.closeVoteEndsAt.getTime(),
+        remainingMs: Math.max(0, session.closeVoteEndsAt.getTime() - nowMs),
+        initiatedBy: session.closeVoteInitiatedBy,
+        yesCount: yesUserIds.length,
+        noCount: noUserIds.length,
+        totalEligible: activeParticipants.length,
+        requiredYesCount,
+        myVote: yesUserIds.includes(viewerUserId)
+          ? 'YES'
+          : noUserIds.includes(viewerUserId)
+            ? 'NO'
+            : null,
+      }
+    : null;
+
+  const hostVoteActive = Boolean(
+    session.hostVoteEndsAt &&
+      session.hostVoteEndsAt.getTime() > nowMs &&
+      session.hostVoteTargetUserId
+  );
+  // Voting excludes the current host: current host only has the "I'm Here" cancel button.
+  const nonHostParticipants = activeParticipants.filter((p) => p.userId !== room.hostUserId);
+  const nonHostUserIdsSet = new Set(nonHostParticipants.map((p) => p.userId));
+  const hostYesIds = hostVoteActive
+    ? (session.hostVoteYesUserIds || []).filter((id) => nonHostUserIdsSet.has(id))
+    : [];
+  const hostNoIds = hostVoteActive
+    ? (session.hostVoteNoUserIds || []).filter((id) => nonHostUserIdsSet.has(id))
+    : [];
+  const hostTarget = hostVoteActive
+    ? nonHostParticipants.find((p) => p.userId === session.hostVoteTargetUserId) || null
+    : null;
+  const hostEligibleCount = nonHostParticipants.length;
+  const hostRequiredYesCount = hostEligibleCount > 0 ? Math.floor(hostEligibleCount / 2) + 1 : 1;
+  const hostCooldownEndsAt =
+    session.hostVoteCooldownUntil && session.hostVoteCooldownUntil.getTime() > nowMs
+      ? session.hostVoteCooldownUntil.getTime()
+      : null;
+  const hostTransferVote = hostVoteActive
+    ? {
+        active: true,
+        endsAt: session.hostVoteEndsAt.getTime(),
+        remainingMs: Math.max(0, session.hostVoteEndsAt.getTime() - nowMs),
+        initiatedBy: session.hostVoteInitiatedBy,
+        targetUserId: session.hostVoteTargetUserId,
+        targetUsername: hostTarget?.user?.username || 'owner',
+        targetTeamName: hostTarget?.franchise?.teamName || 'Next Owner',
+        yesCount: hostYesIds.length,
+        noCount: hostNoIds.length,
+        totalEligible: hostEligibleCount,
+        requiredYesCount: hostRequiredYesCount,
+        isCurrentHost: room.hostUserId === viewerUserId,
+        myVote: hostYesIds.includes(viewerUserId)
+          ? 'YES'
+          : hostNoIds.includes(viewerUserId)
+            ? 'NO'
+            : null,
+        cooldownEndsAt: hostCooldownEndsAt,
+      }
+    : {
+        active: false,
+        cooldownEndsAt: hostCooldownEndsAt,
+      };
 
   const serializedFranchises = activeParticipants.map((p) => {
     const f = p.franchise;
@@ -387,14 +615,17 @@ async function buildSerializedState(tx, roomId, viewerUserId) {
       incrementLakhs,
       highestBidderFranchiseId: session.highestBidderFranchiseId,
       highestBidderUserId: session.highestBidderUserId,
-      highestBidder: highestBidderParticipant
+      highestBidder: highestBidderFranchise
         ? {
-            id: highestBidderParticipant.franchise.id,
-            userId: highestBidderParticipant.userId,
-            username: highestBidderParticipant.user.username,
-            teamName: highestBidderParticipant.franchise.teamName,
-            abbreviation: highestBidderParticipant.franchise.abbreviation,
-            teamColour: highestBidderParticipant.franchise.teamColour,
+            id: highestBidderFranchise.id,
+            userId: highestBidderFranchise.participant?.userId || session.highestBidderUserId,
+            username: highestBidderFranchise.participant?.user?.username || 'team',
+            teamName: highestBidderFranchise.teamName,
+            abbreviation: highestBidderFranchise.abbreviation,
+            teamColour: highestBidderFranchise.teamColour,
+            hasLeft:
+              !highestBidderFranchise.participant ||
+              !ACTIVE_PARTICIPANT_STATUSES.includes(highestBidderFranchise.participant.status),
           }
         : null,
       bidCount: session.bidCount,
@@ -404,7 +635,15 @@ async function buildSerializedState(tx, roomId, viewerUserId) {
       canSkipCategory:
         activeFranchiseCount > 0 &&
         skipVotesCount === activeFranchiseCount &&
+        currentCatPendingCount > 0 &&
         session.phase !== 'COMPLETED',
+      skipCategoryImpact: {
+        pendingInCurrentCategory: currentCatPendingCount,
+        remainingAfterSkip: remainingPendingAfterSkip,
+        willDisqualifyTeams,
+      },
+      closeVote,
+      hostTransferVote,
     },
     currentLot: currentLot
       ? {
@@ -603,7 +842,17 @@ export async function advanceRoomPhase(roomId) {
     const session = await tx.auctionSession.findUnique({
       where: { roomId },
       include: {
-        room: { select: { id: true, roomCode: true, status: true } },
+        room: {
+          select: {
+            id: true,
+            roomCode: true,
+            status: true,
+            participants: {
+              where: { status: { in: ACTIVE_PARTICIPANT_STATUSES } },
+              include: { franchise: true },
+            },
+          },
+        },
       },
     });
 
@@ -613,8 +862,11 @@ export async function advanceRoomPhase(roomId) {
     if (session.room.status !== 'LIVE') {
       return null;
     }
+
+    const dbNow = await getDbNow(tx);
+
     // Guard against stale timers firing early
-    if (session.phaseEndsAt && Date.now() + 80 < session.phaseEndsAt.getTime()) {
+    if (session.phaseEndsAt && dbNow.getTime() + 80 < session.phaseEndsAt.getTime()) {
       return {
         rescheduleOnly: true,
         roomId,
@@ -624,9 +876,56 @@ export async function advanceRoomPhase(roomId) {
       };
     }
 
-    const now = new Date();
+    const now = dbNow;
 
     if (session.phase === 'INTRO') {
+      const lot = session.currentLotId
+        ? await tx.auctionLot.findUnique({
+            where: { id: session.currentLotId },
+            include: { player: true, withdrawals: { select: { franchiseId: true } } },
+          })
+        : null;
+
+      if (lot) {
+        await lockLotForUpdate(tx, lot.id);
+      }
+
+      const activeParticipants = session.room.participants.filter((p) => p.franchise);
+      const withdrawnSet = new Set(lot?.withdrawals.map((w) => w.franchiseId) || []);
+      const canAnyoneBid = lot
+        ? hasAnyEligibleOutbidder(activeParticipants, lot, session, withdrawnSet, lot.basePrice)
+        : false;
+
+      if (lot && !canAnyoneBid) {
+        // Nobody can legally afford/bid on base price -> skip 15s wait and mark UNSOLD immediately.
+        await tx.auctionLot.update({
+          where: { id: lot.id },
+          data: { status: 'UNSOLD', resolvedAt: now },
+        });
+        await addAuctionEvent(
+          tx,
+          session.id,
+          `No eligible bidders for ${lot.player.fullName} — goes unsold`
+        );
+        const endsAt = new Date(now.getTime() + HAMMER_DURATION_MS);
+        await tx.auctionSession.update({
+          where: { id: session.id },
+          data: {
+            phase: 'HAMMER',
+            phaseEndsAt: endsAt,
+            pausedRemainingMs: null,
+            version: { increment: 1 },
+          },
+        });
+        return {
+          roomId,
+          roomCode: session.room.roomCode,
+          phase: 'HAMMER',
+          phaseEndsAt: endsAt,
+          isPaused: false,
+        };
+      }
+
       const endsAt = new Date(now.getTime() + BIDDING_DURATION_MS);
       const updated = await tx.auctionSession.update({
         where: { id: session.id },
@@ -648,14 +947,40 @@ export async function advanceRoomPhase(roomId) {
     }
 
     if (session.phase === 'BIDDING') {
-      const lot = session.currentLotId
-        ? await tx.auctionLot.findUnique({
-            where: { id: session.currentLotId },
-            include: { player: true },
-          })
-        : null;
+      if (!session.currentLotId) {
+        return null;
+      }
 
-      if (!lot) {
+      // Row-level PostgreSQL lock prevents race with last-millisecond bid placement.
+      const lockedLot = await lockLotForUpdate(tx, session.currentLotId);
+      if (!lockedLot || lockedLot.status !== 'ACTIVE') {
+        return null;
+      }
+
+      // Re-check authoritative deadline inside the row lock.
+      const freshSession = await tx.auctionSession.findUnique({
+        where: { id: session.id },
+        select: { phaseEndsAt: true, isPaused: true, phase: true },
+      });
+      if (!freshSession || freshSession.isPaused || freshSession.phase !== 'BIDDING') {
+        return null;
+      }
+      if (freshSession.phaseEndsAt && dbNow.getTime() + 50 < freshSession.phaseEndsAt.getTime()) {
+        return {
+          rescheduleOnly: true,
+          roomId,
+          phaseEndsAt: freshSession.phaseEndsAt,
+          isPaused: false,
+          phase: 'BIDDING',
+        };
+      }
+
+      const lot = await tx.auctionLot.findUnique({
+        where: { id: session.currentLotId },
+        include: { player: true },
+      });
+
+      if (!lot || lot.status !== 'ACTIVE') {
         return null;
       }
 
@@ -753,37 +1078,29 @@ export async function advanceRoomPhase(roomId) {
     }
 
     if (session.phase === 'REVEAL') {
+      // Auto-end auction early if all active teams already hit 20/20 players!
+      const activeParticipants = session.room.participants.filter((p) => p.franchise);
+      if (areAllActiveTeamsFull(activeParticipants)) {
+        const done = await completeAuctionTx(
+          tx,
+          session,
+          roomId,
+          now,
+          'All active franchises reached 20/20 players — moving to Playing XI selection!'
+        );
+        return { roomId, roomCode: session.room.roomCode, ...done };
+      }
+
       const nextPick = await pickNextPendingLot(tx, session.id, session.categoryIndex);
       if (!nextPick) {
-        await tx.auctionSession.update({
-          where: { id: session.id },
-          data: {
-            phase: 'COMPLETED',
-            currentLotId: null,
-            currentBidAmount: null,
-            highestBidderFranchiseId: null,
-            highestBidderUserId: null,
-            bidCount: 0,
-            phaseEndsAt: null,
-            pausedRemainingMs: null,
-            version: { increment: 1 },
-          },
-        });
-        await tx.room.update({
-          where: { id: roomId },
-          data: {
-            status: 'COMPLETED',
-            completedAt: now,
-          },
-        });
-        await addAuctionEvent(tx, session.id, 'Auction completed — all categories done!');
-        return {
+        const done = await completeAuctionTx(
+          tx,
+          session,
           roomId,
-          roomCode: session.room.roomCode,
-          phase: 'COMPLETED',
-          phaseEndsAt: null,
-          isPaused: false,
-        };
+          now,
+          'Auction completed — all categories done!'
+        );
+        return { roomId, roomCode: session.room.roomCode, ...done };
       }
 
       const categoryChanged = nextPick.category !== session.currentCategory;
@@ -903,6 +1220,17 @@ export async function placeBid(userId, rawIdentifier) {
       throw new AppError(409, 'No active player on the block.', 'NO_ACTIVE_LOT');
     }
 
+    // Row-level PostgreSQL lock ensures bid placement never races with timer finalization.
+    const lockedLot = await lockLotForUpdate(tx, session.currentLotId);
+    if (!lockedLot || lockedLot.status !== 'ACTIVE') {
+      throw new AppError(409, 'This lot has already been resolved.', 'BIDDING_CLOSED');
+    }
+
+    const dbNow = await getDbNow(tx);
+    if (session.phaseEndsAt && dbNow.getTime() >= session.phaseEndsAt.getTime()) {
+      throw new AppError(409, 'Bidding timer has ended.', 'BIDDING_CLOSED');
+    }
+
     const lot = await tx.auctionLot.findUnique({
       where: { id: session.currentLotId },
       include: {
@@ -951,7 +1279,7 @@ export async function placeBid(userId, rawIdentifier) {
       },
     });
 
-    const endsAt = new Date(Date.now() + BIDDING_DURATION_MS);
+    const endsAt = new Date(dbNow.getTime() + BIDDING_DURATION_MS);
     const updatedSession = await tx.auctionSession.update({
       where: { id: session.id },
       data: {
@@ -970,15 +1298,14 @@ export async function placeBid(userId, rawIdentifier) {
 
     await addAuctionEvent(tx, session.id, message, franchise);
 
-    // If all other active teams already withdrew before this bid, immediately sell to this bidder!
-    const activeFranchiseIds = room.participants
-      .filter((p) => p.franchise)
-      .map((p) => p.franchise.id);
-    const autoSold = await tryUnsoldIfAllWithdrewTx(
+    // Check if zero eligible teams remain who can outbid -> immediately SOLD!
+    const activeParticipants = room.participants.filter((p) => p.franchise);
+    const autoSold = await tryResolveIfNoEligibleBiddersTx(
       tx,
       updatedSession,
       room.id,
-      activeFranchiseIds
+      activeParticipants,
+      room.status
     );
 
     const state = await buildSerializedState(tx, room.id, userId);
@@ -1009,56 +1336,58 @@ export async function placeBid(userId, rawIdentifier) {
   return outcome.state;
 }
 
-async function tryUnsoldIfAllWithdrewTx(tx, session, roomId, activeFranchiseIds) {
+/**
+ * Checks whether ANY active franchise can legally outbid the current lot
+ * (not withdrawn, not leading, squad < 20, OS < 8 if overseas, sufficient purse + reserve).
+ * If zero eligible outbidders remain: immediately resolve SOLD (keeping even a left/removed leader's bid) or UNSOLD.
+ */
+async function tryResolveIfNoEligibleBiddersTx(
+  tx,
+  session,
+  roomId,
+  activeParticipants,
+  roomStatus = 'LIVE'
+) {
   if (
     !session ||
+    session.isPaused ||
+    roomStatus !== 'LIVE' ||
     session.phase !== 'BIDDING' ||
-    !session.currentLotId ||
-    activeFranchiseIds.length === 0
+    !session.currentLotId
   ) {
     return null;
   }
 
-  const leadingFranchiseId = session.highestBidderFranchiseId;
-  const hasActiveLeader = Boolean(
-    leadingFranchiseId &&
-      session.currentBidAmount !== null &&
-      activeFranchiseIds.includes(leadingFranchiseId)
-  );
-
-  // If someone leads, check whether ALL OTHER active franchises have withdrawn.
-  // If nobody leads, check whether ALL active franchises have withdrawn.
-  const requiredWithdrawals = hasActiveLeader
-    ? activeFranchiseIds.filter((id) => id !== leadingFranchiseId)
-    : activeFranchiseIds;
-
-  if (requiredWithdrawals.length > 0) {
-    const withdrawalsCount = await tx.lotWithdrawal.count({
-      where: {
-        lotId: session.currentLotId,
-        franchiseId: { in: requiredWithdrawals },
-      },
-    });
-    if (withdrawalsCount < requiredWithdrawals.length) {
-      return null;
-    }
-  } else if (!hasActiveLeader) {
+  const lockedLot = await lockLotForUpdate(tx, session.currentLotId);
+  if (!lockedLot || lockedLot.status !== 'ACTIVE') {
     return null;
   }
 
   const lot = await tx.auctionLot.findUnique({
     where: { id: session.currentLotId },
-    include: { player: true },
+    include: {
+      player: true,
+      withdrawals: { select: { franchiseId: true } },
+    },
   });
-  if (!lot) return null;
+  if (!lot || lot.status !== 'ACTIVE') return null;
 
-  const now = new Date();
+  const withdrawnSet = new Set(lot.withdrawals.map((w) => w.franchiseId));
+  const nextBidRupees =
+    session.currentBidAmount !== null
+      ? session.currentBidAmount + getBidIncrementRupees(session.currentBidAmount)
+      : lot.basePrice;
 
-  if (hasActiveLeader) {
-    // Immediate SOLD to the sole remaining leading bidder!
-    const winner = await tx.franchise.findUnique({
-      where: { id: leadingFranchiseId },
-    });
+  if (hasAnyEligibleOutbidder(activeParticipants, lot, session, withdrawnSet, nextBidRupees)) {
+    return null;
+  }
+
+  const now = await getDbNow(tx);
+  const leadingFranchiseId = session.highestBidderFranchiseId;
+  const hasLeader = Boolean(leadingFranchiseId && session.currentBidAmount !== null);
+
+  if (hasLeader) {
+    const winner = await tx.franchise.findUnique({ where: { id: leadingFranchiseId } });
     const overseas = !isIndianNationality(lot.player.nationality);
 
     await tx.auctionLot.update({
@@ -1095,11 +1424,10 @@ async function tryUnsoldIfAllWithdrewTx(tx, session, roomId, activeFranchiseIds)
     await addAuctionEvent(
       tx,
       session.id,
-      `All other teams withdrew — ${winner?.abbreviation || 'TEAM'} wins ${lastName || lot.player.fullName} for ${formatCrores(session.currentBidAmount)} Cr`,
+      `No eligible bidders remain — ${winner?.abbreviation || 'TEAM'} wins ${lastName || lot.player.fullName} for ${formatCrores(session.currentBidAmount)} Cr`,
       winner
     );
   } else {
-    // Immediate UNSOLD when all teams withdrew with no bids
     await tx.auctionLot.update({
       where: { id: lot.id },
       data: {
@@ -1111,7 +1439,7 @@ async function tryUnsoldIfAllWithdrewTx(tx, session, roomId, activeFranchiseIds)
     await addAuctionEvent(
       tx,
       session.id,
-      `All teams withdrew — ${lot.player.fullName} goes unsold`
+      `No eligible bidders remain — ${lot.player.fullName} goes unsold`
     );
   }
 
@@ -1121,15 +1449,9 @@ async function tryUnsoldIfAllWithdrewTx(tx, session, roomId, activeFranchiseIds)
     data: {
       phase: 'HAMMER',
       phaseEndsAt: endsAt,
-      isPaused: false,
       pausedRemainingMs: null,
       version: { increment: 1 },
     },
-  });
-
-  await tx.room.update({
-    where: { id: roomId },
-    data: { status: 'LIVE' },
   });
 
   return { phase: 'HAMMER', phaseEndsAt: endsAt, isPaused: false };
@@ -1145,7 +1467,13 @@ export async function withdrawFromLot(userId, rawIdentifier) {
     const franchise = participant.franchise;
     const session = room.auctionSession;
 
-    if (!session || session.phase !== 'BIDDING' || !session.currentLotId) {
+    if (!session || room.status !== 'LIVE') {
+      throw new AppError(409, 'Auction is not currently live.', 'AUCTION_NOT_LIVE');
+    }
+    if (session.isPaused) {
+      throw new AppError(409, 'Auction is paused.', 'AUCTION_PAUSED');
+    }
+    if (session.phase !== 'BIDDING' || !session.currentLotId) {
       throw new AppError(409, 'You can only withdraw while bidding is open.', 'INVALID_PHASE');
     }
     if (!franchise) {
@@ -1176,10 +1504,14 @@ export async function withdrawFromLot(userId, rawIdentifier) {
 
     await addAuctionEvent(tx, session.id, `${franchise.abbreviation} withdrew from this player`, franchise);
 
-    const activeFranchiseIds = room.participants
-      .filter((p) => p.franchise)
-      .map((p) => p.franchise.id);
-    const autoUnsold = await tryUnsoldIfAllWithdrewTx(tx, session, room.id, activeFranchiseIds);
+    const activeParticipants = room.participants.filter((p) => p.franchise);
+    const autoUnsold = await tryResolveIfNoEligibleBiddersTx(
+      tx,
+      session,
+      room.id,
+      activeParticipants,
+      room.status
+    );
 
     const state = await buildSerializedState(tx, room.id, userId);
     return { roomId: room.id, roomCode: room.roomCode, state, autoUnsold };
@@ -1451,11 +1783,12 @@ export async function skipCategory(hostUserId, rawIdentifier) {
     const skippedCategory = session.currentCategory;
     const now = new Date();
 
-    await tx.auctionLot.updateMany({
+    // Only skip remaining PENDING lots in this category; NEVER corrupt or abort the active live lot.
+    const skippedRes = await tx.auctionLot.updateMany({
       where: {
         sessionId: session.id,
         category: skippedCategory,
-        status: { in: ['PENDING', 'ACTIVE'] },
+        status: 'PENDING',
       },
       data: {
         status: 'SKIPPED',
@@ -1467,92 +1800,52 @@ export async function skipCategory(hostUserId, rawIdentifier) {
       where: { sessionId: session.id, category: skippedCategory },
     });
 
-    await addAuctionEvent(tx, session.id, `${CATEGORY_LABELS[skippedCategory]} category skipped`);
-
-    const nextPick = await pickNextPendingLot(tx, session.id, session.categoryIndex + 1);
-    if (!nextPick) {
-      await tx.auctionSession.update({
-        where: { id: session.id },
-        data: {
-          phase: 'COMPLETED',
-          currentLotId: null,
-          currentBidAmount: null,
-          highestBidderFranchiseId: null,
-          highestBidderUserId: null,
-          bidCount: 0,
-          isPaused: false,
-          pausedRemainingMs: null,
-          phaseEndsAt: null,
-          version: { increment: 1 },
-        },
-      });
-      await tx.room.update({
-        where: { id: room.id },
-        data: { status: 'COMPLETED', completedAt: now },
-      });
-      await addAuctionEvent(tx, session.id, 'Auction completed — all categories done!');
-      const state = await buildSerializedState(tx, room.id, hostUserId);
-      return {
-        roomId: room.id,
-        roomCode: room.roomCode,
-        phase: 'COMPLETED',
-        phaseEndsAt: null,
-        state,
-      };
+    if (skippedRes.count === 0) {
+      throw new AppError(
+        409,
+        'There are no remaining pending players left in this category to skip.',
+        'NOTHING_TO_SKIP'
+      );
     }
 
-    await tx.auctionLot.update({
-      where: { id: nextPick.lot.id },
-      data: { status: 'ACTIVE', startedAt: now },
-    });
-
-    const endsAt = new Date(now.getTime() + INTRO_DURATION_MS);
-    await tx.auctionSession.update({
-      where: { id: session.id },
-      data: {
-        currentCategory: nextPick.category,
-        categoryIndex: nextPick.categoryIndex,
-        phase: 'INTRO',
-        currentLotId: nextPick.lot.id,
-        currentBidAmount: null,
-        highestBidderFranchiseId: null,
-        highestBidderUserId: null,
-        bidCount: 0,
-        isPaused: false,
-        pausedRemainingMs: null,
-        phaseEndsAt: endsAt,
-        version: { increment: 1 },
-      },
-    });
-    await tx.room.update({
-      where: { id: room.id },
-      data: { status: 'LIVE' },
-    });
+    const activeLotSuffix = session.currentLotId
+      ? ' — current player will finish normally'
+      : '';
     await addAuctionEvent(
       tx,
       session.id,
-      `Category: ${CATEGORY_LABELS[nextPick.category]} • ${nextPick.lot.player.fullName} is in the tunnel`
+      `Skipped ${skippedRes.count} remaining player(s) in ${CATEGORY_LABELS[skippedCategory]}${activeLotSuffix}`
     );
+
+    await tx.auctionSession.update({
+      where: { id: session.id },
+      data: { version: { increment: 1 } },
+    });
 
     const state = await buildSerializedState(tx, room.id, hostUserId);
     return {
       roomId: room.id,
       roomCode: room.roomCode,
-      phase: 'INTRO',
-      phaseEndsAt: endsAt,
       state,
     };
   });
 
-  scheduleFromSession(outcome.roomId, outcome.phaseEndsAt, false, outcome.phase);
   broadcastUpdate(outcome.roomId, outcome.roomCode);
   return outcome.state;
 }
 
 /**
- * Shared cleanup helper when a host removes a participant during a LIVE/PAUSED auction.
+ * Shared cleanup helper when a host removes or a participant leaves during a LIVE/PAUSED auction.
+ * IMPORTANT RULE: If the leaving/removed team holds the highest bid, KEEP that bid intact!
+ * If nobody else bids, the player sells to that team. If someone else bids, the new bidder wins.
  */
-export async function handleLiveParticipantRemovalTx(tx, room, targetUserId, hostUserId) {
+export async function handleLiveParticipantRemovalTx(
+  tx,
+  room,
+  targetUserId,
+  _hostUserId,
+  actionReason = 'was removed from the room'
+) {
   const session = await tx.auctionSession.findUnique({ where: { roomId: room.id } });
   if (!session) return null;
 
@@ -1565,78 +1858,594 @@ export async function handleLiveParticipantRemovalTx(tx, room, targetUserId, hos
   if (!participant?.franchise) return null;
 
   const franchise = participant.franchise;
-  const now = new Date();
 
   await tx.categorySkipVote.deleteMany({
     where: { sessionId: session.id, franchiseId: franchise.id },
   });
 
-  let updatedTimer = null;
-
-  if (session.currentLotId && session.highestBidderFranchiseId === franchise.id && session.phase === 'BIDDING') {
-    await tx.auctionBid.updateMany({
-      where: {
-        lotId: session.currentLotId,
-        franchiseId: franchise.id,
-        isCancelled: false,
-      },
-      data: { isCancelled: true },
-    });
-
-    const activeUserIds = room.participants
-      .filter((p) => p.userId !== targetUserId && ACTIVE_PARTICIPANT_STATUSES.includes(p.status))
-      .map((p) => p.userId);
-
-    const fallbackBid = await tx.auctionBid.findFirst({
-      where: {
-        lotId: session.currentLotId,
-        isCancelled: false,
-        userId: { in: activeUserIds },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    const endsAt = session.isPaused ? null : new Date(now.getTime() + BIDDING_DURATION_MS);
-    await tx.auctionSession.update({
-      where: { id: session.id },
-      data: {
-        currentBidAmount: fallbackBid ? fallbackBid.amount : null,
-        highestBidderFranchiseId: fallbackBid ? fallbackBid.franchiseId : null,
-        highestBidderUserId: fallbackBid ? fallbackBid.userId : null,
-        phaseEndsAt: endsAt,
-        pausedRemainingMs: session.isPaused ? BIDDING_DURATION_MS : null,
-        version: { increment: 1 },
-      },
-    });
-    updatedTimer = { phase: session.phase, phaseEndsAt: endsAt, isPaused: session.isPaused };
-  }
+  const isLeading = Boolean(
+    session.currentLotId && session.highestBidderFranchiseId === franchise.id
+  );
 
   await addAuctionEvent(
     tx,
     session.id,
-    `${franchise.abbreviation} was removed from the room`,
+    isLeading
+      ? `${franchise.abbreviation} ${actionReason} — current bid stands until outbid`
+      : `${franchise.abbreviation} ${actionReason}`,
     franchise
   );
 
-  // If removing this participant leaves only withdrawn teams with no highest bid, immediately mark UNSOLD.
-  const remainingFranchiseIds = room.participants
-    .filter(
-      (p) =>
-        p.userId !== targetUserId &&
-        ACTIVE_PARTICIPANT_STATUSES.includes(p.status) &&
-        p.franchise
-    )
-    .map((p) => p.franchise.id);
+  // Never auto-unpause or advance while paused.
+  if (session.isPaused || room.status !== 'LIVE') {
+    return null;
+  }
+
+  const remainingActiveParticipants = room.participants.filter(
+    (p) =>
+      p.userId !== targetUserId &&
+      ACTIVE_PARTICIPANT_STATUSES.includes(p.status) &&
+      p.franchise
+  );
 
   const refreshedSession = await tx.auctionSession.findUnique({ where: { id: session.id } });
-  const autoUnsold = await tryUnsoldIfAllWithdrewTx(
+  const autoResolved = await tryResolveIfNoEligibleBiddersTx(
     tx,
     refreshedSession,
     room.id,
-    remainingFranchiseIds
+    remainingActiveParticipants,
+    room.status
   );
 
-  return autoUnsold || updatedTimer;
+  return autoResolved;
+}
+
+export async function initiateCloseVote(userId, rawIdentifier) {
+  const outcome = await prisma.$transaction(async (tx) => {
+    const roomRef = await findRoomForAuction(tx, rawIdentifier);
+    await acquireAuctionLock(tx, roomRef.id);
+
+    const room = await findRoomForAuction(tx, roomRef.id);
+    ensureActiveMember(room, userId);
+
+    if (room.status !== 'LIVE' && room.status !== 'PAUSED') {
+      throw new AppError(
+        409,
+        'Close vote is only needed during a live or paused auction.',
+        'INVALID_ROOM_STATE'
+      );
+    }
+
+    const session = room.auctionSession;
+    if (!session || session.phase === 'COMPLETED') {
+      throw new AppError(409, 'Auction is not active.', 'AUCTION_NOT_LIVE');
+    }
+
+    const now = await getDbNow(tx);
+    if (session.closeVoteEndsAt && session.closeVoteEndsAt.getTime() > now.getTime()) {
+      const state = await buildSerializedState(tx, room.id, userId);
+      return { roomId: room.id, roomCode: room.roomCode, closed: false, alreadyActive: true, state };
+    }
+
+    const activeParticipants = room.participants.filter((p) => p.franchise);
+    const totalEligible = activeParticipants.length;
+    const yesUsers = [userId];
+    const requiredYes = Math.floor(totalEligible / 2) + 1;
+
+    // If somehow only 1 active owner remains, close immediately and clear close-vote state.
+    if (yesUsers.length >= requiredYes) {
+      await clearCloseVoteTx(tx, room.id);
+      await tx.roomParticipant.updateMany({
+        where: { roomId: room.id, status: { in: ACTIVE_PARTICIPANT_STATUSES } },
+        data: { status: 'LEFT', ready: false, leftPostAuctionAt: now },
+      });
+      await tx.room.update({
+        where: { id: room.id },
+        data: {
+          status: 'CLOSED',
+          completedAt: now,
+          cleanupAfter: new Date(now.getTime() + ROOM_CLEANUP_GRACE_MS),
+        },
+      });
+      return { roomId: room.id, roomCode: room.roomCode, roomName: room.roomName, closed: true };
+    }
+
+    const endsAt = new Date(now.getTime() + CLOSE_VOTE_DURATION_MS);
+    await tx.auctionSession.update({
+      where: { id: session.id },
+      data: {
+        closeVoteEndsAt: endsAt,
+        closeVoteInitiatedBy: userId,
+        closeVoteYesUserIds: yesUsers,
+        closeVoteNoUserIds: [],
+        version: { increment: 1 },
+      },
+    });
+
+    const initiator = room.participants.find((p) => p.userId === userId);
+    await addAuctionEvent(
+      tx,
+      session.id,
+      `Close-room vote started by ${initiator?.franchise?.abbreviation || initiator?.user?.username || 'owner'} (30s)`
+    );
+
+    const state = await buildSerializedState(tx, room.id, userId);
+    return { roomId: room.id, roomCode: room.roomCode, closed: false, endsAt, state };
+  });
+
+  if (outcome.closed) {
+    clearAuctionTimer(outcome.roomId);
+    emitToRoom(outcome.roomId, 'room:closed', {
+      roomCode: outcome.roomCode,
+      roomName: outcome.roomName,
+      reason: 'MAJORITY_VOTE',
+    });
+    return { closed: true };
+  }
+
+  broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:closeVoteUpdated', {
+    endsAt: outcome.endsAt ? outcome.endsAt.getTime() : null,
+  });
+  return outcome.state;
+}
+
+export async function castCloseVote(userId, rawIdentifier, approve) {
+  const outcome = await prisma.$transaction(async (tx) => {
+    const roomRef = await findRoomForAuction(tx, rawIdentifier);
+    await acquireAuctionLock(tx, roomRef.id);
+
+    const room = await findRoomForAuction(tx, roomRef.id);
+    ensureActiveMember(room, userId);
+
+    const session = room.auctionSession;
+    if (!session || (room.status !== 'LIVE' && room.status !== 'PAUSED')) {
+      throw new AppError(409, 'Auction is not active.', 'AUCTION_NOT_LIVE');
+    }
+
+    const now = await getDbNow(tx);
+    if (!session.closeVoteEndsAt || session.closeVoteEndsAt.getTime() <= now.getTime()) {
+      throw new AppError(409, 'There is no active close-room vote.', 'NO_ACTIVE_VOTE');
+    }
+
+    const activeUserIds = new Set(
+      room.participants.filter((p) => p.franchise).map((p) => p.userId)
+    );
+    const yesSet = new Set(
+      (session.closeVoteYesUserIds || []).filter((id) => activeUserIds.has(id))
+    );
+    const noSet = new Set(
+      (session.closeVoteNoUserIds || []).filter((id) => activeUserIds.has(id))
+    );
+
+    if (approve) {
+      noSet.delete(userId);
+      yesSet.add(userId);
+    } else {
+      yesSet.delete(userId);
+      noSet.add(userId);
+    }
+
+    const totalEligible = activeUserIds.size;
+    const requiredYes = Math.floor(totalEligible / 2) + 1;
+    const maxPossibleYes = totalEligible - noSet.size;
+
+    // >50% majority reached -> immediately close room!
+    if (yesSet.size >= requiredYes) {
+      await tx.auctionSession.update({
+        where: { id: session.id },
+        data: {
+          closeVoteEndsAt: null,
+          closeVoteInitiatedBy: null,
+          closeVoteYesUserIds: [],
+          closeVoteNoUserIds: [],
+          version: { increment: 1 },
+        },
+      });
+      await tx.roomParticipant.updateMany({
+        where: { roomId: room.id, status: { in: ACTIVE_PARTICIPANT_STATUSES } },
+        data: { status: 'LEFT', ready: false, leftPostAuctionAt: now },
+      });
+      await tx.room.update({
+        where: { id: room.id },
+        data: {
+          status: 'CLOSED',
+          completedAt: now,
+          cleanupAfter: new Date(now.getTime() + ROOM_CLEANUP_GRACE_MS),
+        },
+      });
+      return {
+        roomId: room.id,
+        roomCode: room.roomCode,
+        roomName: room.roomName,
+        result: 'CLOSED',
+      };
+    }
+
+    // Majority mathematically impossible -> cancel vote and keep auction running!
+    if (maxPossibleYes < requiredYes) {
+      await tx.auctionSession.update({
+        where: { id: session.id },
+        data: {
+          closeVoteEndsAt: null,
+          closeVoteInitiatedBy: null,
+          closeVoteYesUserIds: [],
+          closeVoteNoUserIds: [],
+          version: { increment: 1 },
+        },
+      });
+      await addAuctionEvent(tx, session.id, 'Close-room vote rejected — auction continues');
+      const state = await buildSerializedState(tx, room.id, userId);
+      return { roomId: room.id, roomCode: room.roomCode, result: 'REJECTED', state };
+    }
+
+    await tx.auctionSession.update({
+      where: { id: session.id },
+      data: {
+        closeVoteYesUserIds: [...yesSet],
+        closeVoteNoUserIds: [...noSet],
+        version: { increment: 1 },
+      },
+    });
+
+    const state = await buildSerializedState(tx, room.id, userId);
+    return { roomId: room.id, roomCode: room.roomCode, result: 'PENDING', state };
+  });
+
+  if (outcome.result === 'CLOSED') {
+    clearAuctionTimer(outcome.roomId);
+    emitToRoom(outcome.roomId, 'room:closed', {
+      roomCode: outcome.roomCode,
+      roomName: outcome.roomName,
+      reason: 'MAJORITY_VOTE',
+    });
+    return { closed: true };
+  }
+
+  if (outcome.result === 'REJECTED') {
+    broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:closeVoteResult', {
+      approved: false,
+      reason: 'MAJORITY_REJECTED',
+    });
+  } else {
+    broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:closeVoteUpdated', {});
+  }
+  return outcome.state;
+}
+
+const hostVoteTimers = new Map();
+
+function clearHostVoteTimer(roomId) {
+  const existing = hostVoteTimers.get(roomId);
+  if (existing) {
+    clearTimeout(existing);
+    hostVoteTimers.delete(roomId);
+  }
+}
+
+function scheduleHostVoteResolution(roomId, endsAtMs) {
+  clearHostVoteTimer(roomId);
+  const delayMs = Math.max(0, endsAtMs - Date.now() + 80);
+  const timer = setTimeout(async () => {
+    hostVoteTimers.delete(roomId);
+    try {
+      await resolveHostTransferVote(roomId);
+    } catch (err) {
+      console.error(`[host-vote] failed resolving vote for room ${roomId}:`, err.message);
+    }
+  }, delayMs);
+  timer.unref?.();
+  hostVoteTimers.set(roomId, timer);
+}
+
+/**
+ * Resolves an expired 30-second AFK host-transfer vote.
+ * Only non-host active owners are counted; majority YES transfers host, otherwise no change.
+ */
+export async function resolveHostTransferVote(roomId) {
+  const outcome = await prisma.$transaction(async (tx) => {
+    await acquireAuctionLock(tx, roomId);
+
+    const room = await tx.room.findUnique({
+      where: { id: roomId },
+      include: {
+        auctionSession: true,
+        participants: {
+          where: { status: { in: ACTIVE_PARTICIPANT_STATUSES } },
+          include: {
+            user: { select: { id: true, username: true } },
+            franchise: true,
+          },
+        },
+      },
+    });
+
+    const session = room?.auctionSession;
+    if (
+      !room ||
+      !session ||
+      !session.hostVoteEndsAt ||
+      (room.status !== 'LIVE' && room.status !== 'PAUSED')
+    ) {
+      return null;
+    }
+
+    const now = await getDbNow(tx);
+    if (session.hostVoteEndsAt.getTime() > now.getTime() + 50) {
+      return { rescheduleEndsAt: session.hostVoteEndsAt.getTime() };
+    }
+
+    const nonHostParticipants = room.participants.filter(
+      (p) => p.franchise && p.userId !== room.hostUserId
+    );
+    const nonHostIds = new Set(nonHostParticipants.map((p) => p.userId));
+    const yesCount = (session.hostVoteYesUserIds || []).filter((id) => nonHostIds.has(id)).length;
+    const totalEligible = nonHostParticipants.length;
+    const requiredYes = totalEligible > 0 ? Math.floor(totalEligible / 2) + 1 : 1;
+
+    const targetParticipant = nonHostParticipants.find(
+      (p) => p.userId === session.hostVoteTargetUserId
+    );
+
+    await clearHostVoteTx(tx, room.id);
+    await tx.auctionSession.update({
+      where: { id: session.id },
+      data: { version: { increment: 1 } },
+    });
+
+    if (targetParticipant && totalEligible > 0 && yesCount >= requiredYes) {
+      await tx.room.update({
+        where: { id: room.id },
+        data: { hostUserId: targetParticipant.userId },
+      });
+      await addAuctionEvent(
+        tx,
+        session.id,
+        `30s elapsed — Host transferred to @${targetParticipant.user.username} (${yesCount}/${totalEligible} YES)`
+      );
+      return {
+        roomId: room.id,
+        roomCode: room.roomCode,
+        approved: true,
+        newHost: {
+          userId: targetParticipant.userId,
+          username: targetParticipant.user.username,
+        },
+      };
+    }
+
+    await addAuctionEvent(
+      tx,
+      session.id,
+      `30s elapsed — Host stays (${yesCount}/${totalEligible} YES)`
+    );
+    return {
+      roomId: room.id,
+      roomCode: room.roomCode,
+      approved: false,
+      reason: 'EXPIRED_NO_MAJORITY',
+    };
+  });
+
+  if (!outcome) return null;
+  if (outcome.rescheduleEndsAt) {
+    scheduleHostVoteResolution(roomId, outcome.rescheduleEndsAt);
+    return null;
+  }
+
+  if (outcome.approved && outcome.newHost) {
+    emitToRoom(outcome.roomId, 'room:hostTransferred', {
+      roomCode: outcome.roomCode,
+      newHostUserId: outcome.newHost.userId,
+      newHostUsername: outcome.newHost.username,
+      reason: 'MAJORITY_VOTE',
+    });
+    broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:hostTransferVoteResult', {
+      approved: true,
+      newHostUsername: outcome.newHost.username,
+    });
+  } else {
+    broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:hostTransferVoteResult', {
+      approved: false,
+      reason: outcome.reason || 'EXPIRED',
+    });
+  }
+  return outcome;
+}
+
+export async function initiateHostTransferVote(userId, rawIdentifier) {
+  const outcome = await prisma.$transaction(async (tx) => {
+    const roomRef = await findRoomForAuction(tx, rawIdentifier);
+    await acquireAuctionLock(tx, roomRef.id);
+
+    const room = await findRoomForAuction(tx, roomRef.id);
+    ensureActiveMember(room, userId);
+
+    if (room.status !== 'LIVE' && room.status !== 'PAUSED') {
+      throw new AppError(
+        409,
+        'Host transfer vote is only available during a live or paused auction.',
+        'INVALID_ROOM_STATE'
+      );
+    }
+
+    if (room.hostUserId === userId) {
+      throw new AppError(
+        400,
+        'You are already the host. Use "Make Host" in Host Controls to transfer directly.',
+        'ALREADY_HOST'
+      );
+    }
+
+    const session = room.auctionSession;
+    if (!session || session.phase === 'COMPLETED') {
+      throw new AppError(409, 'Auction is not active.', 'AUCTION_NOT_LIVE');
+    }
+
+    const now = await getDbNow(tx);
+    if (session.hostVoteEndsAt && session.hostVoteEndsAt.getTime() > now.getTime()) {
+      const state = await buildSerializedState(tx, room.id, userId);
+      return { roomId: room.id, roomCode: room.roomCode, alreadyActive: true, state };
+    }
+
+    if (session.hostVoteCooldownUntil && session.hostVoteCooldownUntil.getTime() > now.getTime()) {
+      const waitSec = Math.ceil((session.hostVoteCooldownUntil.getTime() - now.getTime()) / 1000);
+      throw new AppError(
+        429,
+        `Please wait ${waitSec}s before starting another host transfer vote.`,
+        'HOST_VOTE_COOLDOWN'
+      );
+    }
+
+    // Fair target selection: next active owner by lowest joinOrder (preferring connected ACTIVE owners).
+    const candidates = room.participants
+      .filter((p) => p.franchise && p.userId !== room.hostUserId)
+      .sort((a, b) => {
+        const aConn = a.status === 'ACTIVE' ? 0 : 1;
+        const bConn = b.status === 'ACTIVE' ? 0 : 1;
+        if (aConn !== bConn) return aConn - bConn;
+        return a.joinOrder - b.joinOrder;
+      });
+
+    if (candidates.length === 0) {
+      throw new AppError(409, 'No other active owner is available to become host.', 'NO_ELIGIBLE_HOST');
+    }
+
+    const target = candidates[0];
+    const cooldownUntil = new Date(now.getTime() + HOST_VOTE_COOLDOWN_MS);
+    const endsAt = new Date(now.getTime() + HOST_VOTE_DURATION_MS);
+
+    // ALWAYS wait the full 30 seconds so the host has a chance to click "I'm Here"
+    // and all non-host owners can cast YES / NO votes before deciding.
+    await tx.auctionSession.update({
+      where: { id: session.id },
+      data: {
+        hostVoteEndsAt: endsAt,
+        hostVoteInitiatedBy: userId,
+        hostVoteTargetUserId: target.userId,
+        hostVoteYesUserIds: [userId],
+        hostVoteNoUserIds: [],
+        hostVoteCooldownUntil: cooldownUntil,
+        version: { increment: 1 },
+      },
+    });
+
+    await addAuctionEvent(
+      tx,
+      session.id,
+      `Host transfer vote started (30s) — target: @${target.user.username}. Host can click "I'm Here" to cancel.`
+    );
+    const state = await buildSerializedState(tx, room.id, userId);
+    return { roomId: room.id, roomCode: room.roomCode, endsAt, state };
+  });
+
+  if (outcome.endsAt) {
+    scheduleHostVoteResolution(outcome.roomId, outcome.endsAt.getTime());
+  }
+  broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:hostTransferVoteUpdated', {});
+  return outcome.state;
+}
+
+export async function confirmHostHere(hostUserId, rawIdentifier) {
+  const outcome = await prisma.$transaction(async (tx) => {
+    const roomRef = await findRoomForAuction(tx, rawIdentifier);
+    await acquireAuctionLock(tx, roomRef.id);
+
+    const room = await findRoomForAuction(tx, roomRef.id);
+    ensureHost(room, hostUserId);
+
+    const session = room.auctionSession;
+    if (!session || !session.hostVoteEndsAt) {
+      throw new AppError(409, 'There is no active host transfer vote.', 'NO_ACTIVE_HOST_VOTE');
+    }
+
+    await clearHostVoteTx(tx, room.id);
+    await tx.auctionSession.update({
+      where: { id: session.id },
+      data: { version: { increment: 1 } },
+    });
+    await addAuctionEvent(
+      tx,
+      session.id,
+      `Host @${room.host.username} confirmed "I'm Here" — host transfer vote cancelled`
+    );
+
+    const state = await buildSerializedState(tx, room.id, hostUserId);
+    return { roomId: room.id, roomCode: room.roomCode, state };
+  });
+
+  clearHostVoteTimer(outcome.roomId);
+  broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:hostTransferVoteResult', {
+    approved: false,
+    reason: 'HOST_HERE',
+  });
+  return outcome.state;
+}
+
+export async function castHostTransferVote(userId, rawIdentifier, approve) {
+  const outcome = await prisma.$transaction(async (tx) => {
+    const roomRef = await findRoomForAuction(tx, rawIdentifier);
+    await acquireAuctionLock(tx, roomRef.id);
+
+    const room = await findRoomForAuction(tx, roomRef.id);
+    ensureActiveMember(room, userId);
+
+    if (room.hostUserId === userId) {
+      throw new AppError(
+        403,
+        'As the current host, click "I\'m Here" to cancel the transfer vote.',
+        'HOST_USE_IM_HERE'
+      );
+    }
+
+    const session = room.auctionSession;
+    if (!session || (room.status !== 'LIVE' && room.status !== 'PAUSED')) {
+      throw new AppError(409, 'Auction is not active.', 'AUCTION_NOT_LIVE');
+    }
+
+    const now = await getDbNow(tx);
+    if (
+      !session.hostVoteEndsAt ||
+      session.hostVoteEndsAt.getTime() <= now.getTime() ||
+      !session.hostVoteTargetUserId
+    ) {
+      throw new AppError(409, 'There is no active host transfer vote.', 'NO_ACTIVE_HOST_VOTE');
+    }
+
+    const nonHostUserIds = new Set(
+      room.participants
+        .filter((p) => p.franchise && p.userId !== room.hostUserId)
+        .map((p) => p.userId)
+    );
+    const yesSet = new Set(
+      (session.hostVoteYesUserIds || []).filter((id) => nonHostUserIds.has(id))
+    );
+    const noSet = new Set(
+      (session.hostVoteNoUserIds || []).filter((id) => nonHostUserIds.has(id))
+    );
+
+    if (approve) {
+      noSet.delete(userId);
+      yesSet.add(userId);
+    } else {
+      yesSet.delete(userId);
+      noSet.add(userId);
+    }
+
+    // Record vote only — decision is made strictly when the 30-second timer finishes!
+    await tx.auctionSession.update({
+      where: { id: session.id },
+      data: {
+        hostVoteYesUserIds: [...yesSet],
+        hostVoteNoUserIds: [...noSet],
+        version: { increment: 1 },
+      },
+    });
+    const state = await buildSerializedState(tx, room.id, userId);
+    return { roomId: room.id, roomCode: room.roomCode, state };
+  });
+
+  broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:hostTransferVoteUpdated', {});
+  return outcome.state;
 }
 
 export async function removeLiveParticipant(hostUserId, rawIdentifier, targetUserId) {
@@ -1667,15 +2476,62 @@ export async function removeLiveParticipant(hostUserId, rawIdentifier, targetUse
       },
     });
 
+    // Re-read remaining active participants after the update inside the lock.
+    const remainingCount = await tx.roomParticipant.count({
+      where: {
+        roomId: room.id,
+        status: { in: ACTIVE_PARTICIPANT_STATUSES },
+      },
+    });
+    if (remainingCount <= 1) {
+      const now = new Date();
+      await clearCloseVoteTx(tx, room.id);
+      await tx.roomParticipant.updateMany({
+        where: { roomId: room.id, status: { in: ACTIVE_PARTICIPANT_STATUSES } },
+        data: { status: 'LEFT', ready: false, leftPostAuctionAt: now },
+      });
+      await tx.room.update({
+        where: { id: room.id },
+        data: {
+          status: 'CLOSED',
+          completedAt: now,
+          cleanupAfter: new Date(now.getTime() + ROOM_CLEANUP_GRACE_MS),
+        },
+      });
+      return {
+        roomId: room.id,
+        roomCode: room.roomCode,
+        roomName: room.roomName,
+        soloClosed: true,
+        updatedTimer: null,
+        state: null,
+      };
+    }
+
     const state = await buildSerializedState(tx, room.id, hostUserId);
     return {
       roomId: room.id,
       roomCode: room.roomCode,
       roomName: room.roomName,
+      soloClosed: false,
       updatedTimer,
       state,
     };
   });
+
+  if (outcome.soloClosed) {
+    clearAuctionTimer(outcome.roomId);
+    emitToUser(targetUserId, 'room:participantRemoved', {
+      roomCode: outcome.roomCode,
+      roomName: outcome.roomName,
+    });
+    emitToRoom(outcome.roomId, 'room:soloClosed', {
+      roomCode: outcome.roomCode,
+      roomName: outcome.roomName,
+      message: 'All other players left the auction. This room is now closed.',
+    });
+    return { soloClosed: true };
+  }
 
   if (outcome.updatedTimer) {
     scheduleFromSession(

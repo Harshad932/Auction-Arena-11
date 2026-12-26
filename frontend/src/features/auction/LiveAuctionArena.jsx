@@ -20,12 +20,19 @@ export default function LiveAuctionArena({
   onPause,
   onResume,
   onSkipCategory,
+  onInitiateCloseVote,
+  onCastCloseVote,
+  onTransferHost,
+  onInitiateHostTransferVote,
+  onCastHostTransferVote,
+  onConfirmHostHere,
   onRemoveParticipant,
   onCloseRoom,
   onLeaveRoom,
   onExitArena,
   onProceedToXi,
   busyAction,
+  noticeMessage,
 }) {
   const { room, session, currentLot, myFranchise, franchises, mySquad, feed } =
     auctionState;
@@ -52,6 +59,11 @@ export default function LiveAuctionArena({
   const [menu, setMenu] = useState(false);
   const [offset, setOffset] = useState(0);
   const [seconds, setSeconds] = useState(15);
+  const [voteSeconds, setVoteSeconds] = useState(0);
+  const [voteError, setVoteError] = useState('');
+  const [hostVoteSeconds, setHostVoteSeconds] = useState(0);
+  const [hostVoteError, setHostVoteError] = useState('');
+  const [hostCooldownSec, setHostCooldownSec] = useState(0);
 
   const serverOffsetRef = useRef(0);
   const prevBidRef = useRef({ lotId: null, bidCount: 0 });
@@ -96,6 +108,51 @@ export default function LiveAuctionArena({
     }, 200);
     return () => window.clearInterval(timer);
   }, [paused, phase, session?.phaseEndsAt, session?.remainingMs]);
+
+  // Countdown for active 30s close-room majority vote
+  useEffect(() => {
+    const cv = session?.closeVote;
+    if (!cv?.active || !cv.endsAt) {
+      setVoteSeconds(0);
+      setVoteError('');
+      return undefined;
+    }
+    const update = () => {
+      const approxNow = Date.now() + serverOffsetRef.current;
+      setVoteSeconds(Math.max(0, Math.ceil((cv.endsAt - approxNow) / 1000)));
+    };
+    update();
+    const id = window.setInterval(update, 250);
+    return () => window.clearInterval(id);
+  }, [session?.closeVote]);
+
+  // Countdown for active 30s AFK host-transfer vote & 2m cooldown
+  useEffect(() => {
+    const hv = session?.hostTransferVote;
+    if (!hv) {
+      setHostVoteSeconds(0);
+      setHostCooldownSec(0);
+      setHostVoteError('');
+      return undefined;
+    }
+    const update = () => {
+      const approxNow = Date.now() + serverOffsetRef.current;
+      if (hv.active && hv.endsAt) {
+        setHostVoteSeconds(Math.max(0, Math.ceil((hv.endsAt - approxNow) / 1000)));
+      } else {
+        setHostVoteSeconds(0);
+        setHostVoteError('');
+      }
+      if (hv.cooldownEndsAt) {
+        setHostCooldownSec(Math.max(0, Math.ceil((hv.cooldownEndsAt - approxNow) / 1000)));
+      } else {
+        setHostCooldownSec(0);
+      }
+    };
+    update();
+    const id = window.setInterval(update, 250);
+    return () => window.clearInterval(id);
+  }, [session?.hostTransferVote]);
 
   // Ensure host controls cannot remain open if not host
   useEffect(() => {
@@ -318,6 +375,42 @@ export default function LiveAuctionArena({
     }
   };
 
+  const handleCastCloseVoteClick = async (approve) => {
+    setVoteError('');
+    try {
+      await onCastCloseVote?.(approve);
+    } catch (err) {
+      setVoteError(err?.data?.message || 'Vote could not be recorded. It may have expired.');
+    }
+  };
+
+  const handleRequestHostTransferClick = async () => {
+    setActionError('');
+    try {
+      await onInitiateHostTransferVote?.();
+    } catch (err) {
+      setActionError(err?.data?.message || 'Could not start host transfer vote.');
+    }
+  };
+
+  const handleCastHostTransferVoteClick = async (approve) => {
+    setHostVoteError('');
+    try {
+      await onCastHostTransferVote?.(approve);
+    } catch (err) {
+      setHostVoteError(err?.data?.message || 'Vote could not be recorded. It may have expired.');
+    }
+  };
+
+  const handleConfirmHostHereClick = async () => {
+    setHostVoteError('');
+    try {
+      await onConfirmHostHere?.();
+    } catch (err) {
+      setHostVoteError(err?.data?.message || 'Could not cancel the vote right now.');
+    }
+  };
+
   const askHost = (payload) => {
     if (!isHost) return;
     setModalError('');
@@ -330,8 +423,13 @@ export default function LiveAuctionArena({
     try {
       if (hostAsk.type === 'remove') {
         await onRemoveParticipant(hostAsk.userId);
+      } else if (hostAsk.type === 'transferHost') {
+        await onTransferHost?.(hostAsk.userId);
+        setHostOpen(false);
       } else if (hostAsk.type === 'skip') {
         await onSkipCategory();
+      } else if (hostAsk.type === 'closeVote') {
+        await onInitiateCloseVote?.();
       } else if (hostAsk.type === 'close') {
         window.speechSynthesis?.cancel();
         await onCloseRoom();
@@ -350,11 +448,7 @@ export default function LiveAuctionArena({
         await onWithdraw();
       } else if (action === 'leave') {
         window.speechSynthesis?.cancel();
-        if (isHost) {
-          onExitArena?.();
-        } else {
-          await onLeaveRoom();
-        }
+        await onLeaveRoom();
       }
       ask(null);
     } catch (err) {
@@ -466,7 +560,25 @@ export default function LiveAuctionArena({
               >
                 ⚙ Host controls
               </button>
-            ) : null}
+            ) : (
+              <button
+                type="button"
+                className="mx-hbtn"
+                disabled={
+                  Boolean(busyAction) ||
+                  Boolean(session?.hostTransferVote?.active) ||
+                  hostCooldownSec > 0
+                }
+                title="Request a 30s majority vote to transfer host if the host is AFK"
+                onClick={handleRequestHostTransferClick}
+              >
+                {session?.hostTransferVote?.active
+                  ? 'Host vote active...'
+                  : hostCooldownSec > 0
+                    ? `Transfer vote (${hostCooldownSec}s)`
+                    : '⇄ Request Host Transfer'}
+              </button>
+            )}
             <button
               type="button"
               className="mx-hbtn cyan"
@@ -813,8 +925,8 @@ export default function LiveAuctionArena({
               <p>
                 {confirm === 'leave'
                   ? isHost
-                    ? 'Leave the arena view? As host, use Host Controls → Close room to end the session for everyone.'
-                    : 'Leave this auction room? You will be removed from the live auction.'
+                    ? 'Leave this live auction? Host controls will automatically transfer to the next active owner so everyone else can keep playing.'
+                    : 'Leave this auction room? If you hold the highest bid, it stays standing unless outbid.'
                   : `Withdraw from ${player?.lastName || player?.fullName}? You can't bid on this player again.`}
               </p>
               {modalError ? <p className="bx-err">{modalError}</p> : null}
@@ -839,13 +951,125 @@ export default function LiveAuctionArena({
                   {busyAction
                     ? 'Working...'
                     : confirm === 'leave'
-                      ? isHost
-                        ? 'Back to Dashboard'
-                        : 'Leave room'
+                      ? 'Leave room'
                       : 'Withdraw'}
                 </button>
               </div>
             </div>
+          </div>
+        ) : null}
+
+        {session?.closeVote?.active ? (
+          <div className="bx-modal">
+            <div role="alertdialog" aria-modal="true">
+              <p style={{ fontWeight: 700, color: '#fde68a', marginBottom: 6 }}>
+                {`Close Room Vote • ${voteSeconds}s left`}
+              </p>
+              <p style={{ fontSize: 13.5, marginBottom: 10 }}>
+                {`${session.closeVote.yesCount}/${session.closeVote.totalEligible} owners voted YES (need ${session.closeVote.requiredYesCount} for majority).`}
+              </p>
+              {voteError ? <p className="bx-err">{voteError}</p> : null}
+              <div className="bx-row">
+                <button
+                  type="button"
+                  className="bx-btn"
+                  disabled={Boolean(busyAction) || session.closeVote.myVote === 'NO'}
+                  onClick={() => handleCastCloseVoteClick(false)}
+                >
+                  {session.closeVote.myVote === 'NO' ? 'Voted NO ✓' : 'Keep Playing (NO)'}
+                </button>
+                <button
+                  type="button"
+                  className="bx-btn danger"
+                  disabled={Boolean(busyAction) || session.closeVote.myVote === 'YES'}
+                  onClick={() => handleCastCloseVoteClick(true)}
+                >
+                  {session.closeVote.myVote === 'YES' ? 'Voted YES ✓' : 'Close Room (YES)'}
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {session?.hostTransferVote?.active ? (
+          <div className="bx-modal">
+            <div role="alertdialog" aria-modal="true">
+              <p style={{ fontWeight: 700, color: '#7dd3fc', marginBottom: 6 }}>
+                {`Host Transfer Vote • ${hostVoteSeconds}s left`}
+              </p>
+              {session.hostTransferVote.isCurrentHost || isHost ? (
+                <>
+                  <p style={{ fontSize: 13.5, marginBottom: 10 }}>
+                    {`Players requested to transfer host to @${session.hostTransferVote.targetUsername} (${session.hostTransferVote.yesCount}/${session.hostTransferVote.totalEligible} YES so far). Click below to confirm you are active and cancel the vote.`}
+                  </p>
+                  {hostVoteError ? <p className="bx-err">{hostVoteError}</p> : null}
+                  <div className="bx-row">
+                    <button
+                      type="button"
+                      className="bx-btn"
+                      disabled={Boolean(busyAction)}
+                      onClick={handleConfirmHostHereClick}
+                      style={{
+                        background: '#0ea5e9',
+                        color: '#04101c',
+                        fontWeight: 800,
+                        width: '100%',
+                      }}
+                    >
+                      {busyAction === 'hostImHere' ? 'Confirming...' : "I'm Here"}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p style={{ fontSize: 13.5, marginBottom: 10 }}>
+                    {`Transfer host to ${session.hostTransferVote.targetTeamName} (@${session.hostTransferVote.targetUsername})? ${session.hostTransferVote.yesCount}/${session.hostTransferVote.totalEligible} non-host owners voted YES (decision after 30s, unless host clicks "I'm Here").`}
+                  </p>
+                  {hostVoteError ? <p className="bx-err">{hostVoteError}</p> : null}
+                  <div className="bx-row">
+                    <button
+                      type="button"
+                      className="bx-btn"
+                      disabled={Boolean(busyAction) || session.hostTransferVote.myVote === 'NO'}
+                      onClick={() => handleCastHostTransferVoteClick(false)}
+                    >
+                      {session.hostTransferVote.myVote === 'NO' ? 'Voted NO ✓' : 'Keep Host (NO)'}
+                    </button>
+                    <button
+                      type="button"
+                      className="bx-btn danger"
+                      disabled={Boolean(busyAction) || session.hostTransferVote.myVote === 'YES'}
+                      onClick={() => handleCastHostTransferVoteClick(true)}
+                    >
+                      {session.hostTransferVote.myVote === 'YES' ? 'Voted YES ✓' : 'Transfer Host (YES)'}
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        ) : null}
+
+        {noticeMessage ? (
+          <div
+            role="status"
+            style={{
+              position: 'fixed',
+              bottom: 18,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 80,
+              padding: '8px 16px',
+              borderRadius: 8,
+              background: '#0d1524',
+              border: '1px solid rgba(251,191,36,0.6)',
+              color: '#fde68a',
+              fontSize: 12.5,
+              fontWeight: 600,
+              boxShadow: '0 10px 28px rgba(0,0,0,0.65)',
+            }}
+          >
+            {noticeMessage}
           </div>
         ) : null}
 
