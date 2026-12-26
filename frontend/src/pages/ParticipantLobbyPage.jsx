@@ -19,6 +19,7 @@ import ArenaTotemStage from '../features/rooms/components/ArenaTotemStage';
 import AuctionCountdownOverlay from '../features/rooms/components/AuctionCountdownOverlay';
 import NewHostDialog from '../features/rooms/components/NewHostDialog';
 import { connectSocketWithToken } from '../services/socket/socketClient';
+import { copyTextToClipboard } from '../utils/clipboard';
 
 const HEX_TO_KEY = new Map(
   ARENA_COLOR_LIST.map((colour) => [colour.hex.toUpperCase(), colour.key])
@@ -387,15 +388,12 @@ function ParticipantLobbyPage() {
   };
 
   const handleCopyCode = async () => {
-    try {
-      if (!navigator.clipboard?.writeText) {
-        throw new Error('Clipboard API unavailable');
-      }
-      await navigator.clipboard.writeText(displayRoomCode);
-      showToast(`COPIED TO CLIPBOARD · ${displayRoomCode}`);
-    } catch {
-      showToast(`COPY FAILED — COPY ${displayRoomCode} MANUALLY`);
-    }
+    const copied = await copyTextToClipboard(displayRoomCode);
+    showToast(
+      copied
+        ? `COPIED TO CLIPBOARD · ${displayRoomCode}`
+        : `COPY FAILED — COPY ${displayRoomCode} MANUALLY`
+    );
   };
 
   const handleSelectColor = (colorKey) => {

@@ -355,7 +355,9 @@ export default function LiveAuctionArena({
     }
   };
 
+  const categorySkipped = Boolean(session?.isCategorySkipped);
   const handleSkipVoteClick = async () => {
+    if (categorySkipped) return;
     setActionError('');
     try {
       await onToggleSkipVote();
@@ -757,14 +759,25 @@ export default function LiveAuctionArena({
                   type="button"
                   className={`deck-done ${done ? 'on' : ''}`}
                   onClick={handleSkipVoteClick}
-                  disabled={Boolean(busyAction)}
+                  disabled={Boolean(busyAction) || categorySkipped}
+                  title={
+                    categorySkipped
+                      ? 'Category skipped — finishing the current player'
+                      : undefined
+                  }
                 >
-                  {done ? '✓ Category done' : 'Done with category'}
+                  {categorySkipped
+                    ? '⏭ Category skipped'
+                    : done
+                      ? '✓ Category done'
+                      : 'Done with category'}
                 </button>
               </div>
               {actionError ? <p className="bx-err">{actionError}</p> : null}
               <p className="mx-note">
-                {why || '“Done” is only a signal. You can still bid.'}
+                {categorySkipped
+                  ? 'Category skipped — finishing current player.'
+                  : why || '“Done” is only a signal. You can still bid.'}
               </p>
             </div>
           </aside>

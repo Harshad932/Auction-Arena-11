@@ -467,6 +467,14 @@ async function buildSerializedState(tx, roomId, viewerUserId) {
       status: 'PENDING',
     },
   });
+  const currentCatSkippedCount = await tx.auctionLot.count({
+    where: {
+      sessionId: session.id,
+      category: session.currentCategory,
+      status: 'SKIPPED',
+    },
+  });
+  const isCategorySkipped = currentCatPendingCount === 0 && currentCatSkippedCount > 0;
   const totalPendingAll = await tx.auctionLot.count({
     where: { sessionId: session.id, status: 'PENDING' },
   });
@@ -634,8 +642,10 @@ async function buildSerializedState(tx, roomId, viewerUserId) {
         skipVotesCount === activeFranchiseCount &&
         currentCatPendingCount > 0 &&
         session.phase !== 'COMPLETED',
+      isCategorySkipped,
       skipCategoryImpact: {
         pendingInCurrentCategory: currentCatPendingCount,
+        skippedInCurrentCategory: currentCatSkippedCount,
         remainingAfterSkip: remainingPendingAfterSkip,
         willDisqualifyTeams,
       },
@@ -1569,6 +1579,22 @@ export async function toggleSkipVote(userId, rawIdentifier) {
     }
     if (!franchise) {
       throw new AppError(409, 'Your franchise is not ready.', 'FRANCHISE_REQUIRED');
+    }
+
+    const [pendingInCat, skippedInCat] = await Promise.all([
+      tx.auctionLot.count({
+        where: { sessionId: session.id, category: session.currentCategory, status: 'PENDING' },
+      }),
+      tx.auctionLot.count({
+        where: { sessionId: session.id, category: session.currentCategory, status: 'SKIPPED' },
+      }),
+    ]);
+    if (pendingInCat === 0 && skippedInCat > 0) {
+      throw new AppError(
+        409,
+        'This category has already been skipped. Wait for the current player to finish.',
+        'CATEGORY_ALREADY_SKIPPED'
+      );
     }
 
     const existing = await tx.categorySkipVote.findUnique({

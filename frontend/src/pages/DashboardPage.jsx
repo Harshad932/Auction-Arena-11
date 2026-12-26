@@ -14,6 +14,7 @@ import {
 import CreateRoomModal from '../features/dashboard/CreateRoomModal';
 import ChangePasswordModal from '../features/dashboard/ChangePasswordModal';
 import { connectSocketWithToken, disconnectSocket } from '../services/socket/socketClient';
+import { copyTextToClipboard } from '../utils/clipboard';
 import { baseApi } from '../services/api/baseApi';
 import { useHomepageMotion } from '../hooks/useHomepageMotion';
 
@@ -313,15 +314,62 @@ function DashboardPage() {
   const handleCopyInviteCode = async () => {
     if (!activeRoom?.roomCode) return;
     const formatted = `#${activeRoom.roomCode}`;
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
-      await navigator.clipboard.writeText(formatted);
-      setCopyStatus(`Copied ${formatted}!`);
-    } catch {
-      setCopyStatus(`Copy failed — ${formatted}`);
-    }
+    const copied = await copyTextToClipboard(formatted);
+    setCopyStatus(copied ? `Copied ${formatted}!` : `Copy failed — ${formatted}`);
     window.clearTimeout(copyTimerRef.current);
     copyTimerRef.current = window.setTimeout(() => setCopyStatus(''), 2200);
+  };
+
+  const handleInviteCodeChange = (event) => {
+    const input = event.target;
+    const next = input.value.toUpperCase();
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    setInviteCode(next);
+    if (rejectedNotice) setRejectedNotice('');
+    if (joinFeedback.message) setJoinFeedback({ message: '', tone: 'secondary' });
+    if (typeof start === 'number' && typeof end === 'number') {
+      window.requestAnimationFrame(() => {
+        if (document.activeElement === input) {
+          input.setSelectionRange(start, end);
+        }
+      });
+    }
+  };
+
+  const handleInviteCodePaste = (event) => {
+    const raw =
+      event.clipboardData?.getData('text/plain') ||
+      event.clipboardData?.getData('text') ||
+      '';
+    if (!raw) return;
+    event.preventDefault();
+    const cleaned = raw.replace(/[\r\n\t]+/g, ' ').trim().toUpperCase();
+    setInviteCode(cleaned);
+    if (rejectedNotice) setRejectedNotice('');
+    if (joinFeedback.message) setJoinFeedback({ message: '', tone: 'secondary' });
+  };
+
+  const handlePasteButtonClick = async () => {
+    if (hasActiveRoom) return;
+    if (navigator.clipboard?.readText) {
+      try {
+        const text = await navigator.clipboard.readText();
+        const cleaned = String(text || '').replace(/[\r\n\t]+/g, ' ').trim().toUpperCase();
+        if (cleaned) {
+          setInviteCode(cleaned);
+          if (rejectedNotice) setRejectedNotice('');
+          setJoinFeedback({ message: '', tone: 'secondary' });
+          return;
+        }
+      } catch {
+        // Fall through to helpful hint on non-HTTPS LAN origins or denied permission.
+      }
+    }
+    setJoinFeedback({
+      message: 'Tap and hold inside the code box, then select Paste.',
+      tone: 'secondary',
+    });
   };
 
   const firstPendingReq =
@@ -621,8 +669,8 @@ function DashboardPage() {
                 </div>
               </div>
 
-              {/* Join Auction Room Card */}
-              <div className="card-3d card-3d-gold rounded-lg bg-surface-container-low/90 backdrop-blur-sm border border-outline-variant/60 p-gutter-lg flex flex-col h-full">
+              {/* Join Auction Room Card (steady non-3D surface so mobile long-press paste works reliably) */}
+              <div className="card-steady-spotlight rounded-lg bg-surface-container-low/90 backdrop-blur-sm border border-secondary/50 p-gutter-lg flex flex-col h-full">
                 <div className="flex items-start justify-between gap-gutter-md mb-3">
                   <div>
                     <span className="font-mono text-mono-sm text-secondary uppercase tracking-widest">
@@ -648,16 +696,37 @@ function DashboardPage() {
                     <label htmlFor="invite-code-input" className="sr-only">
                       Enter invite code
                     </label>
-                    <input
-                      id="invite-code-input"
-                      type="text"
-                      autoComplete="off"
-                      disabled={hasActiveRoom}
-                      value={inviteCode}
-                      onChange={(e) => setInviteCode(e.target.value)}
-                      placeholder="Enter invite code (e.g. #AX-512)"
-                      className="arena-input arena-input-gold w-full px-4 py-3 rounded-DEFAULT border font-mono text-mono-md disabled:opacity-50"
-                    />
+                    <div className="relative z-10 flex items-center">
+                      <input
+                        id="invite-code-input"
+                        type="text"
+                        autoComplete="off"
+                        autoCapitalize="characters"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        enterKeyHint="go"
+                        disabled={hasActiveRoom}
+                        value={inviteCode}
+                        onChange={handleInviteCodeChange}
+                        onPaste={handleInviteCodePaste}
+                        placeholder="Enter invite code (e.g. #AX-512)"
+                        style={{
+                          WebkitUserSelect: 'text',
+                          userSelect: 'text',
+                          touchAction: 'manipulation',
+                        }}
+                        className="arena-input arena-input-gold w-full pl-4 pr-20 py-3 rounded-DEFAULT border font-mono text-mono-md uppercase select-text disabled:opacity-50"
+                      />
+                      <button
+                        type="button"
+                        disabled={hasActiveRoom}
+                        onClick={handlePasteButtonClick}
+                        aria-label="Paste room code"
+                        className="absolute right-2 px-2.5 py-1 rounded-sm bg-surface-container-high border border-secondary/40 text-secondary hover:bg-secondary/20 font-mono text-[11px] uppercase tracking-wider disabled:opacity-40 cursor-pointer"
+                      >
+                        Paste
+                      </button>
+                    </div>
 
                     {!hasActiveRoom && pendingJoinRequest && !rejectedNotice ? (
                       <p className="mt-2 font-body text-label-md text-secondary">
