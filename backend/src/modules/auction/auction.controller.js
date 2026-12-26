@@ -2,6 +2,7 @@ import { validateUuidParam } from '../rooms/rooms.validation.js';
 import {
   castCloseVote,
   castHostTransferVote,
+  confirmHostHere,
   getAuctionState,
   getMySquad,
   initiateCloseVote,
@@ -184,6 +185,19 @@ export async function castHostTransferVoteController(req, res, next) {
     res.status(200).json({
       success: true,
       message: 'Host transfer vote recorded.',
+      data: state,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function confirmHostHereController(req, res, next) {
+  try {
+    const state = await confirmHostHere(req.user.id, req.params.roomIdentifier);
+    res.status(200).json({
+      success: true,
+      message: 'Host confirmed presence — transfer vote cancelled.',
       data: state,
     });
   } catch (err) {

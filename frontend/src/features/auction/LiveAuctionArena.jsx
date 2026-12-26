@@ -25,6 +25,7 @@ export default function LiveAuctionArena({
   onTransferHost,
   onInitiateHostTransferVote,
   onCastHostTransferVote,
+  onConfirmHostHere,
   onRemoveParticipant,
   onCloseRoom,
   onLeaveRoom,
@@ -398,6 +399,15 @@ export default function LiveAuctionArena({
       await onCastHostTransferVote?.(approve);
     } catch (err) {
       setHostVoteError(err?.data?.message || 'Vote could not be recorded. It may have expired.');
+    }
+  };
+
+  const handleConfirmHostHereClick = async () => {
+    setHostVoteError('');
+    try {
+      await onConfirmHostHere?.();
+    } catch (err) {
+      setHostVoteError(err?.data?.message || 'Could not cancel the vote right now.');
     }
   };
 
@@ -987,28 +997,55 @@ export default function LiveAuctionArena({
               <p style={{ fontWeight: 700, color: '#7dd3fc', marginBottom: 6 }}>
                 {`Host Transfer Vote • ${hostVoteSeconds}s left`}
               </p>
-              <p style={{ fontSize: 13.5, marginBottom: 10 }}>
-                {`Transfer host to ${session.hostTransferVote.targetTeamName} (@${session.hostTransferVote.targetUsername})? ${session.hostTransferVote.yesCount}/${session.hostTransferVote.totalEligible} voted YES (need ${session.hostTransferVote.requiredYesCount}).`}
-              </p>
-              {hostVoteError ? <p className="bx-err">{hostVoteError}</p> : null}
-              <div className="bx-row">
-                <button
-                  type="button"
-                  className="bx-btn"
-                  disabled={Boolean(busyAction) || session.hostTransferVote.myVote === 'NO'}
-                  onClick={() => handleCastHostTransferVoteClick(false)}
-                >
-                  {session.hostTransferVote.myVote === 'NO' ? 'Voted NO ✓' : 'Keep Host (NO)'}
-                </button>
-                <button
-                  type="button"
-                  className="bx-btn danger"
-                  disabled={Boolean(busyAction) || session.hostTransferVote.myVote === 'YES'}
-                  onClick={() => handleCastHostTransferVoteClick(true)}
-                >
-                  {session.hostTransferVote.myVote === 'YES' ? 'Voted YES ✓' : 'Transfer Host (YES)'}
-                </button>
-              </div>
+              {session.hostTransferVote.isCurrentHost || isHost ? (
+                <>
+                  <p style={{ fontSize: 13.5, marginBottom: 10 }}>
+                    {`Players requested to transfer host to @${session.hostTransferVote.targetUsername} (${session.hostTransferVote.yesCount}/${session.hostTransferVote.totalEligible} YES so far). Click below to confirm you are active and cancel the vote.`}
+                  </p>
+                  {hostVoteError ? <p className="bx-err">{hostVoteError}</p> : null}
+                  <div className="bx-row">
+                    <button
+                      type="button"
+                      className="bx-btn"
+                      disabled={Boolean(busyAction)}
+                      onClick={handleConfirmHostHereClick}
+                      style={{
+                        background: '#0ea5e9',
+                        color: '#04101c',
+                        fontWeight: 800,
+                        width: '100%',
+                      }}
+                    >
+                      {busyAction === 'hostImHere' ? 'Confirming...' : "I'm Here"}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p style={{ fontSize: 13.5, marginBottom: 10 }}>
+                    {`Transfer host to ${session.hostTransferVote.targetTeamName} (@${session.hostTransferVote.targetUsername})? ${session.hostTransferVote.yesCount}/${session.hostTransferVote.totalEligible} non-host owners voted YES (decision after 30s, unless host clicks "I'm Here").`}
+                  </p>
+                  {hostVoteError ? <p className="bx-err">{hostVoteError}</p> : null}
+                  <div className="bx-row">
+                    <button
+                      type="button"
+                      className="bx-btn"
+                      disabled={Boolean(busyAction) || session.hostTransferVote.myVote === 'NO'}
+                      onClick={() => handleCastHostTransferVoteClick(false)}
+                    >
+                      {session.hostTransferVote.myVote === 'NO' ? 'Voted NO ✓' : 'Keep Host (NO)'}
+                    </button>
+                    <button
+                      type="button"
+                      className="bx-btn danger"
+                      disabled={Boolean(busyAction) || session.hostTransferVote.myVote === 'YES'}
+                      onClick={() => handleCastHostTransferVoteClick(true)}
+                    >
+                      {session.hostTransferVote.myVote === 'YES' ? 'Voted YES ✓' : 'Transfer Host (YES)'}
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         ) : null}

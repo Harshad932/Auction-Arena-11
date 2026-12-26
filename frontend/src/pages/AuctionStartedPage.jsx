@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { selectAccessToken } from '../features/auth/authSlice';
+import { selectAccessToken, selectCurrentUser } from '../features/auth/authSlice';
 import {
   useCastCloseVoteMutation,
   useCastHostTransferVoteMutation,
+  useConfirmHostHereMutation,
   useGetAuctionStateQuery,
   useInitiateCloseVoteMutation,
   useInitiateHostTransferVoteMutation,
@@ -23,12 +24,14 @@ import {
   useLeaveRoomMutation,
   useTransferHostMutation,
 } from '../features/rooms/roomsApi';
+import NewHostDialog from '../features/rooms/components/NewHostDialog';
 import { connectSocketWithToken } from '../services/socket/socketClient';
 
 function AuctionStartedPage() {
   const { roomCode } = useParams();
   const navigate = useNavigate();
   const accessToken = useSelector(selectAccessToken);
+  const currentUser = useSelector(selectCurrentUser);
 
   const {
     data: auctionResponse,
@@ -51,6 +54,7 @@ function AuctionStartedPage() {
   const [castCloseVote] = useCastCloseVoteMutation();
   const [initiateHostTransferVote] = useInitiateHostTransferVoteMutation();
   const [castHostTransferVote] = useCastHostTransferVoteMutation();
+  const [confirmHostHere] = useConfirmHostHereMutation();
   const [transferHost] = useTransferHostMutation();
   const [deleteRoom] = useDeleteRoomMutation();
   const [leaveRoom] = useLeaveRoomMutation();
@@ -60,6 +64,7 @@ function AuctionStartedPage() {
   const [liveState, setLiveState] = useState(null);
   const [soloClosedMessage, setSoloClosedMessage] = useState(null);
   const [noticeMessage, setNoticeMessage] = useState('');
+  const [newHostModal, setNewHostModal] = useState(null);
 
   // Keep latest authoritative state synced from query response & auto-redirect after auction ends
   useEffect(() => {
@@ -111,7 +116,11 @@ function AuctionStartedPage() {
       );
     };
     const handleHostTransferred = (payload) => {
-      if (payload?.newHostUsername) {
+      if (currentUser?.id && payload?.newHostUserId === currentUser.id) {
+        setNewHostModal({
+          reason: payload.reason || 'HOST_LEFT',
+        });
+      } else if (payload?.newHostUsername) {
         setNoticeMessage(`@${payload.newHostUsername} is now the room host.`);
         window.setTimeout(() => setNoticeMessage(''), 4000);
       }
@@ -126,7 +135,11 @@ function AuctionStartedPage() {
     };
     const handleHostVoteResult = (payload) => {
       if (!payload?.approved) {
-        setNoticeMessage('Host transfer vote did not reach majority — current host stays.');
+        setNoticeMessage(
+          payload?.reason === 'HOST_HERE'
+            ? 'Host confirmed they are here — transfer vote cancelled.'
+            : 'Host transfer vote did not reach majority — current host stays.'
+        );
         window.setTimeout(() => setNoticeMessage(''), 4000);
       }
       refetch();
@@ -169,7 +182,7 @@ function AuctionStartedPage() {
       sock.off('room:participantRemoved', handleRemoved);
       sock.emit('room:leave', roomId);
     };
-  }, [accessToken, activeRoomCode, navigate, refetch, roomId]);
+  }, [accessToken, activeRoomCode, currentUser?.id, navigate, refetch, roomId]);
 
   const runAction = async (name, fn) => {
     setBusyAction(name);
@@ -250,6 +263,7 @@ function AuctionStartedPage() {
   }
 
   return (
+    <>
     <LiveAuctionArena
       auctionState={auctionState}
       busyAction={busyAction}
@@ -280,6 +294,9 @@ function AuctionStartedPage() {
         runAction('hostVoteCast', () =>
           castHostTransferVote({ roomIdentifier: activeRoomCode, approve }).unwrap()
         )
+      }
+      onConfirmHostHere={() =>
+        runAction('hostImHere', () => confirmHostHere(activeRoomCode).unwrap())
       }
       onRemoveParticipant={(participantUserId) =>
         runAction('remove', () =>
@@ -316,6 +333,14 @@ function AuctionStartedPage() {
       }}
       onProceedToXi={() => navigate(`/rooms/${activeRoomCode}/playing-xi`, { replace: true })}
     />
+    <NewHostDialog
+      open={Boolean(newHostModal)}
+      roomName={auctionState?.room?.roomName}
+      roomCode={activeRoomCode}
+      reason={newHostModal?.reason}
+      onClose={() => setNewHostModal(null)}
+    />
+    </>
   );
 }
 

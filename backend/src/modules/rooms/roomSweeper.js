@@ -1,7 +1,11 @@
 import { prisma } from '../../config/prisma.js';
 import { emitToRoom } from '../../sockets/index.js';
 import { clearAuctionTimer } from '../auction/auction.scheduler.js';
-import { acquireAuctionLock, clearCloseVoteTx, clearHostVoteTx } from '../auction/auction.service.js';
+import {
+  acquireAuctionLock,
+  clearCloseVoteTx,
+  resolveHostTransferVote,
+} from '../auction/auction.service.js';
 import { acquireSquadLock, enforcePlayingXiDeadlineTx } from '../squad/squad.service.js';
 import { autoTransferDisconnectedHost } from './rooms.service.js';
 import {
@@ -193,49 +197,17 @@ export async function runRoomSweep() {
       }
     }
 
-    // 4b) Clear expired 30-second AFK host-transfer votes inside the auction lock.
+    // 4b) Resolve expired 30-second AFK host-transfer votes (majority of non-host YES after 30s transfers host).
     const expiredHostVoteRefs = await prisma.auctionSession.findMany({
       where: {
         hostVoteEndsAt: { not: null, lte: now },
       },
-      select: { id: true, roomId: true },
+      select: { roomId: true },
     });
     for (const ref of expiredHostVoteRefs) {
-      try {
-        const outcome = await prisma.$transaction(async (tx) => {
-          await acquireAuctionLock(tx, ref.roomId);
-          const sess = await tx.auctionSession.findUnique({
-            where: { id: ref.id },
-            include: { room: { select: { id: true, roomCode: true, status: true } } },
-          });
-          if (!sess || !sess.hostVoteEndsAt || sess.hostVoteEndsAt.getTime() > now.getTime()) {
-            return null;
-          }
-          await clearHostVoteTx(tx, ref.roomId);
-          await tx.auctionSession.update({
-            where: { id: sess.id },
-            data: { version: { increment: 1 } },
-          });
-          return {
-            roomId: sess.room.id,
-            roomCode: sess.room.roomCode,
-            shouldNotify: sess.room.status === 'LIVE' || sess.room.status === 'PAUSED',
-          };
-        });
-        if (outcome?.shouldNotify) {
-          emitToRoom(outcome.roomId, 'auction:hostTransferVoteResult', {
-            roomCode: outcome.roomCode,
-            approved: false,
-            reason: 'EXPIRED',
-          });
-          emitToRoom(outcome.roomId, 'auction:updated', {
-            roomCode: outcome.roomCode,
-            timestamp: Date.now(),
-          });
-        }
-      } catch (err) {
-        console.error(`[room-sweeper] host vote expiry failed for room ${ref.roomId}:`, err.message);
-      }
+      await resolveHostTransferVote(ref.roomId).catch((err) => {
+        console.error(`[room-sweeper] host vote resolve failed for room ${ref.roomId}:`, err.message);
+      });
     }
 
     // 4c) Belt-and-suspenders: auto-transfer host if DISCONNECTED >= 90s (e.g., after server restart).

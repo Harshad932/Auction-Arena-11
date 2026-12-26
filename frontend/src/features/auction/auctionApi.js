@@ -86,6 +86,12 @@ export const auctionApi = baseApi.injectEndpoints({
         body: { approve },
       }),
     }),
+    confirmHostHere: builder.mutation({
+      query: (roomIdentifier) => ({
+        url: `/auction/${encodeURIComponent(roomIdentifier)}/host-transfer-vote/im-here`,
+        method: 'POST',
+      }),
+    }),
   }),
 });
 
@@ -103,4 +109,5 @@ export const {
   useCastCloseVoteMutation,
   useInitiateHostTransferVoteMutation,
   useCastHostTransferVoteMutation,
+  useConfirmHostHereMutation,
 } = auctionApi;

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { selectAccessToken } from '../features/auth/authSlice';
+import { selectAccessToken, selectCurrentUser } from '../features/auth/authSlice';
 import {
   useBeginAiEvaluationMutation,
   useGetSquadStateQuery,
@@ -10,6 +10,7 @@ import {
 import PlayerCardModal from '../features/squad/components/PlayerCardModal';
 import SquadHostControlsDrawer from '../features/squad/components/SquadHostControlsDrawer';
 import { Portrait, formatMoneyCr } from '../features/auction/components/AuctionVisuals';
+import NewHostDialog from '../features/rooms/components/NewHostDialog';
 import { connectSocketWithToken } from '../services/socket/socketClient';
 import '../features/squad/squad.css';
 
@@ -17,6 +18,7 @@ export default function FinalizedTeamsPage() {
   const { roomCode } = useParams();
   const navigate = useNavigate();
   const accessToken = useSelector(selectAccessToken);
+  const currentUser = useSelector(selectCurrentUser);
 
   const { data: squadRes, isLoading, error, refetch } = useGetSquadStateQuery(roomCode, {
     skip: !roomCode,
@@ -35,6 +37,7 @@ export default function FinalizedTeamsPage() {
   const [selectedTeamId, setSelectedTeamId] = useState(null);
   const [selectedCard, setSelectedCard] = useState(null);
   const [hostOpen, setHostOpen] = useState(false);
+  const [newHostModal, setNewHostModal] = useState(null);
   const [toast, setToast] = useState(null);
 
   useEffect(() => {
@@ -71,7 +74,9 @@ export default function FinalizedTeamsPage() {
     const onUpdated = () => refetch();
     const onEval = () => navigate(`/rooms/${room.roomCode}/evaluating`, { replace: true });
     const onHostTransferred = (payload) => {
-      if (payload?.newHostUsername) {
+      if (currentUser?.id && payload?.newHostUserId === currentUser.id) {
+        setNewHostModal({ reason: payload.reason || 'HOST_LEFT' });
+      } else if (payload?.newHostUsername) {
         showToast(`@${payload.newHostUsername} is now the room host.`);
       }
       refetch();
@@ -93,7 +98,7 @@ export default function FinalizedTeamsPage() {
       sock.off('room:closed', onClosed);
       sock.emit('room:leave', room.id);
     };
-  }, [accessToken, navigate, refetch, room?.id, room?.roomCode]);
+  }, [accessToken, currentUser?.id, navigate, refetch, room?.id, room?.roomCode]);
 
   const showToast = (msg) => {
     setToast(msg);
@@ -628,6 +633,14 @@ export default function FinalizedTeamsPage() {
           onToast={showToast}
         />
       ) : null}
+
+      <NewHostDialog
+        open={Boolean(newHostModal)}
+        roomName={room.roomName}
+        roomCode={room.roomCode}
+        reason={newHostModal?.reason}
+        onClose={() => setNewHostModal(null)}
+      />
 
       {toast ? (
         <div className="fixed bottom-14 right-5 z-50 px-4 py-2 rounded-lg bg-[#152031] border border-amber-400/50 text-amber-200 text-[12px] font-medium shadow-2xl">

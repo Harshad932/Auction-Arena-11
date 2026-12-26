@@ -518,15 +518,20 @@ async function buildSerializedState(tx, roomId, viewerUserId) {
       session.hostVoteEndsAt.getTime() > nowMs &&
       session.hostVoteTargetUserId
   );
+  // Voting excludes the current host: current host only has the "I'm Here" cancel button.
+  const nonHostParticipants = activeParticipants.filter((p) => p.userId !== room.hostUserId);
+  const nonHostUserIdsSet = new Set(nonHostParticipants.map((p) => p.userId));
   const hostYesIds = hostVoteActive
-    ? (session.hostVoteYesUserIds || []).filter((id) => activeUserIdsSet.has(id))
+    ? (session.hostVoteYesUserIds || []).filter((id) => nonHostUserIdsSet.has(id))
     : [];
   const hostNoIds = hostVoteActive
-    ? (session.hostVoteNoUserIds || []).filter((id) => activeUserIdsSet.has(id))
+    ? (session.hostVoteNoUserIds || []).filter((id) => nonHostUserIdsSet.has(id))
     : [];
   const hostTarget = hostVoteActive
-    ? activeParticipants.find((p) => p.userId === session.hostVoteTargetUserId) || null
+    ? nonHostParticipants.find((p) => p.userId === session.hostVoteTargetUserId) || null
     : null;
+  const hostEligibleCount = nonHostParticipants.length;
+  const hostRequiredYesCount = hostEligibleCount > 0 ? Math.floor(hostEligibleCount / 2) + 1 : 1;
   const hostCooldownEndsAt =
     session.hostVoteCooldownUntil && session.hostVoteCooldownUntil.getTime() > nowMs
       ? session.hostVoteCooldownUntil.getTime()
@@ -542,8 +547,9 @@ async function buildSerializedState(tx, roomId, viewerUserId) {
         targetTeamName: hostTarget?.franchise?.teamName || 'Next Owner',
         yesCount: hostYesIds.length,
         noCount: hostNoIds.length,
-        totalEligible: activeParticipants.length,
-        requiredYesCount,
+        totalEligible: hostEligibleCount,
+        requiredYesCount: hostRequiredYesCount,
+        isCurrentHost: room.hostUserId === viewerUserId,
         myVote: hostYesIds.includes(viewerUserId)
           ? 'YES'
           : hostNoIds.includes(viewerUserId)
@@ -2106,6 +2112,146 @@ export async function castCloseVote(userId, rawIdentifier, approve) {
   return outcome.state;
 }
 
+const hostVoteTimers = new Map();
+
+function clearHostVoteTimer(roomId) {
+  const existing = hostVoteTimers.get(roomId);
+  if (existing) {
+    clearTimeout(existing);
+    hostVoteTimers.delete(roomId);
+  }
+}
+
+function scheduleHostVoteResolution(roomId, endsAtMs) {
+  clearHostVoteTimer(roomId);
+  const delayMs = Math.max(0, endsAtMs - Date.now() + 80);
+  const timer = setTimeout(async () => {
+    hostVoteTimers.delete(roomId);
+    try {
+      await resolveHostTransferVote(roomId);
+    } catch (err) {
+      console.error(`[host-vote] failed resolving vote for room ${roomId}:`, err.message);
+    }
+  }, delayMs);
+  timer.unref?.();
+  hostVoteTimers.set(roomId, timer);
+}
+
+/**
+ * Resolves an expired 30-second AFK host-transfer vote.
+ * Only non-host active owners are counted; majority YES transfers host, otherwise no change.
+ */
+export async function resolveHostTransferVote(roomId) {
+  const outcome = await prisma.$transaction(async (tx) => {
+    await acquireAuctionLock(tx, roomId);
+
+    const room = await tx.room.findUnique({
+      where: { id: roomId },
+      include: {
+        auctionSession: true,
+        participants: {
+          where: { status: { in: ACTIVE_PARTICIPANT_STATUSES } },
+          include: {
+            user: { select: { id: true, username: true } },
+            franchise: true,
+          },
+        },
+      },
+    });
+
+    const session = room?.auctionSession;
+    if (
+      !room ||
+      !session ||
+      !session.hostVoteEndsAt ||
+      (room.status !== 'LIVE' && room.status !== 'PAUSED')
+    ) {
+      return null;
+    }
+
+    const now = await getDbNow(tx);
+    if (session.hostVoteEndsAt.getTime() > now.getTime() + 50) {
+      return { rescheduleEndsAt: session.hostVoteEndsAt.getTime() };
+    }
+
+    const nonHostParticipants = room.participants.filter(
+      (p) => p.franchise && p.userId !== room.hostUserId
+    );
+    const nonHostIds = new Set(nonHostParticipants.map((p) => p.userId));
+    const yesCount = (session.hostVoteYesUserIds || []).filter((id) => nonHostIds.has(id)).length;
+    const totalEligible = nonHostParticipants.length;
+    const requiredYes = totalEligible > 0 ? Math.floor(totalEligible / 2) + 1 : 1;
+
+    const targetParticipant = nonHostParticipants.find(
+      (p) => p.userId === session.hostVoteTargetUserId
+    );
+
+    await clearHostVoteTx(tx, room.id);
+    await tx.auctionSession.update({
+      where: { id: session.id },
+      data: { version: { increment: 1 } },
+    });
+
+    if (targetParticipant && totalEligible > 0 && yesCount >= requiredYes) {
+      await tx.room.update({
+        where: { id: room.id },
+        data: { hostUserId: targetParticipant.userId },
+      });
+      await addAuctionEvent(
+        tx,
+        session.id,
+        `30s elapsed — Host transferred to @${targetParticipant.user.username} (${yesCount}/${totalEligible} YES)`
+      );
+      return {
+        roomId: room.id,
+        roomCode: room.roomCode,
+        approved: true,
+        newHost: {
+          userId: targetParticipant.userId,
+          username: targetParticipant.user.username,
+        },
+      };
+    }
+
+    await addAuctionEvent(
+      tx,
+      session.id,
+      `30s elapsed — Host stays (${yesCount}/${totalEligible} YES)`
+    );
+    return {
+      roomId: room.id,
+      roomCode: room.roomCode,
+      approved: false,
+      reason: 'EXPIRED_NO_MAJORITY',
+    };
+  });
+
+  if (!outcome) return null;
+  if (outcome.rescheduleEndsAt) {
+    scheduleHostVoteResolution(roomId, outcome.rescheduleEndsAt);
+    return null;
+  }
+
+  if (outcome.approved && outcome.newHost) {
+    emitToRoom(outcome.roomId, 'room:hostTransferred', {
+      roomCode: outcome.roomCode,
+      newHostUserId: outcome.newHost.userId,
+      newHostUsername: outcome.newHost.username,
+      reason: 'MAJORITY_VOTE',
+    });
+    broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:hostTransferVoteResult', {
+      approved: true,
+      newHostUsername: outcome.newHost.username,
+    });
+  } else {
+    broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:hostTransferVoteResult', {
+      approved: false,
+      reason: outcome.reason || 'EXPIRED',
+    });
+  }
+  return outcome;
+}
+
 export async function initiateHostTransferVote(userId, rawIdentifier) {
   const outcome = await prisma.$transaction(async (tx) => {
     const roomRef = await findRoomForAuction(tx, rawIdentifier);
@@ -2165,44 +2311,18 @@ export async function initiateHostTransferVote(userId, rawIdentifier) {
     }
 
     const target = candidates[0];
-    const totalEligible = room.participants.filter((p) => p.franchise).length;
-    const requiredYes = Math.floor(totalEligible / 2) + 1;
-    const yesUsers = [userId];
     const cooldownUntil = new Date(now.getTime() + HOST_VOTE_COOLDOWN_MS);
-
-    if (yesUsers.length >= requiredYes) {
-      await clearHostVoteTx(tx, room.id);
-      await tx.auctionSession.update({
-        where: { id: session.id },
-        data: { hostVoteCooldownUntil: cooldownUntil, version: { increment: 1 } },
-      });
-      await tx.room.update({
-        where: { id: room.id },
-        data: { hostUserId: target.userId },
-      });
-      await addAuctionEvent(
-        tx,
-        session.id,
-        `Host transferred to @${target.user.username} by majority vote`
-      );
-      const state = await buildSerializedState(tx, room.id, userId);
-      return {
-        roomId: room.id,
-        roomCode: room.roomCode,
-        transferred: true,
-        newHost: { userId: target.userId, username: target.user.username },
-        state,
-      };
-    }
-
     const endsAt = new Date(now.getTime() + HOST_VOTE_DURATION_MS);
+
+    // ALWAYS wait the full 30 seconds so the host has a chance to click "I'm Here"
+    // and all non-host owners can cast YES / NO votes before deciding.
     await tx.auctionSession.update({
       where: { id: session.id },
       data: {
         hostVoteEndsAt: endsAt,
         hostVoteInitiatedBy: userId,
         hostVoteTargetUserId: target.userId,
-        hostVoteYesUserIds: yesUsers,
+        hostVoteYesUserIds: [userId],
         hostVoteNoUserIds: [],
         hostVoteCooldownUntil: cooldownUntil,
         version: { increment: 1 },
@@ -2212,21 +2332,52 @@ export async function initiateHostTransferVote(userId, rawIdentifier) {
     await addAuctionEvent(
       tx,
       session.id,
-      `Host transfer vote started (30s) — target: @${target.user.username}`
+      `Host transfer vote started (30s) — target: @${target.user.username}. Host can click "I'm Here" to cancel.`
     );
     const state = await buildSerializedState(tx, room.id, userId);
-    return { roomId: room.id, roomCode: room.roomCode, transferred: false, endsAt, state };
+    return { roomId: room.id, roomCode: room.roomCode, endsAt, state };
   });
 
-  if (outcome.transferred && outcome.newHost) {
-    emitToRoom(outcome.roomId, 'room:hostTransferred', {
-      roomCode: outcome.roomCode,
-      newHostUserId: outcome.newHost.userId,
-      newHostUsername: outcome.newHost.username,
-      reason: 'MAJORITY_VOTE',
-    });
+  if (outcome.endsAt) {
+    scheduleHostVoteResolution(outcome.roomId, outcome.endsAt.getTime());
   }
   broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:hostTransferVoteUpdated', {});
+  return outcome.state;
+}
+
+export async function confirmHostHere(hostUserId, rawIdentifier) {
+  const outcome = await prisma.$transaction(async (tx) => {
+    const roomRef = await findRoomForAuction(tx, rawIdentifier);
+    await acquireAuctionLock(tx, roomRef.id);
+
+    const room = await findRoomForAuction(tx, roomRef.id);
+    ensureHost(room, hostUserId);
+
+    const session = room.auctionSession;
+    if (!session || !session.hostVoteEndsAt) {
+      throw new AppError(409, 'There is no active host transfer vote.', 'NO_ACTIVE_HOST_VOTE');
+    }
+
+    await clearHostVoteTx(tx, room.id);
+    await tx.auctionSession.update({
+      where: { id: session.id },
+      data: { version: { increment: 1 } },
+    });
+    await addAuctionEvent(
+      tx,
+      session.id,
+      `Host @${room.host.username} confirmed "I'm Here" — host transfer vote cancelled`
+    );
+
+    const state = await buildSerializedState(tx, room.id, hostUserId);
+    return { roomId: room.id, roomCode: room.roomCode, state };
+  });
+
+  clearHostVoteTimer(outcome.roomId);
+  broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:hostTransferVoteResult', {
+    approved: false,
+    reason: 'HOST_HERE',
+  });
   return outcome.state;
 }
 
@@ -2237,6 +2388,14 @@ export async function castHostTransferVote(userId, rawIdentifier, approve) {
 
     const room = await findRoomForAuction(tx, roomRef.id);
     ensureActiveMember(room, userId);
+
+    if (room.hostUserId === userId) {
+      throw new AppError(
+        403,
+        'As the current host, click "I\'m Here" to cancel the transfer vote.',
+        'HOST_USE_IM_HERE'
+      );
+    }
 
     const session = room.auctionSession;
     if (!session || (room.status !== 'LIVE' && room.status !== 'PAUSED')) {
@@ -2252,13 +2411,16 @@ export async function castHostTransferVote(userId, rawIdentifier, approve) {
       throw new AppError(409, 'There is no active host transfer vote.', 'NO_ACTIVE_HOST_VOTE');
     }
 
-    const activeParticipants = room.participants.filter((p) => p.franchise);
-    const activeUserIds = new Set(activeParticipants.map((p) => p.userId));
+    const nonHostUserIds = new Set(
+      room.participants
+        .filter((p) => p.franchise && p.userId !== room.hostUserId)
+        .map((p) => p.userId)
+    );
     const yesSet = new Set(
-      (session.hostVoteYesUserIds || []).filter((id) => activeUserIds.has(id))
+      (session.hostVoteYesUserIds || []).filter((id) => nonHostUserIds.has(id))
     );
     const noSet = new Set(
-      (session.hostVoteNoUserIds || []).filter((id) => activeUserIds.has(id))
+      (session.hostVoteNoUserIds || []).filter((id) => nonHostUserIds.has(id))
     );
 
     if (approve) {
@@ -2269,58 +2431,7 @@ export async function castHostTransferVote(userId, rawIdentifier, approve) {
       noSet.add(userId);
     }
 
-    const totalEligible = activeUserIds.size;
-    const requiredYes = Math.floor(totalEligible / 2) + 1;
-    const maxPossibleYes = totalEligible - noSet.size;
-    const targetParticipant = activeParticipants.find(
-      (p) => p.userId === session.hostVoteTargetUserId
-    );
-
-    if (!targetParticipant) {
-      await clearHostVoteTx(tx, room.id);
-      const state = await buildSerializedState(tx, room.id, userId);
-      return { roomId: room.id, roomCode: room.roomCode, result: 'REJECTED', state };
-    }
-
-    if (yesSet.size >= requiredYes) {
-      await clearHostVoteTx(tx, room.id);
-      await tx.room.update({
-        where: { id: room.id },
-        data: { hostUserId: targetParticipant.userId },
-      });
-      await tx.auctionSession.update({
-        where: { id: session.id },
-        data: { version: { increment: 1 } },
-      });
-      await addAuctionEvent(
-        tx,
-        session.id,
-        `Host transferred to @${targetParticipant.user.username} by majority vote`
-      );
-      const state = await buildSerializedState(tx, room.id, userId);
-      return {
-        roomId: room.id,
-        roomCode: room.roomCode,
-        result: 'TRANSFERRED',
-        newHost: {
-          userId: targetParticipant.userId,
-          username: targetParticipant.user.username,
-        },
-        state,
-      };
-    }
-
-    if (maxPossibleYes < requiredYes) {
-      await clearHostVoteTx(tx, room.id);
-      await tx.auctionSession.update({
-        where: { id: session.id },
-        data: { version: { increment: 1 } },
-      });
-      await addAuctionEvent(tx, session.id, 'Host transfer vote rejected — current host stays');
-      const state = await buildSerializedState(tx, room.id, userId);
-      return { roomId: room.id, roomCode: room.roomCode, result: 'REJECTED', state };
-    }
-
+    // Record vote only — decision is made strictly when the 30-second timer finishes!
     await tx.auctionSession.update({
       where: { id: session.id },
       data: {
@@ -2330,28 +2441,10 @@ export async function castHostTransferVote(userId, rawIdentifier, approve) {
       },
     });
     const state = await buildSerializedState(tx, room.id, userId);
-    return { roomId: room.id, roomCode: room.roomCode, result: 'PENDING', state };
+    return { roomId: room.id, roomCode: room.roomCode, state };
   });
 
-  if (outcome.result === 'TRANSFERRED' && outcome.newHost) {
-    emitToRoom(outcome.roomId, 'room:hostTransferred', {
-      roomCode: outcome.roomCode,
-      newHostUserId: outcome.newHost.userId,
-      newHostUsername: outcome.newHost.username,
-      reason: 'MAJORITY_VOTE',
-    });
-    broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:hostTransferVoteResult', {
-      approved: true,
-      newHostUsername: outcome.newHost.username,
-    });
-  } else if (outcome.result === 'REJECTED') {
-    broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:hostTransferVoteResult', {
-      approved: false,
-      reason: 'MAJORITY_REJECTED',
-    });
-  } else {
-    broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:hostTransferVoteUpdated', {});
-  }
+  broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:hostTransferVoteUpdated', {});
   return outcome.state;
 }
 
