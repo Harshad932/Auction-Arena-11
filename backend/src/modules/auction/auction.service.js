@@ -65,8 +65,20 @@ function roomLockKey(roomId) {
   return hash.readBigInt64BE(0);
 }
 
-async function acquireAuctionLock(tx, roomId) {
+export async function acquireAuctionLock(tx, roomId) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${roomLockKey(roomId)})`;
+}
+
+export async function clearCloseVoteTx(tx, roomId) {
+  await tx.auctionSession.updateMany({
+    where: { roomId },
+    data: {
+      closeVoteEndsAt: null,
+      closeVoteInitiatedBy: null,
+      closeVoteYesUserIds: [],
+      closeVoteNoUserIds: [],
+    },
+  });
 }
 
 async function lockLotForUpdate(tx, lotId) {
@@ -92,7 +104,6 @@ function areAllActiveTeamsFull(activeParticipants) {
 
 async function completeAuctionTx(tx, session, roomId, now, eventMessage) {
   const xiDeadlineAt = new Date(now.getTime() + PLAYING_XI_DEADLINE_MS);
-  const cleanupAfter = new Date(now.getTime() + ROOM_CLEANUP_GRACE_MS);
 
   await tx.auctionSession.update({
     where: { id: session.id },
@@ -114,18 +125,20 @@ async function completeAuctionTx(tx, session, roomId, now, eventMessage) {
     },
   });
 
+  // Do NOT start the 30-min cleanup timer while players are still selecting XIs / viewing results!
+  // cleanupAfter is only set once the room is CLOSED or all players have left post-auction.
   await tx.room.update({
     where: { id: roomId },
     data: {
       status: 'COMPLETED',
       completedAt: now,
       xiDeadlineAt,
-      cleanupAfter,
+      cleanupAfter: null,
     },
   });
 
   await addAuctionEvent(tx, session.id, eventMessage);
-  return { phase: 'COMPLETED', phaseEndsAt: null, isPaused: false, xiDeadlineAt, cleanupAfter };
+  return { phase: 'COMPLETED', phaseEndsAt: null, isPaused: false, xiDeadlineAt };
 }
 
 function hasAnyEligibleOutbidder(
@@ -1849,8 +1862,9 @@ export async function initiateCloseVote(userId, rawIdentifier) {
     const yesUsers = [userId];
     const requiredYes = Math.floor(totalEligible / 2) + 1;
 
-    // If somehow only 1 active owner remains, close immediately.
+    // If somehow only 1 active owner remains, close immediately and clear close-vote state.
     if (yesUsers.length >= requiredYes) {
+      await clearCloseVoteTx(tx, room.id);
       await tx.roomParticipant.updateMany({
         where: { roomId: room.id, status: { in: ACTIVE_PARTICIPANT_STATUSES } },
         data: { status: 'LEFT', ready: false, leftPostAuctionAt: now },
@@ -2056,10 +2070,16 @@ export async function removeLiveParticipant(hostUserId, rawIdentifier, targetUse
       },
     });
 
-    // If only 1 active player remains during a live auction, immediately close the room!
-    const remainingActive = room.participants.filter((p) => p.userId !== targetUserId);
-    if (remainingActive.length <= 1) {
+    // Re-read remaining active participants after the update inside the lock.
+    const remainingCount = await tx.roomParticipant.count({
+      where: {
+        roomId: room.id,
+        status: { in: ACTIVE_PARTICIPANT_STATUSES },
+      },
+    });
+    if (remainingCount <= 1) {
       const now = new Date();
+      await clearCloseVoteTx(tx, room.id);
       await tx.roomParticipant.updateMany({
         where: { roomId: room.id, status: { in: ACTIVE_PARTICIPANT_STATUSES } },
         data: { status: 'LEFT', ready: false, leftPostAuctionAt: now },

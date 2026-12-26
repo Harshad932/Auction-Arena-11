@@ -15,6 +15,8 @@ import {
 import { isUuid, normalizeRoomIdentifier } from './rooms.validation.js';
 import { clearAuctionTimer } from '../auction/auction.scheduler.js';
 import {
+  acquireAuctionLock,
+  clearCloseVoteTx,
   handleLiveParticipantRemovalTx,
   initializeAuctionSession,
   scheduleFromSession,
@@ -505,7 +507,10 @@ export async function rejectJoinRequest(hostUserId, rawIdentifier, requestId) {
 
 export async function removeParticipant(hostUserId, rawIdentifier, participantUserId) {
   const outcome = await prisma.$transaction(async (tx) => {
-    const room = await findRoomByIdentifier(tx, rawIdentifier);
+    const roomRef = await findRoomByIdentifier(tx, rawIdentifier);
+    await acquireAuctionLock(tx, roomRef.id);
+
+    const room = await findRoomByIdentifier(tx, roomRef.id);
     ensureRoomHost(room, hostUserId);
 
     // Allow host to remove participants during WAITING, READY, LIVE, PAUSED, COMPLETED (Selecting XI / Finalized), and EVALUATING.
@@ -556,11 +561,17 @@ export async function removeParticipant(hostUserId, rawIdentifier, participantUs
       },
     });
 
-    // If only 1 active player remains during a live/paused auction, immediately close the room.
+    // Re-read remaining active count directly from DB inside the lock to avoid concurrent races.
     if (room.status === 'LIVE' || room.status === 'PAUSED') {
-      const remainingActive = room.participants.filter((p) => p.userId !== participantUserId);
-      if (remainingActive.length <= 1) {
+      const remainingCount = await tx.roomParticipant.count({
+        where: {
+          roomId: room.id,
+          status: { in: ACTIVE_PARTICIPANT_STATUSES },
+        },
+      });
+      if (remainingCount <= 1) {
         const now = new Date();
+        await clearCloseVoteTx(tx, room.id);
         await tx.roomParticipant.updateMany({
           where: { roomId: room.id, status: { in: ACTIVE_PARTICIPANT_STATUSES } },
           data: { status: 'LEFT', ready: false, leftPostAuctionAt: now },
@@ -643,6 +654,8 @@ export async function closeRoom(hostUserId, rawIdentifier) {
     }
 
     const now = new Date();
+
+    await clearCloseVoteTx(tx, room.id);
 
     await tx.roomJoinRequest.updateMany({
       where: {
@@ -968,6 +981,7 @@ export async function deleteAuctionRoom(hostUserId, rawIdentifier) {
     }
 
     const now = new Date();
+    await clearCloseVoteTx(tx, room.id);
     await tx.roomParticipant.updateMany({
       where: { roomId: room.id, status: { in: ACTIVE_PARTICIPANT_STATUSES } },
       data: { status: 'LEFT', ready: false, leftPostAuctionAt: now },
@@ -995,7 +1009,10 @@ export async function deleteAuctionRoom(hostUserId, rawIdentifier) {
 
 export async function leaveRoom(userId, rawIdentifier) {
   const result = await prisma.$transaction(async (tx) => {
-    const room = await findRoomByIdentifier(tx, rawIdentifier);
+    const roomRef = await findRoomByIdentifier(tx, rawIdentifier);
+    await acquireAuctionLock(tx, roomRef.id);
+
+    const room = await findRoomByIdentifier(tx, roomRef.id);
 
     // In lobby (WAITING/READY), host must use Close Room.
     // During LIVE/PAUSED, host CAN leave -> host role transfers automatically!
@@ -1042,9 +1059,18 @@ export async function leaveRoom(userId, rawIdentifier) {
       },
     });
 
-    const remainingActive = room.participants
-      .filter((p) => p.userId !== userId && ACTIVE_PARTICIPANT_STATUSES.includes(p.status))
-      .sort((a, b) => a.joinOrder - b.joinOrder);
+    // Re-read remaining active participants directly from DB inside the lock to avoid concurrent double-leave races.
+    const remainingActive = await tx.roomParticipant.findMany({
+      where: {
+        roomId: room.id,
+        status: { in: ACTIVE_PARTICIPANT_STATUSES },
+        ...(isPostAuction ? { leftPostAuctionAt: null } : {}),
+      },
+      orderBy: { joinOrder: 'asc' },
+      include: {
+        user: { select: { id: true, username: true } },
+      },
+    });
 
     let newHost = null;
     let soloClosed = false;
@@ -1053,6 +1079,7 @@ export async function leaveRoom(userId, rawIdentifier) {
     if (isLiveOrPaused) {
       // Only 1 player left during a live/paused auction -> immediately close the room!
       if (remainingActive.length <= 1) {
+        await clearCloseVoteTx(tx, room.id);
         await tx.roomParticipant.updateMany({
           where: { roomId: room.id, status: { in: ACTIVE_PARTICIPANT_STATUSES } },
           data: { status: 'LEFT', ready: false, leftPostAuctionAt: now },
@@ -1090,11 +1117,16 @@ export async function leaveRoom(userId, rawIdentifier) {
         }
       }
     } else if (isPostAuction) {
-      // Keep results alive for 30 minutes rather than deleting immediately.
-      if (!room.cleanupAfter || remainingActive.length === 0) {
+      // Only start the 30-minute cleanup timer once ALL players have left to Dashboard.
+      if (remainingActive.length === 0) {
         await tx.room.update({
           where: { id: room.id },
-          data: { cleanupAfter: room.cleanupAfter || new Date(now.getTime() + ROOM_CLEANUP_GRACE_MS) },
+          data: { cleanupAfter: new Date(now.getTime() + ROOM_CLEANUP_GRACE_MS) },
+        });
+      } else if (room.cleanupAfter) {
+        await tx.room.update({
+          where: { id: room.id },
+          data: { cleanupAfter: null },
         });
       }
     }

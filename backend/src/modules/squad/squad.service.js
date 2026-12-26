@@ -77,8 +77,16 @@ function squadLockKey(roomId) {
   return hash.readBigInt64BE(0);
 }
 
-async function acquireSquadLock(tx, roomId) {
+export async function acquireSquadLock(tx, roomId) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${squadLockKey(roomId)})`;
+}
+
+function isActiveSquadParticipant(participant) {
+  return (
+    Boolean(participant) &&
+    ACTIVE_PARTICIPANT_STATUSES.includes(participant.status) &&
+    !participant.leftPostAuctionAt
+  );
 }
 
 function getShortCountry(nationality) {
@@ -222,7 +230,7 @@ async function findRoomForSquad(tx, rawIdentifier) {
 
 function buildSquadStatePayload(room, viewerUserId) {
   const viewerParticipant = room.participants.find(
-    (p) => p.userId === viewerUserId && p.status !== 'REMOVED'
+    (p) => p.userId === viewerUserId && isActiveSquadParticipant(p)
   );
   if (!viewerParticipant) {
     throw new AppError(403, 'You are not a member of this room.', 'NOT_ROOM_MEMBER');
@@ -251,7 +259,7 @@ function buildSquadStatePayload(room, viewerUserId) {
     } else if (isLocked) {
       status = 'LOCKED';
       lockedTeams += 1;
-    } else if (p.xiForfeited) {
+    } else if (p.xiForfeited || !isActiveSquadParticipant(p)) {
       status = 'FORFEITED';
       forfeitedTeams += 1;
     } else {
@@ -362,15 +370,13 @@ function buildSquadStatePayload(room, viewerUserId) {
 export async function enforcePlayingXiDeadlineTx(tx, room, now = new Date()) {
   if (!room || room.status !== 'COMPLETED') return false;
 
-  // Backfill deadline for legacy completed rooms missing xiDeadlineAt
+  // Backfill deadline for legacy completed rooms missing xiDeadlineAt.
+  // Do NOT set cleanupAfter here — 30-minute cleanup starts only when all players exit or the room closes.
   if (!room.xiDeadlineAt) {
     const newDeadline = new Date(now.getTime() + PLAYING_XI_DEADLINE_MS);
     await tx.room.update({
       where: { id: room.id },
-      data: {
-        xiDeadlineAt: newDeadline,
-        cleanupAfter: room.cleanupAfter || new Date(now.getTime() + ROOM_CLEANUP_GRACE_MS),
-      },
+      data: { xiDeadlineAt: newDeadline },
     });
     room.xiDeadlineAt = newDeadline;
     return false;
@@ -460,12 +466,22 @@ export async function enforcePlayingXiDeadlineTx(tx, room, now = new Date()) {
 
 export async function savePlayingXiDraft(userId, rawIdentifier, draft) {
   return prisma.$transaction(async (tx) => {
-    const room = await findRoomForSquad(tx, rawIdentifier);
+    const roomRef = await findRoomForSquad(tx, rawIdentifier);
+    await acquireSquadLock(tx, roomRef.id);
+
+    const room = await findRoomForSquad(tx, roomRef.id);
     if (room.status !== 'COMPLETED') {
       throw new AppError(409, 'Draft can only be saved during Playing XI selection.', 'INVALID_ROOM_STATE');
     }
+
+    const now = new Date();
+    if (room.xiDeadlineAt && now.getTime() >= room.xiDeadlineAt.getTime()) {
+      await enforcePlayingXiDeadlineTx(tx, room, now);
+      return { saved: false, reason: 'DEADLINE_PASSED' };
+    }
+
     const participant = room.participants.find(
-      (p) => p.userId === userId && p.status !== 'REMOVED' && p.status !== 'LEFT' && !p.leftPostAuctionAt
+      (p) => p.userId === userId && isActiveSquadParticipant(p)
     );
     if (!participant || !participant.franchise) {
       throw new AppError(403, 'You do not have an active franchise in this room.', 'NOT_ROOM_MEMBER');
@@ -526,11 +542,31 @@ export async function lockPlayingXi(userId, rawIdentifier, payload) {
       );
     }
 
+    const now = new Date();
+    const deadlinePassed = Boolean(
+      room.xiDeadlineAt && now.getTime() >= room.xiDeadlineAt.getTime()
+    );
+    if (deadlinePassed) {
+      await enforcePlayingXiDeadlineTx(tx, room, now);
+      throw new AppError(
+        409,
+        'The 5-minute Playing XI selection deadline has passed.',
+        'XI_DEADLINE_PASSED'
+      );
+    }
+
     const participant = room.participants.find(
-      (p) => p.userId === userId && p.status !== 'REMOVED'
+      (p) => p.userId === userId && isActiveSquadParticipant(p)
     );
     if (!participant || !participant.franchise) {
       throw new AppError(403, 'You do not have an active franchise in this room.', 'NOT_ROOM_MEMBER');
+    }
+    if (participant.xiForfeited) {
+      throw new AppError(
+        409,
+        'Your Playing XI deadline expired and your franchise was forfeited.',
+        'XI_FORFEITED'
+      );
     }
 
     const franchise = participant.franchise;
@@ -726,13 +762,19 @@ export async function leavePostAuctionRoom(userId, rawIdentifier) {
       },
     });
 
-    const cleanupAfter =
-      room.cleanupAfter || new Date(Date.now() + ROOM_CLEANUP_GRACE_MS);
-
-    if (!room.cleanupAfter || remainingActive === 0) {
+    // Only start the 30-minute cleanup timer once ALL participants have left to Dashboard.
+    let cleanupAfter = null;
+    if (remainingActive === 0) {
+      cleanupAfter = new Date(Date.now() + ROOM_CLEANUP_GRACE_MS);
       await tx.room.update({
         where: { id: room.id },
         data: { cleanupAfter },
+      });
+    } else if (room.cleanupAfter) {
+      // Someone is still active in the room — cancel any premature cleanup deadline.
+      await tx.room.update({
+        where: { id: room.id },
+        data: { cleanupAfter: null },
       });
     }
 
@@ -740,7 +782,7 @@ export async function leavePostAuctionRoom(userId, rawIdentifier) {
       roomId: room.id,
       roomCode: room.roomCode,
       deleted: false,
-      scheduledCleanupAt: cleanupAfter.getTime(),
+      scheduledCleanupAt: cleanupAfter ? cleanupAfter.getTime() : null,
       remainingActive,
     };
   });

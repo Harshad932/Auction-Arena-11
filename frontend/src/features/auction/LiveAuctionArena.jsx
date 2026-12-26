@@ -56,6 +56,7 @@ export default function LiveAuctionArena({
   const [offset, setOffset] = useState(0);
   const [seconds, setSeconds] = useState(15);
   const [voteSeconds, setVoteSeconds] = useState(0);
+  const [voteError, setVoteError] = useState('');
 
   const serverOffsetRef = useRef(0);
   const prevBidRef = useRef({ lotId: null, bidCount: 0 });
@@ -106,6 +107,7 @@ export default function LiveAuctionArena({
     const cv = session?.closeVote;
     if (!cv?.active || !cv.endsAt) {
       setVoteSeconds(0);
+      setVoteError('');
       return undefined;
     }
     const update = () => {
@@ -335,6 +337,15 @@ export default function LiveAuctionArena({
       await onResume();
     } catch (err) {
       setActionError(err?.data?.message || 'Unable to resume auction.');
+    }
+  };
+
+  const handleCastCloseVoteClick = async (approve) => {
+    setVoteError('');
+    try {
+      await onCastCloseVote?.(approve);
+    } catch (err) {
+      setVoteError(err?.data?.message || 'Vote could not be recorded. It may have expired.');
     }
   };
 
@@ -874,12 +885,13 @@ export default function LiveAuctionArena({
               <p style={{ fontSize: 13.5, marginBottom: 10 }}>
                 {`${session.closeVote.yesCount}/${session.closeVote.totalEligible} owners voted YES (need ${session.closeVote.requiredYesCount} for majority).`}
               </p>
+              {voteError ? <p className="bx-err">{voteError}</p> : null}
               <div className="bx-row">
                 <button
                   type="button"
                   className="bx-btn"
                   disabled={Boolean(busyAction) || session.closeVote.myVote === 'NO'}
-                  onClick={() => onCastCloseVote?.(false)}
+                  onClick={() => handleCastCloseVoteClick(false)}
                 >
                   {session.closeVote.myVote === 'NO' ? 'Voted NO ✓' : 'Keep Playing (NO)'}
                 </button>
@@ -887,7 +899,7 @@ export default function LiveAuctionArena({
                   type="button"
                   className="bx-btn danger"
                   disabled={Boolean(busyAction) || session.closeVote.myVote === 'YES'}
-                  onClick={() => onCastCloseVote?.(true)}
+                  onClick={() => handleCastCloseVoteClick(true)}
                 >
                   {session.closeVote.myVote === 'YES' ? 'Voted YES ✓' : 'Close Room (YES)'}
                 </button>
