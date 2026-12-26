@@ -19,7 +19,7 @@ export default function HostControlsDrawer({
   return (
     <aside className="sq hp" aria-label="Host controls">
       <header className="sq-head">
-        <span className="sq-crest font-display">★</span>
+        <span className="sq-crest font-display">♛</span>
         <div>
           <h2 className="font-display">Host Controls</h2>
           <small>{`@${hostHandle} • Room #${roomLabel}`}</small>
@@ -101,51 +101,60 @@ export default function HostControlsDrawer({
             className={`hp-row ${f.isDoneWithCategory ? 'done' : ''}`}
             style={{ '--team': f.teamColour }}
           >
-            <i className="hp-badge font-display">{f.abbreviation}</i>
-            <span>
-              <strong className="font-display">{f.teamName}</strong>
-              <small>{`@${f.username}${f.isHost ? ' • You' : ''}`}</small>
-            </span>
-            <em>{f.isDoneWithCategory ? '⏭ Skip' : ''}</em>
-            {f.isHost ? (
-              <b />
-            ) : (
-              <>
-                <button
-                  type="button"
-                  title={`Make ${f.teamName} Host`}
-                  aria-label={`Transfer host to ${f.teamName}`}
-                  disabled={Boolean(busyAction)}
-                  onClick={() =>
-                    askHost({
-                      type: 'transferHost',
-                      userId: f.userId,
-                      text: `Transfer Host controls to ${f.teamName} (@${f.username})? You will remain in the auction as a normal owner.`,
-                      yes: 'Make Host',
-                    })
-                  }
-                  style={{ color: '#fbbf24', marginRight: 2 }}
-                >
-                  ★
-                </button>
-                <button
-                  type="button"
-                  title="Remove participant"
-                  aria-label={`Remove ${f.teamName}`}
-                  disabled={Boolean(busyAction)}
-                  onClick={() =>
-                    askHost({
-                      type: 'remove',
-                      userId: f.userId,
-                      text: `Remove ${f.teamName} (@${f.username}) from the room?${f.isLeading ? ' Their highest bid will remain standing unless outbid.' : ''}`,
-                      yes: 'Remove',
-                    })
-                  }
-                >
-                  ✕
-                </button>
-              </>
-            )}
+            <div className="hp-row-top">
+              <i className="hp-badge font-display">{f.abbreviation}</i>
+              <div className="hp-row-info">
+                <strong className="font-display" title={f.teamName}>
+                  {f.teamName}
+                </strong>
+                <small title={`@${f.username}`}>
+                  {`@${f.username}${f.isHost ? ' • You' : ''}`}
+                </small>
+              </div>
+              {f.isDoneWithCategory ? <em className="hp-skip-tag">⏭ Skip</em> : null}
+            </div>
+            <div className="hp-row-actions">
+              {f.isHost ? (
+                <span className="hp-host-tag">♛ Current Host</span>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="hp-make-host"
+                    title={`Transfer host controls to ${f.teamName}`}
+                    aria-label={`Transfer host to ${f.teamName}`}
+                    disabled={Boolean(busyAction)}
+                    onClick={() =>
+                      askHost({
+                        type: 'transferHost',
+                        userId: f.userId,
+                        text: `Transfer Host controls to ${f.teamName} (@${f.username})? You will remain in the auction as a normal owner.`,
+                        yes: 'Make Host',
+                      })
+                    }
+                  >
+                    ♛ Make Host
+                  </button>
+                  <button
+                    type="button"
+                    className="hp-remove-btn"
+                    title={`Remove ${f.teamName}`}
+                    aria-label={`Remove ${f.teamName}`}
+                    disabled={Boolean(busyAction)}
+                    onClick={() =>
+                      askHost({
+                        type: 'remove',
+                        userId: f.userId,
+                        text: `Remove ${f.teamName} (@${f.username}) from the room?${f.isLeading ? ' Their highest bid will remain standing unless outbid.' : ''}`,
+                        yes: 'Remove',
+                      })
+                    }
+                  >
+                    ✕
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         ))}
       </div>

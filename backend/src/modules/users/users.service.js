@@ -14,7 +14,8 @@ export async function getUserProfile(userId) {
     where: { id: userId },
     select: {
       id: true,
-      fullName: true,
+      firstName: true,
+      lastName: true,
       username: true,
       email: true,
       accountStatus: true,
@@ -35,7 +36,10 @@ export async function getUserProfile(userId) {
     );
   }
 
-  return user;
+  return {
+    ...user,
+    fullName: [user.firstName, user.lastName].filter(Boolean).join(' ').trim() || null,
+  };
 }
 
 export async function changeUserPassword(userId, { currentPassword, newPassword }) {
@@ -45,7 +49,8 @@ export async function changeUserPassword(userId, { currentPassword, newPassword 
     where: { id: userId },
     select: {
       id: true,
-      fullName: true,
+      firstName: true,
+      lastName: true,
       username: true,
       email: true,
       passwordHash: true,

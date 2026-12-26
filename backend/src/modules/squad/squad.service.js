@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { prisma } from '../../config/prisma.js';
 import { emitToRoom } from '../../sockets/index.js';
 import { AppError } from '../../utils/AppError.js';
+import { formatUserFullName } from '../../utils/userName.js';
 import { clearAuctionTimer } from '../auction/auction.scheduler.js';
 import {
   BATTING_STYLE_LABELS,
@@ -194,11 +195,11 @@ async function findRoomForSquad(tx, rawIdentifier) {
   const room = await tx.room.findFirst({
     where,
     include: {
-      host: { select: { id: true, username: true, fullName: true } },
+      host: { select: { id: true, username: true, firstName: true, lastName: true } },
       participants: {
         orderBy: { joinOrder: 'asc' },
         include: {
-          user: { select: { id: true, username: true, fullName: true } },
+          user: { select: { id: true, username: true, firstName: true, lastName: true } },
           franchise: {
             include: {
               squadPlayers: {
@@ -273,7 +274,7 @@ function buildSquadStatePayload(room, viewerUserId) {
       id: f.id,
       userId: p.userId,
       username: p.user.username,
-      fullName: p.user.fullName || p.user.username,
+      fullName: formatUserFullName(p.user, p.user.username),
       isHost: p.userId === room.hostUserId,
       isYou: p.userId === viewerUserId,
       teamName: f.teamName,

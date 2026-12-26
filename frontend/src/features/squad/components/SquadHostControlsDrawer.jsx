@@ -109,7 +109,7 @@ export default function SquadHostControlsDrawer({
         >
           <header className="flex items-center gap-3 pb-2 border-b border-[#243952]">
             <span className="w-10 h-10 rounded-lg bg-amber-500/20 border border-amber-400/60 text-amber-300 font-extrabold text-[18px] flex items-center justify-center shrink-0">
-              ★
+              ♛
             </span>
             <div className="min-w-0 flex-1">
               <h2 className="text-[16px] font-extrabold uppercase text-white leading-tight">
@@ -163,62 +163,74 @@ export default function SquadHostControlsDrawer({
               return (
                 <div
                   key={f.id}
-                  className="flex items-center gap-2.5 p-2 rounded-lg border"
+                  className="flex flex-col gap-1.5 p-2.5 rounded-lg border min-w-0 overflow-hidden"
                   style={{
                     borderColor: `${f.teamColour}88`,
                     borderLeftWidth: '4px',
                     backgroundColor: `color-mix(in srgb, ${f.teamColour} 14%, #0b1b2b)`,
                   }}
                 >
-                  <span
-                    className="w-8 h-8 rounded font-extrabold text-[11px] flex items-center justify-center shrink-0"
-                    style={{ backgroundColor: f.teamColour, color: '#04101c' }}
-                  >
-                    {f.abbreviation}
-                  </span>
-                  <div className="min-w-0 flex-1 leading-tight">
-                    <div className="text-[12px] font-extrabold text-white truncate uppercase">
-                      {f.teamName}
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className="w-8 h-8 rounded font-extrabold text-[11px] flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: f.teamColour, color: '#04101c' }}
+                    >
+                      {f.abbreviation}
+                    </span>
+                    <div className="min-w-0 flex-1 leading-tight">
+                      <div
+                        className="text-[12.5px] font-extrabold text-white truncate uppercase"
+                        title={f.teamName}
+                      >
+                        {f.teamName}
+                      </div>
+                      <div
+                        className="text-[10.5px] text-slate-300 truncate"
+                        title={`@${f.username}`}
+                      >
+                        {`@${f.username}${f.isHost ? ' • You' : ''}`}
+                      </div>
                     </div>
-                    <div className="text-[10.5px] text-slate-300 truncate">
-                      {`@${f.username}${f.isHost ? ' • Host' : ''}`}
-                    </div>
+                    <span className={`text-[9.5px] font-extrabold uppercase shrink-0 ${badgeColor}`}>
+                      {badgeText}
+                    </span>
                   </div>
-                  <span className={`text-[9.5px] font-extrabold uppercase shrink-0 ${badgeColor}`}>
-                    {badgeText}
-                  </span>
-                  {f.isHost ? (
-                    <span className="w-6 shrink-0" />
-                  ) : (
-                    <div className="flex items-center gap-0.5 shrink-0">
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        title={`Make ${f.teamName} Host`}
-                        aria-label={`Transfer host to ${f.teamName}`}
-                        onClick={() => {
-                          setModalError('');
-                          setConfirmAction({ type: 'transfer', franchise: f });
-                        }}
-                        className="w-6 h-6 rounded-full text-amber-300 hover:bg-amber-500/25 hover:text-amber-200 flex items-center justify-center text-[11px] font-bold cursor-pointer shrink-0"
-                      >
-                        ★
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        title={`Remove ${f.teamName}`}
-                        aria-label={`Remove ${f.teamName}`}
-                        onClick={() => {
-                          setModalError('');
-                          setConfirmAction({ type: 'remove', franchise: f });
-                        }}
-                        className="w-6 h-6 rounded-full text-rose-400 hover:bg-rose-900/50 hover:text-white flex items-center justify-center text-[11px] font-bold cursor-pointer shrink-0"
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  )}
+                  <div className="flex items-center justify-end gap-1.5 pt-1.5 border-t border-white/10">
+                    {f.isHost ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 text-[9.5px] font-extrabold uppercase tracking-wide">
+                        ♛ Current Host
+                      </span>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          title={`Transfer host controls to ${f.teamName}`}
+                          aria-label={`Transfer host to ${f.teamName}`}
+                          onClick={() => {
+                            setModalError('');
+                            setConfirmAction({ type: 'transfer', franchise: f });
+                          }}
+                          className="h-6 px-2.5 rounded-md border border-amber-400/50 bg-amber-500/15 hover:bg-amber-500 text-amber-300 hover:text-[#08101e] flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wide cursor-pointer shrink-0 transition-colors disabled:opacity-45"
+                        >
+                          ♛ Make Host
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          title={`Remove ${f.teamName}`}
+                          aria-label={`Remove ${f.teamName}`}
+                          onClick={() => {
+                            setModalError('');
+                            setConfirmAction({ type: 'remove', franchise: f });
+                          }}
+                          className="w-6 h-6 rounded-md border border-rose-500/40 bg-rose-950/60 text-rose-300 hover:bg-rose-600 hover:text-white flex items-center justify-center text-[11px] font-bold cursor-pointer shrink-0 transition-colors disabled:opacity-45"
+                        >
+                          ✕
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -282,7 +294,7 @@ export default function SquadHostControlsDrawer({
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                disabled={isRemoving || isClosing}
+                disabled={isBusy}
                 onClick={() => {
                   setModalError('');
                   setConfirmAction(null);
@@ -293,15 +305,21 @@ export default function SquadHostControlsDrawer({
               </button>
               <button
                 type="button"
-                disabled={isRemoving || isClosing}
+                disabled={isBusy}
                 onClick={handleConfirm}
-                className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[12px] font-bold uppercase cursor-pointer"
+                className={`px-4 py-2 rounded-lg text-[12px] font-bold uppercase cursor-pointer ${
+                  confirmAction.type === 'transfer'
+                    ? 'bg-amber-500 hover:bg-amber-400 text-[#08101e]'
+                    : 'bg-rose-600 hover:bg-rose-500 text-white'
+                }`}
               >
-                {isRemoving || isClosing
+                {isBusy
                   ? 'Working...'
                   : confirmAction.type === 'close'
                     ? 'Close Room'
-                    : 'Remove'}
+                    : confirmAction.type === 'transfer'
+                      ? 'Make Host'
+                      : 'Remove'}
               </button>
             </div>
           </div>

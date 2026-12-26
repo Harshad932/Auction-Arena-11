@@ -14,16 +14,23 @@ export function validateRegisterInput(body) {
 
   const details = [];
 
-  const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
+  const firstName = typeof body.firstName === 'string' ? body.firstName.trim() : '';
+  const lastName = typeof body.lastName === 'string' ? body.lastName.trim() : '';
   const username = typeof body.username === 'string' ? body.username.trim() : '';
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
   const password = typeof body.password === 'string' ? body.password : '';
   const confirmPassword = typeof body.confirmPassword === 'string' ? body.confirmPassword : '';
 
-  if (!fullName) {
-    details.push({ field: 'fullName', message: 'Please enter your full name.' });
-  } else if (fullName.length > 100) {
-    details.push({ field: 'fullName', message: 'Full name must be 100 characters or fewer.' });
+  if (!firstName) {
+    details.push({ field: 'firstName', message: 'Please enter your first name.' });
+  } else if (firstName.length > 50) {
+    details.push({ field: 'firstName', message: 'First name must be 50 characters or fewer.' });
+  }
+
+  if (!lastName) {
+    details.push({ field: 'lastName', message: 'Please enter your last name.' });
+  } else if (lastName.length > 50) {
+    details.push({ field: 'lastName', message: 'Last name must be 50 characters or fewer.' });
   }
 
   if (!username) {
@@ -68,7 +75,8 @@ export function validateRegisterInput(body) {
   }
 
   return {
-    fullName,
+    firstName,
+    lastName,
     username,
     email,
     password,

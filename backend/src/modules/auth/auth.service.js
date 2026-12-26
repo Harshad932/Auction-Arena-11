@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import { env } from '../../config/env.js';
 import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../utils/AppError.js';
+import { formatUserFullName } from '../../utils/userName.js';
 
 export const BCRYPT_SALT_ROUNDS = 12;
 const DEFAULT_REFRESH_FALLBACK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -52,7 +53,9 @@ export function issueTokenPair(user) {
 export function toSafeUser(user) {
   return {
     id: user.id,
-    fullName: user.fullName,
+    firstName: user.firstName ?? null,
+    lastName: user.lastName ?? null,
+    fullName: formatUserFullName(user, null),
     username: user.username,
     email: user.email,
     accountStatus: user.accountStatus,
@@ -91,7 +94,7 @@ function duplicateAccountError(target) {
   return new AppError(409, message, 'DUPLICATE_ACCOUNT', details);
 }
 
-export async function registerUser({ fullName, username, email, password }) {
+export async function registerUser({ firstName, lastName, username, email, password }) {
   const existingUsers = await prisma.user.findMany({
     where: {
       OR: [
@@ -141,7 +144,8 @@ export async function registerUser({ fullName, username, email, password }) {
   try {
     user = await prisma.user.create({
       data: {
-        fullName,
+        firstName,
+        lastName,
         username,
         email,
         passwordHash,
@@ -149,7 +153,8 @@ export async function registerUser({ fullName, username, email, password }) {
       },
       select: {
         id: true,
-        fullName: true,
+        firstName: true,
+        lastName: true,
         username: true,
         email: true,
         accountStatus: true,
@@ -163,7 +168,7 @@ export async function registerUser({ fullName, username, email, password }) {
     throw error;
   }
 
-  return user;
+  return toSafeUser(user);
 }
 
 export async function loginUser({ identifier, password }) {
@@ -178,7 +183,8 @@ export async function loginUser({ identifier, password }) {
     },
     select: {
       id: true,
-      fullName: true,
+      firstName: true,
+      lastName: true,
       username: true,
       email: true,
       passwordHash: true,
@@ -248,7 +254,8 @@ export async function refreshUserSession(rawRefreshToken) {
       user: {
         select: {
           id: true,
-          fullName: true,
+          firstName: true,
+          lastName: true,
           username: true,
           email: true,
           accountStatus: true,

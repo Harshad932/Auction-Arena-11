@@ -27,7 +27,8 @@ const STRENGTH_LABEL_CLASSES = [
 ];
 
 const INITIAL_FORM = {
-  fullName: '',
+  firstName: '',
+  lastName: '',
   username: '',
   email: '',
   password: '',
@@ -90,14 +91,21 @@ function SignUpPage() {
     if (isSubmitting) return;
 
     const nextErrors = {};
-    const trimmedName = form.fullName.trim();
+    const trimmedFirstName = form.firstName.trim();
+    const trimmedLastName = form.lastName.trim();
     const trimmedUsername = form.username.trim();
     const trimmedEmail = form.email.trim();
 
-    if (!trimmedName) {
-      nextErrors.fullName = 'Please enter your full name.';
-    } else if (trimmedName.length > 100) {
-      nextErrors.fullName = 'Full name must be 100 characters or fewer.';
+    if (!trimmedFirstName) {
+      nextErrors.firstName = 'Please enter your first name.';
+    } else if (trimmedFirstName.length > 50) {
+      nextErrors.firstName = 'First name must be 50 characters or fewer.';
+    }
+
+    if (!trimmedLastName) {
+      nextErrors.lastName = 'Please enter your last name.';
+    } else if (trimmedLastName.length > 50) {
+      nextErrors.lastName = 'Last name must be 50 characters or fewer.';
     }
 
     if (!trimmedUsername || trimmedUsername.length < 3) {
@@ -131,7 +139,8 @@ function SignUpPage() {
 
     try {
       await registerUser({
-        fullName: trimmedName,
+        firstName: trimmedFirstName,
+        lastName: trimmedLastName,
         username: trimmedUsername,
         email: trimmedEmail,
         password: form.password,
@@ -305,39 +314,75 @@ function SignUpPage() {
                     </div>
                   )}
 
-                  {/* 1. Full Name */}
-                  <div className="flex flex-col gap-1">
-                    <label htmlFor="full-name" className="font-body text-[13px] font-semibold leading-[16px] text-on-surface">
-                      Full Name
-                    </label>
-                    <div className="relative flex items-center">
-                      <span
-                        className="material-symbols-outlined text-[18px] text-on-surface-variant absolute left-3 pointer-events-none"
-                        aria-hidden="true"
-                      >
-                        person
-                      </span>
-                      <input
-                        id="full-name"
-                        name="fullName"
-                        type="text"
-                        autoComplete="name"
-                        required
-                        value={form.fullName}
-                        onChange={handleFieldChange('fullName')}
-                        aria-invalid={errors.fullName ? 'true' : 'false'}
-                        aria-describedby={errors.fullName ? 'full-name-error' : undefined}
-                        placeholder="Enter your full name"
-                        className={`arena-input w-full pl-9 pr-3 py-2 rounded-DEFAULT border font-body text-[14px] leading-[20px] ${
-                          errors.fullName ? 'input-error' : ''
-                        }`}
-                      />
+                  {/* 1. First Name & Last Name */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="flex flex-col gap-1">
+                      <label htmlFor="first-name" className="font-body text-[13px] font-semibold leading-[16px] text-on-surface">
+                        First Name
+                      </label>
+                      <div className="relative flex items-center">
+                        <span
+                          className="material-symbols-outlined text-[18px] text-on-surface-variant absolute left-3 pointer-events-none"
+                          aria-hidden="true"
+                        >
+                          person
+                        </span>
+                        <input
+                          id="first-name"
+                          name="firstName"
+                          type="text"
+                          autoComplete="given-name"
+                          required
+                          value={form.firstName}
+                          onChange={handleFieldChange('firstName')}
+                          aria-invalid={errors.firstName ? 'true' : 'false'}
+                          aria-describedby={errors.firstName ? 'first-name-error' : undefined}
+                          placeholder="First name"
+                          className={`arena-input w-full pl-9 pr-3 py-2 rounded-DEFAULT border font-body text-[14px] leading-[20px] ${
+                            errors.firstName ? 'input-error' : ''
+                          }`}
+                        />
+                      </div>
+                      {errors.firstName && (
+                        <p id="first-name-error" className="font-body text-[11px] leading-[14px] text-error">
+                          {errors.firstName}
+                        </p>
+                      )}
                     </div>
-                    {errors.fullName && (
-                      <p id="full-name-error" className="font-body text-[11px] leading-[14px] text-error">
-                        {errors.fullName}
-                      </p>
-                    )}
+
+                    <div className="flex flex-col gap-1">
+                      <label htmlFor="last-name" className="font-body text-[13px] font-semibold leading-[16px] text-on-surface">
+                        Last Name
+                      </label>
+                      <div className="relative flex items-center">
+                        <span
+                          className="material-symbols-outlined text-[18px] text-on-surface-variant absolute left-3 pointer-events-none"
+                          aria-hidden="true"
+                        >
+                          badge
+                        </span>
+                        <input
+                          id="last-name"
+                          name="lastName"
+                          type="text"
+                          autoComplete="family-name"
+                          required
+                          value={form.lastName}
+                          onChange={handleFieldChange('lastName')}
+                          aria-invalid={errors.lastName ? 'true' : 'false'}
+                          aria-describedby={errors.lastName ? 'last-name-error' : undefined}
+                          placeholder="Last name"
+                          className={`arena-input w-full pl-9 pr-3 py-2 rounded-DEFAULT border font-body text-[14px] leading-[20px] ${
+                            errors.lastName ? 'input-error' : ''
+                          }`}
+                        />
+                      </div>
+                      {errors.lastName && (
+                        <p id="last-name-error" className="font-body text-[11px] leading-[14px] text-error">
+                          {errors.lastName}
+                        </p>
+                      )}
+                    </div>
                   </div>
 
                   {/* 2. Username */}

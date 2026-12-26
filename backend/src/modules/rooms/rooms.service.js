@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { prisma } from '../../config/prisma.js';
 import { emitToRoom, emitToUser } from '../../sockets/index.js';
 import { AppError } from '../../utils/AppError.js';
+import { formatUserFullName } from '../../utils/userName.js';
 import {
   ACTIVE_PARTICIPANT_STATUSES,
   ACTIVE_ROOM_STATUSES,
@@ -78,7 +79,7 @@ function serializeRoom(room, viewerUserId) {
       id: participant.id,
       userId: participant.userId,
       username: participant.user?.username || 'player',
-      fullName: participant.user?.fullName || participant.user?.username || 'Player',
+      fullName: formatUserFullName(participant.user, participant.user?.username || 'Player'),
       status: participant.status,
       joinOrder: participant.joinOrder,
       isHost: participant.userId === room.hostUserId,
@@ -95,7 +96,7 @@ function serializeRoom(room, viewerUserId) {
           id: req.id,
           userId: req.userId,
           username: req.user?.username || 'player',
-          fullName: req.user?.fullName || req.user?.username || 'Player',
+          fullName: formatUserFullName(req.user, req.user?.username || 'Player'),
           status: req.status,
           requestedAt: req.requestedAt,
         }))
@@ -125,7 +126,8 @@ const ROOM_FULL_INCLUDE = {
     select: {
       id: true,
       username: true,
-      fullName: true,
+      firstName: true,
+      lastName: true,
     },
   },
   participants: {
@@ -138,7 +140,8 @@ const ROOM_FULL_INCLUDE = {
         select: {
           id: true,
           username: true,
-          fullName: true,
+          firstName: true,
+          lastName: true,
         },
       },
       franchise: true,
@@ -154,7 +157,8 @@ const ROOM_FULL_INCLUDE = {
         select: {
           id: true,
           username: true,
-          fullName: true,
+          firstName: true,
+          lastName: true,
         },
       },
     },
@@ -891,7 +895,7 @@ export async function createJoinRequest(userId, { roomCode }) {
       },
       include: {
         user: {
-          select: { id: true, username: true, fullName: true },
+          select: { id: true, username: true, firstName: true, lastName: true },
         },
         room: {
           select: { id: true, roomCode: true, roomName: true, hostUserId: true },
@@ -909,7 +913,7 @@ export async function createJoinRequest(userId, { roomCode }) {
       id: result.id,
       userId: result.userId,
       username: result.user?.username || 'player',
-      fullName: result.user?.fullName || result.user?.username || 'Player',
+      fullName: formatUserFullName(result.user, result.user?.username || 'Player'),
       requestedAt: result.requestedAt,
     },
   });

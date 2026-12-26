@@ -204,14 +204,16 @@ function DashboardPage() {
     };
   }, [accessToken, navigate, refetchCurrentRoom, refetchPendingRequest]);
 
-  const fullName = (profile?.fullName || '').trim();
+  const firstName = (profile?.firstName || '').trim();
+  const lastName = (profile?.lastName || '').trim();
+  const fullName = ([firstName, lastName].filter(Boolean).join(' ') || profile?.fullName || '').trim();
   const username = (profile?.username || '').trim();
   const displayName = fullName || username || 'Player';
   const initials = getInitials(fullName, username);
   const handle = username ? `@${username}` : '—';
   const email = profile?.email || '—';
   const memberSince = formatMemberSince(profile?.createdAt);
-  const greetingName = getGreetingName(fullName, username);
+  const greetingName = getGreetingName(firstName || fullName, username);
 
   const hasActiveRoom = Boolean(activeRoom);
   const roomNav = formatRoomRoute(activeRoom);

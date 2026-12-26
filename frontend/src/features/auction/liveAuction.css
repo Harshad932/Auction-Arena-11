@@ -476,7 +476,7 @@
 .aa-live-auction .bx .mx-hbtn.hp-open{border-color:#e9c36c;color:#ffd36b;background:#2b2414}
 .aa-live-auction .bx .mx-hbtn.hp-open:hover{background:#3a2f16}
 .aa-live-auction .bx:has(.sq.hp) .bx-toasts{left:auto;right:10px;justify-items:end}
-.aa-live-auction .sq.hp{inset:0 auto 0 0;width:min(330px,100%);gap:10px;padding:14px;overflow-x:hidden;border-left:0;border-right:1px solid #53e6ff88;box-shadow:20px 0 50px #000b,2px 0 18px #39d8f555;animation:hp-slide .3s ease-out}
+.aa-live-auction .sq.hp{inset:0 auto 0 0;width:min(350px,100%);gap:10px;padding:14px;overflow-x:hidden;border-left:0;border-right:1px solid #53e6ff88;box-shadow:20px 0 50px #000b,2px 0 18px #39d8f555;animation:hp-slide .3s ease-out}
 .aa-live-auction .hp-switch{display:grid;grid-template-columns:1fr 1fr;border:1px solid #2b5874;border-radius:20px;padding:3px;background:#06101b}
 .aa-live-auction .hp-switch button{height:30px;border-radius:16px;font-size:.76rem;font-weight:700;text-transform:uppercase;cursor:pointer}
 .aa-live-auction .hp-switch button.on{background:#3a2e12;color:#ffd36b;opacity:1}
@@ -487,16 +487,23 @@
 .aa-live-auction .hp-skipbtn{height:30px;padding:0 12px;border:1px solid #e9c36c;border-radius:16px;background:#2b2414;color:#ffd36b;font-size:.72rem;font-weight:700;text-transform:uppercase;cursor:pointer}
 .aa-live-auction .hp-meter{flex:none;height:3px;background:#1d3b52}
 .aa-live-auction .hp-meter u{display:block;height:100%;background:#e9c36c;transition:width .4s;text-decoration:none}
-.aa-live-auction .hp .sq-list{overflow-x:hidden;gap:5px}
-.aa-live-auction .hp-row{flex:none;display:grid;grid-template-columns:32px minmax(0,1fr) auto 24px;align-items:center;gap:9px;padding:5px 8px 5px 5px;border-left:2px solid var(--team);background:#0c2031}
+.aa-live-auction .hp .sq-list{overflow-x:hidden;gap:7px}
+.aa-live-auction .hp-row{flex:none;display:flex;flex-direction:column;gap:6px;padding:7px 9px;border-left:2px solid var(--team);background:#0c2031;min-width:0;overflow:hidden}
 .aa-live-auction .hp-row.done{border-color:#e9c36c;background:linear-gradient(90deg,#3a2e1266,#0c2031)}
-.aa-live-auction .hp-badge{display:grid;place-items:center;width:32px;height:32px;border-radius:6px;background:var(--team);color:#04101c;font-style:normal;font-size:.75rem;font-weight:800}
-.aa-live-auction .hp-row strong{display:block;font-size:.92rem;line-height:1.1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#fff}
-.aa-live-auction .hp .hp-row small{display:block;font-size:.68rem}
-.aa-live-auction .hp-row em{font-style:normal;font-size:.62rem;font-weight:700;text-transform:uppercase;color:#7f9ab0}
-.aa-live-auction .hp-row.done em{color:#ffd36b}
-.aa-live-auction .hp-row button{width:24px;height:24px;border-radius:50%;color:#ff5a63;font-size:.75rem;cursor:pointer}
-.aa-live-auction .hp-row button:hover:enabled{background:#4a1622}
+.aa-live-auction .hp-row-top{display:flex;align-items:center;gap:9px;min-width:0;width:100%}
+.aa-live-auction .hp-badge{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:6px;background:var(--team);color:#04101c;font-style:normal;font-size:.75rem;font-weight:800}
+.aa-live-auction .hp-row-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.aa-live-auction .hp-row strong{display:block;font-size:.94rem;line-height:1.15;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#fff}
+.aa-live-auction .hp .hp-row small{display:block;font-size:.72rem;line-height:1.2;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.aa-live-auction .hp-skip-tag{flex:none;font-style:normal;font-size:.62rem;font-weight:800;text-transform:uppercase;color:#ffd36b;background:#3a2e12;border:1px solid #e9c36c88;border-radius:999px;padding:2px 7px;white-space:nowrap}
+.aa-live-auction .hp-row-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;padding-top:4px;border-top:1px solid #ffffff14}
+.aa-live-auction .hp-host-tag{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:#3a2e12aa;border:1px solid #fbbf2466;color:#ffd36b;font-size:.66rem;font-weight:800;text-transform:uppercase;letter-spacing:.04em}
+.aa-live-auction .hp-make-host{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 9px;border-radius:6px;border:1px solid #fbbf2480;background:#2b2414cc;color:#ffd36b;font-size:.68rem;font-weight:800;text-transform:uppercase;letter-spacing:.03em;white-space:nowrap;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.aa-live-auction .hp-make-host:hover:enabled{background:#f59e0b;border-color:#fbbf24;color:#08101e}
+.aa-live-auction .hp-make-host:disabled{opacity:.45;cursor:not-allowed}
+.aa-live-auction .hp-remove-btn{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;border:1px solid #ff5a6355;background:#2c111999;color:#ff5a63;font-size:.75rem;font-weight:700;cursor:pointer;flex:none;transition:background .15s,color .15s}
+.aa-live-auction .hp-remove-btn:hover:enabled{background:#b6303c;color:#fff}
+.aa-live-auction .hp-remove-btn:disabled{opacity:.45;cursor:not-allowed}
 .aa-live-auction .hp-end{flex:none;align-self:center;height:30px;padding:0 18px;border:1px solid #b6303c;border-radius:16px;color:#ff5a63;font-size:.72rem;font-weight:700;text-transform:uppercase;cursor:pointer}
 .aa-live-auction .hp-end:hover{background:#4a1622}
 .aa-live-auction .mx-teams>div{position:relative}
@@ -515,4 +522,4 @@
 
 /* franchise colour hint on host panel rows, like the footer cards */
 .aa-live-auction .sq.hp .hp-row,.aa-live-auction .sq.hp .hp-row.done{border:1px solid color-mix(in srgb,var(--team) 65%,transparent);border-left-width:4px;border-radius:8px;background:color-mix(in srgb,var(--team) 16%,#0b1b2b)}
-.aa-live-auction .sq.hp .hp-row small{font-size:.86rem;font-weight:600;color:#e3eef8}
+.aa-live-auction .sq.hp .hp-row small{font-size:.76rem;font-weight:600;color:#cbd5e1}
