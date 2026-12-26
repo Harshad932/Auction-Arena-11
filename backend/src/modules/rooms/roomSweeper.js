@@ -3,7 +3,9 @@ import { emitToRoom } from '../../sockets/index.js';
 import { clearAuctionTimer } from '../auction/auction.scheduler.js';
 import {
   acquireAuctionLock,
+  advanceRoomPhase,
   clearCloseVoteTx,
+  clearHostVoteTimer,
   resolveHostTransferVote,
 } from '../auction/auction.service.js';
 import { acquireSquadLock, enforcePlayingXiDeadlineTx } from '../squad/squad.service.js';
@@ -236,6 +238,27 @@ export async function runRoomSweep() {
       }
     }
 
+    // 4d) Recover overdue unpaused live auction sessions (e.g., if a timer failed or restarted mid-lot).
+    const overdueCutoff = new Date(now.getTime() - 2000);
+    const overdueSessions = await prisma.auctionSession.findMany({
+      where: {
+        isPaused: false,
+        phase: { not: 'COMPLETED' },
+        phaseEndsAt: { not: null, lte: overdueCutoff },
+        room: { status: 'LIVE' },
+      },
+      select: { roomId: true, room: { select: { roomCode: true } } },
+      take: 50,
+    });
+    for (const overdue of overdueSessions) {
+      await advanceRoomPhase(overdue.roomId).catch((err) => {
+        console.error(
+          `[room-sweeper] overdue phase advance failed for #${overdue.room.roomCode}:`,
+          err.message
+        );
+      });
+    }
+
     // 5) Sweep abandoned lobby rooms (WAITING/READY untouched > 12h)
     const staleLobbyCutoff = new Date(now.getTime() - STALE_LOBBY_TIMEOUT_MS);
     const staleLobbies = await prisma.room.findMany({
@@ -284,6 +307,7 @@ export async function runRoomSweep() {
       if (!isAbandoned) continue;
 
       clearAuctionTimer(room.id);
+      clearHostVoteTimer(room.id);
       await prisma.$transaction(async (tx) => {
         await acquireAuctionLock(tx, room.id);
         await clearCloseVoteTx(tx, room.id);

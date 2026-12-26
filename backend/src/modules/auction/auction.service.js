@@ -39,6 +39,7 @@ import {
 } from './auction.constants.js';
 import { clearAuctionTimer, scheduleAuctionTimer } from './auction.scheduler.js';
 import { formatUserFullName } from '../../utils/userName.js';
+import { acquireRoomLock } from '../../utils/roomLock.js';
 
 const SESSION_INCLUDE = {
   room: {
@@ -63,13 +64,8 @@ const SESSION_INCLUDE = {
   },
 };
 
-function roomLockKey(roomId) {
-  const hash = crypto.createHash('sha256').update(`auction:${roomId}`).digest();
-  return hash.readBigInt64BE(0);
-}
-
 export async function acquireAuctionLock(tx, roomId) {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${roomLockKey(roomId)})`;
+  await acquireRoomLock(tx, roomId);
 }
 
 export async function clearCloseVoteTx(tx, roomId) {
@@ -2115,7 +2111,7 @@ export async function castCloseVote(userId, rawIdentifier, approve) {
 
 const hostVoteTimers = new Map();
 
-function clearHostVoteTimer(roomId) {
+export function clearHostVoteTimer(roomId) {
   const existing = hostVoteTimers.get(roomId);
   if (existing) {
     clearTimeout(existing);
@@ -2459,6 +2455,13 @@ export async function removeLiveParticipant(hostUserId, rawIdentifier, targetUse
     await acquireAuctionLock(tx, roomRef.id);
 
     const room = await findRoomForAuction(tx, roomRef.id);
+    if (room.status !== 'LIVE' && room.status !== 'PAUSED') {
+      throw new AppError(
+        409,
+        'Participants can only be removed from the auction while it is live or paused.',
+        'INVALID_ROOM_STATE'
+      );
+    }
     ensureHost(room, hostUserId);
 
     const participant = room.participants.find((p) => p.userId === targetUserId);

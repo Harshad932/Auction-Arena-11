@@ -1,3 +1,4 @@
+import { AppError } from '../../utils/AppError.js';
 import { validateUuidParam } from '../rooms/rooms.validation.js';
 import {
   castCloseVote,
@@ -153,7 +154,10 @@ export async function initiateCloseVoteController(req, res, next) {
 
 export async function castCloseVoteController(req, res, next) {
   try {
-    const approve = Boolean(req.body?.approve);
+    if (typeof req.body?.approve !== 'boolean') {
+      throw new AppError(400, 'Vote value "approve" must be a boolean (true or false).', 'VALIDATION_ERROR');
+    }
+    const approve = req.body.approve;
     const state = await castCloseVote(req.user.id, req.params.roomIdentifier, approve);
     res.status(200).json({
       success: true,
@@ -180,7 +184,10 @@ export async function initiateHostTransferVoteController(req, res, next) {
 
 export async function castHostTransferVoteController(req, res, next) {
   try {
-    const approve = Boolean(req.body?.approve);
+    if (typeof req.body?.approve !== 'boolean') {
+      throw new AppError(400, 'Vote value "approve" must be a boolean (true or false).', 'VALIDATION_ERROR');
+    }
+    const approve = req.body.approve;
     const state = await castHostTransferVote(req.user.id, req.params.roomIdentifier, approve);
     res.status(200).json({
       success: true,

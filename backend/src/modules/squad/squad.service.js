@@ -3,6 +3,7 @@ import { prisma } from '../../config/prisma.js';
 import { emitToRoom } from '../../sockets/index.js';
 import { AppError } from '../../utils/AppError.js';
 import { formatUserFullName } from '../../utils/userName.js';
+import { acquireRoomLock } from '../../utils/roomLock.js';
 import { clearAuctionTimer } from '../auction/auction.scheduler.js';
 import {
   BATTING_STYLE_LABELS,
@@ -73,13 +74,8 @@ const COUNTRY_ABBR = {
   'united states': 'USA',
 };
 
-function squadLockKey(roomId) {
-  const hash = crypto.createHash('sha256').update(`squad:${roomId}`).digest();
-  return hash.readBigInt64BE(0);
-}
-
 export async function acquireSquadLock(tx, roomId) {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${squadLockKey(roomId)})`;
+  await acquireRoomLock(tx, roomId);
 }
 
 function isActiveSquadParticipant(participant) {

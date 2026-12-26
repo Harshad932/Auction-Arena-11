@@ -26,12 +26,18 @@ export default function ChangePasswordModal({ isOpen, onClose, onChangePassword 
     if (!isOpen) return undefined;
     setFeedback({ message: '', isError: true });
     const focusTimer = window.setTimeout(() => currentRef.current?.focus(), 0);
+    return () => {
+      window.clearTimeout(focusTimer);
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
     const onKeyDown = (event) => {
       if (event.key === 'Escape' && !isSubmitting) onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      window.clearTimeout(focusTimer);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [isOpen, isSubmitting, onClose]);

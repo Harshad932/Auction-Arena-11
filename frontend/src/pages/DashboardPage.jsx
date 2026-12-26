@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link, useNavigate } from 'react-router-dom';
 import { useLogoutUserMutation } from '../features/auth/authApi';
@@ -237,6 +237,9 @@ function DashboardPage() {
       navigate('/login', { replace: true });
     }
   };
+
+  const closeCreateModal = useCallback(() => setCreateModalOpen(false), []);
+  const closeChangePwModal = useCallback(() => setChangePwModalOpen(false), []);
 
   const handleCreateRoom = async (payload) => {
     const response = await createRoom(payload).unwrap();
@@ -1022,13 +1025,13 @@ function DashboardPage() {
 
       <CreateRoomModal
         isOpen={createModalOpen}
-        onClose={() => setCreateModalOpen(false)}
+        onClose={closeCreateModal}
         onCreateRoom={handleCreateRoom}
       />
 
       <ChangePasswordModal
         isOpen={changePwModalOpen}
-        onClose={() => setChangePwModalOpen(false)}
+        onClose={closeChangePwModal}
         onChangePassword={handleChangePassword}
       />
     </div>

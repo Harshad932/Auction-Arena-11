@@ -19,6 +19,7 @@ import { clearAuctionTimer } from '../auction/auction.scheduler.js';
 import {
   acquireAuctionLock,
   clearCloseVoteTx,
+  clearHostVoteTimer,
   clearHostVoteTx,
   handleLiveParticipantRemovalTx,
   initializeAuctionSession,
@@ -1141,11 +1142,23 @@ export async function leaveRoom(userId, rawIdentifier) {
         soloClosed = true;
       } else {
         // Automatic host transfer if the host left while others continue playing.
+        // Prefer connected (ACTIVE) owners over DISCONNECTED ones, then lowest joinOrder.
         if (room.hostUserId === userId) {
-          const successor = remainingActive[0];
+          const sorted = [...remainingActive].sort((a, b) => {
+            const aConn = a.status === 'ACTIVE' ? 0 : 1;
+            const bConn = b.status === 'ACTIVE' ? 0 : 1;
+            if (aConn !== bConn) return aConn - bConn;
+            return a.joinOrder - b.joinOrder;
+          });
+          const successor = sorted[0];
           await tx.room.update({
             where: { id: room.id },
             data: { hostUserId: successor.userId },
+          });
+          await clearHostVoteTx(tx, room.id);
+          await tx.auctionSession.updateMany({
+            where: { roomId: room.id },
+            data: { version: { increment: 1 } },
           });
           newHost = {
             userId: successor.userId,
@@ -1213,6 +1226,7 @@ export async function leaveRoom(userId, rawIdentifier) {
 
   if (result.soloClosed) {
     clearAuctionTimer(result.id);
+    clearHostVoteTimer(result.id);
     emitToRoom(result.id, 'room:soloClosed', {
       roomCode: result.roomCode,
       roomName: result.roomName,
@@ -1235,6 +1249,7 @@ export async function leaveRoom(userId, rawIdentifier) {
     );
   }
   if (result.newHost) {
+    clearHostVoteTimer(result.id);
     emitToRoom(result.id, 'room:hostTransferred', {
       roomCode: result.roomCode,
       newHostUserId: result.newHost.userId,
@@ -1314,6 +1329,7 @@ export async function transferHost(hostUserId, rawIdentifier, targetUserId) {
     };
   });
 
+  clearHostVoteTimer(outcome.roomId);
   emitToRoom(outcome.roomId, 'room:hostTransferred', {
     roomCode: outcome.roomCode,
     newHostUserId: outcome.newHost.userId,
@@ -1412,6 +1428,7 @@ export async function autoTransferDisconnectedHost(roomId, disconnectedHostUserI
 
   if (!outcome) return null;
 
+  clearHostVoteTimer(outcome.roomId);
   emitToRoom(outcome.roomId, 'room:hostTransferred', {
     roomCode: outcome.roomCode,
     newHostUserId: outcome.newHost.userId,
