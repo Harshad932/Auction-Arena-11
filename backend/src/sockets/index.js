@@ -1,6 +1,6 @@
 import { Server } from 'socket.io';
 import jwt from 'jsonwebtoken';
-import { env } from '../config/env.js';
+import { env, isAllowedOrigin } from '../config/env.js';
 import { prisma } from '../config/prisma.js';
 import {
   ACTIVE_PARTICIPANT_STATUSES,
@@ -54,7 +54,7 @@ export function emitToRoom(roomId, event, payload) {
 export function initSocketServer(httpServer) {
   const io = new Server(httpServer, {
     cors: {
-      origin: env.clientUrl,
+      origin: (origin, callback) => callback(null, isAllowedOrigin(origin)),
       credentials: true,
     },
   });
