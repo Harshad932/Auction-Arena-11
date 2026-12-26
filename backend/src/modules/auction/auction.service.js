@@ -38,6 +38,7 @@ import {
   splitPlayerName,
 } from './auction.constants.js';
 import { clearAuctionTimer, scheduleAuctionTimer } from './auction.scheduler.js';
+import { createNotificationSafe } from '../notifications/notifications.service.js';
 
 const SESSION_INCLUDE = {
   room: {
@@ -1315,6 +1316,12 @@ export async function placeBid(userId, rawIdentifier) {
       phase: autoSold ? autoSold.phase : updatedSession.phase,
       phaseEndsAt: autoSold ? autoSold.phaseEndsAt : updatedSession.phaseEndsAt,
       autoSold,
+      previousHighestBidderUserId:
+        session.highestBidderUserId && session.highestBidderUserId !== userId
+          ? session.highestBidderUserId
+          : null,
+      playerName: lot.player.fullName,
+      newBidCrores: rupeesToCrores(nextBidRupees),
       state,
       bidMeta: {
         franchiseId: franchise.id,
@@ -1326,6 +1333,15 @@ export async function placeBid(userId, rawIdentifier) {
   });
 
   scheduleFromSession(outcome.roomId, outcome.phaseEndsAt, false, outcome.phase);
+  if (outcome.previousHighestBidderUserId) {
+    createNotificationSafe({
+      userId: outcome.previousHighestBidderUserId,
+      type: 'OUTBID',
+      title: `Outbid on ${outcome.playerName} — ₹${outcome.newBidCrores.toFixed(2)} Cr`,
+      message: `${outcome.bidMeta.abbreviation} placed a higher bid in #${outcome.roomCode}.`,
+      roomCode: outcome.roomCode,
+    });
+  }
   if (outcome.autoSold) {
     broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:phaseChanged', {
       phase: outcome.autoSold.phase,

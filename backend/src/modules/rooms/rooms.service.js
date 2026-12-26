@@ -23,6 +23,11 @@ import {
   initializeAuctionSession,
   scheduleFromSession,
 } from '../auction/auction.service.js';
+import {
+  createNotificationSafe,
+  createNotificationsForUsersSafe,
+  markJoinRequestNotificationResolved,
+} from '../notifications/notifications.service.js';
 
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
@@ -326,10 +331,50 @@ export async function getCurrentActiveRoom(userId) {
 
   const room = await prisma.room.findUnique({
     where: { id: membership.roomId },
-    include: ROOM_FULL_INCLUDE,
+    include: {
+      ...ROOM_FULL_INCLUDE,
+      auctionSession: {
+        select: {
+          phase: true,
+          isPaused: true,
+          phaseEndsAt: true,
+          currentBidAmount: true,
+          currentCategory: true,
+          currentLotId: true,
+        },
+      },
+    },
   });
 
-  return room ? serializeRoom(room, userId) : null;
+  if (!room) return null;
+  const serialized = serializeRoom(room, userId);
+
+  // Attach real live auction lot snapshot when the room is LIVE or PAUSED.
+  if (
+    (room.status === 'LIVE' || room.status === 'PAUSED') &&
+    room.auctionSession?.currentLotId
+  ) {
+    const lot = await prisma.auctionLot.findUnique({
+      where: { id: room.auctionSession.currentLotId },
+      include: { player: true },
+    });
+    if (lot?.player) {
+      const bidRupees = room.auctionSession.currentBidAmount ?? lot.basePrice;
+      serialized.liveSnapshot = {
+        phase: room.auctionSession.phase,
+        isPaused: room.auctionSession.isPaused,
+        phaseEndsAt: room.auctionSession.phaseEndsAt
+          ? room.auctionSession.phaseEndsAt.getTime()
+          : null,
+        lotNumber: lot.lotNumber,
+        playerName: lot.player.fullName,
+        photographKey: lot.player.photographKey || null,
+        currentBidCrores: Number(BigInt(bidRupees)) / 10_000_000,
+      };
+    }
+  }
+
+  return serialized;
 }
 
 export async function getRoomByIdentifier(userId, rawIdentifier) {
@@ -452,7 +497,15 @@ export async function acceptJoinRequest(hostUserId, rawIdentifier, requestId) {
       roomName: serialized.roomName,
       roomId: serialized.id,
     });
+    createNotificationSafe({
+      userId: acceptedRequest.userId,
+      type: 'JOIN_ACCEPTED',
+      title: `Approved to join #${serialized.roomCode}`,
+      message: `You were accepted into ${serialized.roomName}. Lock your franchise colour and mark Ready.`,
+      roomCode: serialized.roomCode,
+    });
   }
+  markJoinRequestNotificationResolved(requestId, 'ACCEPTED');
   emitToRoom(serialized.id, 'room:updated', { roomCode: serialized.roomCode });
   return serialized;
 }
@@ -502,7 +555,15 @@ export async function rejectJoinRequest(hostUserId, rawIdentifier, requestId) {
       roomCode: serialized.roomCode,
       roomName: serialized.roomName,
     });
+    createNotificationSafe({
+      userId: rejectedRequest.userId,
+      type: 'JOIN_REJECTED',
+      title: `Request declined for #${serialized.roomCode}`,
+      message: `The host declined your join request for ${serialized.roomName}.`,
+      roomCode: serialized.roomCode,
+    });
   }
+  markJoinRequestNotificationResolved(requestId, 'REJECTED');
   emitToRoom(serialized.id, 'room:updated', { roomCode: serialized.roomCode });
   return serialized;
 }
@@ -627,6 +688,13 @@ export async function removeParticipant(hostUserId, rawIdentifier, participantUs
   emitToUser(participantUserId, 'room:participantRemoved', {
     roomCode: serialized.roomCode,
     roomName: serialized.roomName,
+  });
+  createNotificationSafe({
+    userId: participantUserId,
+    type: 'PARTICIPANT_REMOVED',
+    title: `Removed from #${serialized.roomCode}`,
+    message: `The host removed you from ${serialized.roomName}.`,
+    roomCode: serialized.roomCode,
   });
   emitToRoom(serialized.id, 'room:updated', { roomCode: serialized.roomCode });
   if (outcome.room.status === 'LIVE' || outcome.room.status === 'PAUSED') {
@@ -775,6 +843,15 @@ export async function startAuction(hostUserId, rawIdentifier) {
     countdownSeconds: 3,
     startsAt,
   });
+  createNotificationsForUsersSafe(
+    serialized.participants.map((p) => p.userId),
+    {
+      type: 'AUCTION_STARTED',
+      title: `${serialized.roomName} is LIVE`,
+      message: `Live bidding has started in #${serialized.roomCode}.`,
+      roomCode: serialized.roomCode,
+    }
+  );
   return { ...serialized, countdownSeconds: 3, startsAt };
 }
 
@@ -873,6 +950,18 @@ export async function createJoinRequest(userId, { roomCode }) {
       requestedAt: result.requestedAt,
     },
   });
+  createNotificationSafe({
+    userId: result.room.hostUserId,
+    type: 'JOIN_REQUEST',
+    title: `${result.user?.fullName || result.user?.username || 'A player'} requested to join #${result.room.roomCode}`,
+    message: `@${result.user?.username || 'player'} · Host approval needed for ${result.room.roomName}`,
+    roomCode: result.room.roomCode,
+    actionMeta: {
+      requestId: result.id,
+      requesterUserId: result.userId,
+      requesterUsername: result.user?.username || 'player',
+    },
+  });
   emitToRoom(result.room.id, 'room:updated', { roomCode: result.room.roomCode });
 
   return {
@@ -958,6 +1047,7 @@ export async function cancelJoinRequest(userId, requestId) {
     return request.room;
   });
 
+  markJoinRequestNotificationResolved(requestId, 'CANCELLED');
   emitToRoom(result.id, 'room:updated', { roomCode: result.roomCode });
   return { id: requestId, roomCode: result.roomCode, status: 'CANCELLED' };
 }
@@ -1276,6 +1366,13 @@ export async function transferHost(hostUserId, rawIdentifier, targetUserId) {
     newHostUsername: outcome.newHost.username,
     reason: 'MANUAL',
   });
+  createNotificationSafe({
+    userId: outcome.newHost.userId,
+    type: 'HOST_TRANSFERRED',
+    title: `You are now host of #${outcome.roomCode}`,
+    message: 'The previous host transferred room controls to you.',
+    roomCode: outcome.roomCode,
+  });
   emitToRoom(outcome.roomId, 'room:updated', { roomCode: outcome.roomCode });
   if (outcome.status === 'LIVE' || outcome.status === 'PAUSED') {
     emitToRoom(outcome.roomId, 'auction:updated', { roomCode: outcome.roomCode, timestamp: Date.now() });
@@ -1373,6 +1470,13 @@ export async function autoTransferDisconnectedHost(roomId, disconnectedHostUserI
     newHostUserId: outcome.newHost.userId,
     newHostUsername: outcome.newHost.username,
     reason: 'HOST_DISCONNECTED',
+  });
+  createNotificationSafe({
+    userId: outcome.newHost.userId,
+    type: 'HOST_TRANSFERRED',
+    title: `You are now host of #${outcome.roomCode}`,
+    message: 'The previous host disconnected for 90 seconds, so controls transferred to you.',
+    roomCode: outcome.roomCode,
   });
   emitToRoom(outcome.roomId, 'room:updated', { roomCode: outcome.roomCode });
   if (outcome.status === 'LIVE' || outcome.status === 'PAUSED') {

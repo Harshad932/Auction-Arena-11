@@ -11,6 +11,7 @@ import usersRoutes from './modules/users/users.routes.js';
 import roomsRoutes from './modules/rooms/rooms.routes.js';
 import auctionRoutes from './modules/auction/auction.routes.js';
 import squadRoutes from './modules/squad/squad.routes.js';
+import notificationsRoutes from './modules/notifications/notifications.routes.js';
 
 const app = express();
 
@@ -66,6 +67,7 @@ app.use('/api/v1/users', usersRoutes);
 app.use('/api/v1/rooms', roomsRoutes);
 app.use('/api/v1/auction', auctionRoutes);
 app.use('/api/v1/squad', squadRoutes);
+app.use('/api/v1/notifications', notificationsRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
