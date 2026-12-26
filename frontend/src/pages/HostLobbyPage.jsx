@@ -123,7 +123,7 @@ function HostLobbyPage() {
 
   const refetchRoom = roomCode ? refetchByCode : refetchCurrent;
 
-  const beginStartCountdown = (targetRoomCode, seconds = 3, startsAt = null) => {
+  const beginStartCountdown = (targetRoomCode, seconds = 3, startsAt = null, serverNow = null) => {
     if (isCountingDownRef.current) return;
     isCountingDownRef.current = true;
 
@@ -133,7 +133,15 @@ function HostLobbyPage() {
     const bgImg = new Image();
     bgImg.src = '/images/arena/stadium.webp';
 
-    const targetMs = startsAt && startsAt > Date.now() ? startsAt : Date.now() + seconds * 1000;
+    const maxDurationMs = Math.max(1000, Number(seconds || 3) * 1000);
+    const hasServerClock = Number.isFinite(startsAt) && Number.isFinite(serverNow);
+    const remainingFromClock = hasServerClock
+      ? startsAt - serverNow
+      : Number.isFinite(startsAt) && startsAt > Date.now()
+        ? startsAt - Date.now()
+        : maxDurationMs;
+    const clampedRemainingMs = Math.max(0, Math.min(remainingFromClock, maxDurationMs));
+    const targetMs = Date.now() + clampedRemainingMs;
     const tick = () => {
       const remainingMs = targetMs - Date.now();
       if (remainingMs <= 0) {
@@ -211,7 +219,8 @@ function HostLobbyPage() {
       beginStartCountdown(
         payload?.roomCode || room.roomCode,
         payload?.countdownSeconds || 3,
-        payload?.startsAt || null
+        payload?.startsAt ?? null,
+        payload?.serverNow ?? null
       );
     };
     const handleHostTransferred = (payload) => {
@@ -399,7 +408,8 @@ function HostLobbyPage() {
       beginStartCountdown(
         result?.data?.room?.roomCode || room.roomCode,
         result?.data?.room?.countdownSeconds || 3,
-        result?.data?.room?.startsAt || null
+        result?.data?.room?.startsAt ?? null,
+        result?.data?.room?.serverNow ?? null
       );
     } catch (err) {
       showToast(getApiError(err, 'Unable to start the auction right now.'));

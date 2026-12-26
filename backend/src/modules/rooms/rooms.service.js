@@ -818,13 +818,15 @@ export async function startAuction(hostUserId, rawIdentifier) {
       startedResult.session.phase
     );
   }
+  const serverNow = Date.now();
   emitToRoom(serialized.id, 'room:auctionStarting', {
     roomCode: serialized.roomCode,
     roomName: serialized.roomName,
     countdownSeconds: 3,
     startsAt,
+    serverNow,
   });
-  return { ...serialized, countdownSeconds: 3, startsAt };
+  return { ...serialized, countdownSeconds: 3, startsAt, serverNow };
 }
 
 export async function createJoinRequest(userId, { roomCode }) {
