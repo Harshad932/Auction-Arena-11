@@ -1,26 +1,29 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useDispatch } from 'react-redux';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import OtpCodeInput from '../components/auth/OtpCodeInput';
 import {
-  useForgotPasswordMutation,
   useLoginUserMutation,
+  useRequestForgotPasswordOtpMutation,
+  useResetPasswordWithOtpMutation,
 } from '../features/auth/authApi';
 import { setCredentials } from '../features/auth/authSlice';
 import { useHomepageMotion } from '../hooks/useHomepageMotion';
 
 const REMEMBERED_USER_KEY = 'aa11_remembered_user';
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const USERNAME_REGEX = /^[a-zA-Z0-9_.-]+$/;
 
 function LoginPage() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const location = useLocation();
   const rootRef = useRef(null);
   const [loginUser, { isLoading: isLoggingIn }] = useLoginUserMutation();
-  const [forgotPassword, { isLoading: isResetting }] = useForgotPasswordMutation();
+  const [requestResetOtp, { isLoading: isSendingResetOtp }] = useRequestForgotPasswordOtpMutation();
+  const [resetPasswordWithOtp, { isLoading: isResetting }] = useResetPasswordWithOtpMutation();
 
   const [view, setView] = useState('login');
   const [identifier, setIdentifier] = useState(() => {
+    if (location.state?.identifier) return location.state.identifier;
     try {
       return window.localStorage.getItem(REMEMBERED_USER_KEY) ?? '';
     } catch {
@@ -37,15 +40,28 @@ function LoginPage() {
   });
   const [showPassword, setShowPassword] = useState(false);
   const [alert, setAlert] = useState('');
-  const [successMessage, setSuccessMessage] = useState('');
+  const [successMessage, setSuccessMessage] = useState(() => location.state?.message || '');
 
-  const [resetEmail, setResetEmail] = useState('');
-  const [resetUsername, setResetUsername] = useState('');
+  // Single-field Forgot Password + 6-digit OTP state
+  const [resetStep, setResetStep] = useState('request'); // 'request' | 'verify'
+  const [resetIdentifier, setResetIdentifier] = useState('');
+  const [resetMaskedEmail, setResetMaskedEmail] = useState('');
+  const [resetOtp, setResetOtp] = useState('');
   const [resetNewPassword, setResetNewPassword] = useState('');
   const [resetConfirmPassword, setResetConfirmPassword] = useState('');
+  const [resetResendCooldown, setResetResendCooldown] = useState(0);
+  const [resetInfo, setResetInfo] = useState('');
   const [resetError, setResetError] = useState('');
   const [showResetNewPassword, setShowResetNewPassword] = useState(false);
   const [showResetConfirmPassword, setShowResetConfirmPassword] = useState(false);
+
+  useEffect(() => {
+    if (resetResendCooldown <= 0) return undefined;
+    const timer = window.setInterval(() => {
+      setResetResendCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resetResendCooldown]);
 
   useHomepageMotion(rootRef);
 
@@ -113,23 +129,49 @@ function LoginPage() {
     }
   };
 
+  const handleRequestResetOtp = async (event) => {
+    event?.preventDefault?.();
+    if (isSendingResetOtp || isResetting) return;
+
+    const cleanIdentifier = resetIdentifier.trim();
+    if (!cleanIdentifier) {
+      setResetError('Please enter your registered email address or username.');
+      return;
+    }
+
+    setResetError('');
+    setResetInfo('');
+    try {
+      const response = await requestResetOtp({ identifier: cleanIdentifier }).unwrap();
+      setResetMaskedEmail(response?.data?.maskedEmail || 'your email');
+      setResetResendCooldown(response?.data?.resendAfterSeconds ?? 60);
+      setResetOtp('');
+      setResetInfo(
+        response?.message || `We sent a 6-digit verification code to ${response?.data?.maskedEmail || 'your email'}.`
+      );
+      setResetStep('verify');
+    } catch (err) {
+      if (err?.status === 'FETCH_ERROR' || err?.status === 'TIMEOUT_ERROR') {
+        setResetError('Unable to connect to the server. Please make sure the backend is running.');
+        return;
+      }
+      setResetError(
+        err?.data?.message || 'Unable to send verification code. Please check your email or username.'
+      );
+    }
+  };
+
   const handleReset = async (event) => {
     event.preventDefault();
-    if (isResetting) return;
+    if (isResetting || isSendingResetOtp) return;
 
-    const trimmedEmail = resetEmail.trim();
-    const trimmedUsername = resetUsername.trim();
-
-    if (!EMAIL_REGEX.test(trimmedEmail)) {
-      setResetError('Enter a valid email address.');
+    const cleanIdentifier = resetIdentifier.trim();
+    if (!cleanIdentifier) {
+      setResetError('Please enter your registered email address or username.');
       return;
     }
-    if (!trimmedUsername || trimmedUsername.length < 3 || trimmedUsername.length > 30) {
-      setResetError('Enter your registered username (3–30 characters).');
-      return;
-    }
-    if (!USERNAME_REGEX.test(trimmedUsername)) {
-      setResetError('Username may only contain letters, numbers, dots, underscores, and hyphens.');
+    if (!/^\d{6}$/.test(resetOtp)) {
+      setResetError('Enter the 6-digit numeric verification code.');
       return;
     }
     if (resetNewPassword.length < 8) {
@@ -144,19 +186,22 @@ function LoginPage() {
     setResetError('');
 
     try {
-      const response = await forgotPassword({
-        email: trimmedEmail,
-        username: trimmedUsername,
+      const response = await resetPasswordWithOtp({
+        identifier: cleanIdentifier,
+        otp: resetOtp,
         newPassword: resetNewPassword,
         confirmPassword: resetConfirmPassword,
       }).unwrap();
 
-      setIdentifier(trimmedEmail);
+      setIdentifier(cleanIdentifier);
       setPassword('');
-      setResetEmail('');
-      setResetUsername('');
+      setResetStep('request');
+      setResetIdentifier('');
+      setResetMaskedEmail('');
+      setResetOtp('');
       setResetNewPassword('');
       setResetConfirmPassword('');
+      setResetInfo('');
       setResetError('');
       setAlert('');
       setSuccessMessage(
@@ -179,7 +224,7 @@ function LoginPage() {
       }
 
       setResetError(
-        err?.data?.message || 'Unable to update password. Please verify your email and username.'
+        err?.data?.message || 'Unable to update password. Please verify your code and try again.'
       );
     }
   };
@@ -187,6 +232,9 @@ function LoginPage() {
   const returnToLogin = () => {
     setAlert('');
     setResetError('');
+    setResetInfo('');
+    setResetStep('request');
+    setResetOtp('');
     setView('login');
   };
 
@@ -404,12 +452,23 @@ function LoginPage() {
                   <div className="flex flex-col gap-gutter-xs">
                     <div className="flex items-center gap-gutter-sm">
                       <span className="material-symbols-outlined text-title-lg text-secondary" aria-hidden="true">lock_reset</span>
-                      <h2 id="login-heading" className="font-headline text-headline-md text-on-surface tracking-tight">Change Your Password</h2>
+                      <h2 id="login-heading" className="font-headline text-headline-md text-on-surface tracking-tight">
+                        {resetStep === 'request' ? 'Reset Your Password' : 'Verify Code & Set Password'}
+                      </h2>
                     </div>
                     <p className="font-body text-body-md text-on-surface-variant text-pretty">
-                      Enter your registered email address and username to verify your account and set a new password.
+                      {resetStep === 'request'
+                        ? 'Enter your email address or username and we will send a 6-digit verification code to your registered email.'
+                        : `Enter the 6-digit code sent to ${resetMaskedEmail} and choose a new password.`}
                     </p>
                   </div>
+
+                  {resetInfo && !resetError && (
+                    <div role="status" className="flex items-center gap-gutter-sm px-3.5 py-2.5 rounded-DEFAULT bg-success/15 border border-success/45 text-success">
+                      <span className="material-symbols-outlined text-title-md shrink-0" aria-hidden="true">mark_email_read</span>
+                      <span className="font-body text-label-lg">{resetInfo}</span>
+                    </div>
+                  )}
 
                   {resetError && (
                     <div role="alert" className="flex items-center gap-gutter-sm px-3.5 py-2.5 rounded-DEFAULT bg-error-container/50 border border-error/45 text-on-error-container">
@@ -418,104 +477,151 @@ function LoginPage() {
                     </div>
                   )}
 
-                  <form className="flex flex-col gap-gutter-md" onSubmit={handleReset} noValidate>
-                    <div className="flex flex-col gap-gutter-xs">
-                      <label htmlFor="reset-email" className="font-body text-label-lg text-on-surface">Email Address</label>
-                      <div className="relative flex items-center">
-                        <span className="material-symbols-outlined text-title-md text-on-surface-variant absolute left-3.5 pointer-events-none" aria-hidden="true">mail</span>
-                        <input
-                          id="reset-email"
-                          name="resetEmail"
-                          type="email"
-                          autoComplete="email"
-                          required
-                          value={resetEmail}
-                          onChange={(event) => { setResetEmail(event.target.value); setResetError(''); }}
-                          placeholder="you@example.com"
-                          aria-invalid={Boolean(resetError && !EMAIL_REGEX.test(resetEmail.trim()))}
-                          className={`arena-input w-full pl-10 pr-3.5 py-2.5 rounded-DEFAULT border font-body text-body-md ${resetError && !EMAIL_REGEX.test(resetEmail.trim()) ? 'input-error' : ''}`}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col gap-gutter-xs">
-                      <label htmlFor="reset-username" className="font-body text-label-lg text-on-surface">Username</label>
-                      <div className="relative flex items-center">
-                        <span className="material-symbols-outlined text-title-md text-on-surface-variant absolute left-3.5 pointer-events-none" aria-hidden="true">alternate_email</span>
-                        <input
-                          id="reset-username"
-                          name="resetUsername"
-                          type="text"
-                          autoComplete="username"
-                          required
-                          value={resetUsername}
-                          onChange={(event) => { setResetUsername(event.target.value); setResetError(''); }}
-                          placeholder="Enter your registered username"
-                          aria-invalid={Boolean(resetError && (!resetUsername.trim() || resetUsername.trim().length < 3))}
-                          className={`arena-input w-full pl-10 pr-3.5 py-2.5 rounded-DEFAULT border font-body text-body-md ${resetError && (!resetUsername.trim() || resetUsername.trim().length < 3) ? 'input-error' : ''}`}
-                        />
-                      </div>
-                    </div>
-
-                    {[
-                      {
-                        id: 'reset-new-password',
-                        name: 'newPassword',
-                        label: 'New Password',
-                        value: resetNewPassword,
-                        onChange: setResetNewPassword,
-                        shown: showResetNewPassword,
-                        toggle: () => setShowResetNewPassword((shown) => !shown),
-                        autocomplete: 'new-password',
-                      },
-                      {
-                        id: 'reset-confirm-password',
-                        name: 'confirmPassword',
-                        label: 'Confirm New Password',
-                        value: resetConfirmPassword,
-                        onChange: setResetConfirmPassword,
-                        shown: showResetConfirmPassword,
-                        toggle: () => setShowResetConfirmPassword((shown) => !shown),
-                        autocomplete: 'new-password',
-                      },
-                    ].map((field) => (
-                      <div key={field.id} className="flex flex-col gap-gutter-xs">
-                        <label htmlFor={field.id} className="font-body text-label-lg text-on-surface">{field.label}</label>
+                  {resetStep === 'request' ? (
+                    <form className="flex flex-col gap-gutter-md" onSubmit={handleRequestResetOtp} noValidate>
+                      <div className="flex flex-col gap-gutter-xs">
+                        <label htmlFor="reset-identifier" className="font-body text-label-lg text-on-surface">
+                          Email or Username
+                        </label>
                         <div className="relative flex items-center">
-                          <span className="material-symbols-outlined text-title-md text-on-surface-variant absolute left-3.5 pointer-events-none" aria-hidden="true">lock</span>
+                          <span className="material-symbols-outlined text-title-md text-on-surface-variant absolute left-3.5 pointer-events-none" aria-hidden="true">
+                            person_search
+                          </span>
                           <input
-                            id={field.id}
-                            name={field.name}
-                            type={field.shown ? 'text' : 'password'}
-                            autoComplete={field.autocomplete}
+                            id="reset-identifier"
+                            name="resetIdentifier"
+                            type="text"
+                            autoComplete="username"
                             required
-                            value={field.value}
-                            onChange={(event) => { field.onChange(event.target.value); setResetError(''); }}
-                            placeholder={field.label}
-                            className="arena-input w-full pl-10 pr-11 py-2.5 rounded-DEFAULT border font-body text-body-md"
+                            value={resetIdentifier}
+                            onChange={(event) => {
+                              setResetIdentifier(event.target.value);
+                              setResetError('');
+                            }}
+                            placeholder="Enter your email address or username"
+                            className={`arena-input w-full pl-10 pr-3.5 py-2.5 rounded-DEFAULT border font-body text-body-md ${
+                              resetError && !resetIdentifier.trim() ? 'input-error' : ''
+                            }`}
                           />
+                        </div>
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={isSendingResetOtp}
+                        className="btn-gaming btn-gaming-primary magnetic-btn w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 rounded-DEFAULT text-on-primary-container font-body text-label-lg"
+                      >
+                        <span className="material-symbols-outlined text-title-md btn-icon-anim relative z-10" aria-hidden="true">
+                          mail
+                        </span>
+                        <span className="relative z-10">
+                          {isSendingResetOtp ? 'Sending Code...' : 'Send Verification Code'}
+                        </span>
+                      </button>
+                    </form>
+                  ) : (
+                    <form className="flex flex-col gap-gutter-md" onSubmit={handleReset} noValidate>
+                      <div className="flex flex-col gap-2">
+                        <label htmlFor="reset-otp-0" className="font-body text-label-lg text-on-surface">
+                          6-Digit Verification Code
+                        </label>
+                        <OtpCodeInput
+                          idPrefix="reset-otp"
+                          value={resetOtp}
+                          onChange={(val) => {
+                            setResetOtp(val);
+                            if (resetError) setResetError('');
+                          }}
+                          disabled={isResetting}
+                          hasError={Boolean(resetError && resetOtp.length !== 6)}
+                        />
+                        <div className="flex items-center justify-between text-[12px] text-on-surface-variant">
+                          <span>Expires in 10 minutes</span>
                           <button
                             type="button"
-                            onClick={field.toggle}
-                            aria-label={`${field.shown ? 'Hide' : 'Show'} ${field.label.toLowerCase()}`}
-                            aria-pressed={field.shown}
-                            className="absolute right-2 inline-flex items-center justify-center w-8 h-8 rounded-sm text-on-surface-variant hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary transition-colors duration-state-change cursor-pointer"
+                            disabled={isSendingResetOtp || isResetting || resetResendCooldown > 0}
+                            onClick={handleRequestResetOtp}
+                            className="font-semibold text-primary hover:underline disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                           >
-                            <span className="material-symbols-outlined text-title-md" aria-hidden="true">{field.shown ? 'visibility_off' : 'visibility'}</span>
+                            {resetResendCooldown > 0 ? `Resend in ${resetResendCooldown}s` : 'Resend Code'}
                           </button>
                         </div>
                       </div>
-                    ))}
 
-                    <button
-                      type="submit"
-                      disabled={isResetting}
-                      className="btn-gaming btn-gaming-primary magnetic-btn w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 rounded-DEFAULT text-on-primary-container font-body text-label-lg"
-                    >
-                      <span className="material-symbols-outlined text-title-md btn-icon-anim relative z-10" aria-hidden="true">lock_reset</span>
-                      <span className="relative z-10">{isResetting ? 'Updating Password...' : 'Update Password'}</span>
-                    </button>
-                  </form>
+                      {[
+                        {
+                          id: 'reset-new-password',
+                          name: 'newPassword',
+                          label: 'New Password',
+                          value: resetNewPassword,
+                          onChange: setResetNewPassword,
+                          shown: showResetNewPassword,
+                          toggle: () => setShowResetNewPassword((shown) => !shown),
+                          autocomplete: 'new-password',
+                        },
+                        {
+                          id: 'reset-confirm-password',
+                          name: 'confirmPassword',
+                          label: 'Confirm New Password',
+                          value: resetConfirmPassword,
+                          onChange: setResetConfirmPassword,
+                          shown: showResetConfirmPassword,
+                          toggle: () => setShowResetConfirmPassword((shown) => !shown),
+                          autocomplete: 'new-password',
+                        },
+                      ].map((field) => (
+                        <div key={field.id} className="flex flex-col gap-gutter-xs">
+                          <label htmlFor={field.id} className="font-body text-label-lg text-on-surface">{field.label}</label>
+                          <div className="relative flex items-center">
+                            <span className="material-symbols-outlined text-title-md text-on-surface-variant absolute left-3.5 pointer-events-none" aria-hidden="true">lock</span>
+                            <input
+                              id={field.id}
+                              name={field.name}
+                              type={field.shown ? 'text' : 'password'}
+                              autoComplete={field.autocomplete}
+                              required
+                              value={field.value}
+                              onChange={(event) => { field.onChange(event.target.value); setResetError(''); }}
+                              placeholder={field.label}
+                              className="arena-input w-full pl-10 pr-11 py-2.5 rounded-DEFAULT border font-body text-body-md"
+                            />
+                            <button
+                              type="button"
+                              onClick={field.toggle}
+                              aria-label={`${field.shown ? 'Hide' : 'Show'} ${field.label.toLowerCase()}`}
+                              aria-pressed={field.shown}
+                              className="absolute right-2 inline-flex items-center justify-center w-8 h-8 rounded-sm text-on-surface-variant hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary transition-colors duration-state-change cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-title-md" aria-hidden="true">{field.shown ? 'visibility_off' : 'visibility'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+
+                      <button
+                        type="submit"
+                        disabled={isResetting || resetOtp.length !== 6}
+                        className="btn-gaming btn-gaming-primary magnetic-btn w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 rounded-DEFAULT text-on-primary-container font-body text-label-lg disabled:opacity-60"
+                      >
+                        <span className="material-symbols-outlined text-title-md btn-icon-anim relative z-10" aria-hidden="true">lock_reset</span>
+                        <span className="relative z-10">{isResetting ? 'Updating Password...' : 'Verify & Update Password'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isResetting}
+                        onClick={() => {
+                          setResetStep('request');
+                          setResetOtp('');
+                          setResetError('');
+                          setResetInfo('');
+                        }}
+                        className="font-body text-label-md text-on-surface-variant hover:text-primary text-center cursor-pointer"
+                      >
+                        Use a different email or username
+                      </button>
+                    </form>
+                  )}
 
                   <button type="button" onClick={returnToLogin} className="btn-gaming btn-gaming-outline w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded-DEFAULT text-on-surface font-body text-label-lg">
                     <span className="material-symbols-outlined text-title-md relative z-10" aria-hidden="true">arrow_back</span>

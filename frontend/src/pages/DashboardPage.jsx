@@ -17,14 +17,17 @@ import { connectSocketWithToken, disconnectSocket } from '../services/socket/soc
 import { baseApi } from '../services/api/baseApi';
 import { useHomepageMotion } from '../hooks/useHomepageMotion';
 
-function getInitials(fullName, username) {
-  const source = (fullName || '').trim();
-  if (source) {
-    const parts = source.split(/\s+/).filter(Boolean);
-    if (parts.length >= 2) {
-      return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-    }
-    return parts[0].slice(0, 2).toUpperCase();
+function getInitials(firstName, lastName, username) {
+  const first = (firstName || '').trim();
+  const last = (lastName || '').trim();
+  if (first && last) {
+    return `${first[0]}${last[0]}`.toUpperCase();
+  }
+  if (first) {
+    return first.slice(0, 2).toUpperCase();
+  }
+  if (last) {
+    return last.slice(0, 2).toUpperCase();
   }
   return (username || '').trim().slice(0, 2).toUpperCase() || '--';
 }
@@ -39,8 +42,8 @@ function formatMemberSince(dateValue) {
   }).format(parsed);
 }
 
-function getGreetingName(fullName, username) {
-  const source = (fullName || username || '').trim();
+function getGreetingName(firstName, lastName, username) {
+  const source = (firstName || lastName || username || '').trim();
   if (!source) return '';
   return source.split(/\s+/)[0].toUpperCase();
 }
@@ -204,14 +207,15 @@ function DashboardPage() {
     };
   }, [accessToken, navigate, refetchCurrentRoom, refetchPendingRequest]);
 
-  const fullName = (profile?.fullName || '').trim();
+  const firstName = (profile?.firstName || '').trim();
+  const lastName = (profile?.lastName || '').trim();
   const username = (profile?.username || '').trim();
-  const displayName = fullName || username || 'Player';
-  const initials = getInitials(fullName, username);
+  const displayName = [firstName, lastName].filter(Boolean).join(' ') || username || 'Player';
+  const initials = getInitials(firstName, lastName, username);
   const handle = username ? `@${username}` : '—';
   const email = profile?.email || '—';
   const memberSince = formatMemberSince(profile?.createdAt);
-  const greetingName = getGreetingName(fullName, username);
+  const greetingName = getGreetingName(firstName, lastName, username);
 
   const hasActiveRoom = Boolean(activeRoom);
   const roomNav = formatRoomRoute(activeRoom);

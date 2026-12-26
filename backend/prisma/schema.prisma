@@ -12,6 +12,11 @@ enum AccountStatus {
   SUSPENDED
 }
 
+enum OtpPurpose {
+  REGISTER_VERIFY
+  PASSWORD_RESET
+}
+
 enum RoomStatus {
   WAITING
   READY
@@ -75,7 +80,10 @@ model User {
   username            String            @unique @db.VarChar(30)
   email               String            @unique @db.VarChar(255)
   passwordHash        String            @map("password_hash") @db.VarChar(255)
-  fullName            String?           @map("full_name") @db.VarChar(100)
+  firstName           String?           @map("first_name") @db.VarChar(50)
+  lastName            String?           @map("last_name") @db.VarChar(50)
+  emailVerified       Boolean           @default(false) @map("email_verified")
+  emailVerifiedAt     DateTime?         @map("email_verified_at")
   accountStatus       AccountStatus     @default(ACTIVE) @map("account_status")
   createdAt           DateTime          @default(now()) @map("created_at")
   updatedAt           DateTime          @updatedAt @map("updated_at")
@@ -406,4 +414,20 @@ model PlayingXiSlot {
 
   @@unique([playingXiId, slotNumber])
   @@map("playing_xi_slots")
+}
+
+model EmailOtp {
+  id                String     @id @default(uuid()) @db.Uuid
+  email             String     @db.VarChar(255)
+  purpose           OtpPurpose
+  codeHash          String     @map("code_hash") @db.VarChar(255)
+  payload           Json?
+  attempts          Int        @default(0) @db.SmallInt
+  expiresAt         DateTime   @map("expires_at")
+  resendAvailableAt DateTime   @map("resend_available_at")
+  consumedAt        DateTime?  @map("consumed_at")
+  createdAt         DateTime   @default(now()) @map("created_at")
+
+  @@index([email, purpose, consumedAt])
+  @@map("email_otps")
 }

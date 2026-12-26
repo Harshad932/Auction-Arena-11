@@ -78,7 +78,8 @@ function serializeRoom(room, viewerUserId) {
       id: participant.id,
       userId: participant.userId,
       username: participant.user?.username || 'player',
-      fullName: participant.user?.fullName || participant.user?.username || 'Player',
+      firstName: participant.user?.firstName || '',
+      lastName: participant.user?.lastName || '',
       status: participant.status,
       joinOrder: participant.joinOrder,
       isHost: participant.userId === room.hostUserId,
@@ -95,7 +96,8 @@ function serializeRoom(room, viewerUserId) {
           id: req.id,
           userId: req.userId,
           username: req.user?.username || 'player',
-          fullName: req.user?.fullName || req.user?.username || 'Player',
+          firstName: req.user?.firstName || '',
+          lastName: req.user?.lastName || '',
           status: req.status,
           requestedAt: req.requestedAt,
         }))
@@ -125,7 +127,8 @@ const ROOM_FULL_INCLUDE = {
     select: {
       id: true,
       username: true,
-      fullName: true,
+      firstName: true,
+      lastName: true,
     },
   },
   participants: {
@@ -138,7 +141,8 @@ const ROOM_FULL_INCLUDE = {
         select: {
           id: true,
           username: true,
-          fullName: true,
+          firstName: true,
+          lastName: true,
         },
       },
       franchise: true,
@@ -154,7 +158,8 @@ const ROOM_FULL_INCLUDE = {
         select: {
           id: true,
           username: true,
-          fullName: true,
+          firstName: true,
+          lastName: true,
         },
       },
     },
@@ -891,7 +896,7 @@ export async function createJoinRequest(userId, { roomCode }) {
       },
       include: {
         user: {
-          select: { id: true, username: true, fullName: true },
+          select: { id: true, username: true, firstName: true, lastName: true },
         },
         room: {
           select: { id: true, roomCode: true, roomName: true, hostUserId: true },
@@ -909,7 +914,8 @@ export async function createJoinRequest(userId, { roomCode }) {
       id: result.id,
       userId: result.userId,
       username: result.user?.username || 'player',
-      fullName: result.user?.fullName || result.user?.username || 'Player',
+      firstName: result.user?.firstName || '',
+      lastName: result.user?.lastName || '',
       requestedAt: result.requestedAt,
     },
   });

@@ -14,16 +14,23 @@ export function validateRegisterInput(body) {
 
   const details = [];
 
-  const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
+  const firstName = typeof body.firstName === 'string' ? body.firstName.trim() : '';
+  const lastName = typeof body.lastName === 'string' ? body.lastName.trim() : '';
   const username = typeof body.username === 'string' ? body.username.trim() : '';
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
   const password = typeof body.password === 'string' ? body.password : '';
   const confirmPassword = typeof body.confirmPassword === 'string' ? body.confirmPassword : '';
 
-  if (!fullName) {
-    details.push({ field: 'fullName', message: 'Please enter your full name.' });
-  } else if (fullName.length > 100) {
-    details.push({ field: 'fullName', message: 'Full name must be 100 characters or fewer.' });
+  if (!firstName) {
+    details.push({ field: 'firstName', message: 'Please enter your first name.' });
+  } else if (firstName.length > 50) {
+    details.push({ field: 'firstName', message: 'First name must be 50 characters or fewer.' });
+  }
+
+  if (!lastName) {
+    details.push({ field: 'lastName', message: 'Please enter your last name.' });
+  } else if (lastName.length > 50) {
+    details.push({ field: 'lastName', message: 'Last name must be 50 characters or fewer.' });
   }
 
   if (!username) {
@@ -68,7 +75,8 @@ export function validateRegisterInput(body) {
   }
 
   return {
-    fullName,
+    firstName,
+    lastName,
     username,
     email,
     password,
@@ -177,4 +185,95 @@ export function validateForgotPasswordInput(body) {
     username,
     newPassword,
   };
+}
+
+const OTP_REGEX = /^\d{6}$/;
+
+export function validateVerifyRegisterOtpInput(body) {
+  ensureBodyObject(body);
+  const details = [];
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const otp = typeof body.otp === 'string' ? body.otp.trim() : '';
+
+  if (!email || email.length > 255 || !EMAIL_REGEX.test(email)) {
+    details.push({ field: 'email', message: 'Enter a valid email address.' });
+  }
+  if (!OTP_REGEX.test(otp)) {
+    details.push({ field: 'otp', message: 'Enter the 6-digit numeric verification code.' });
+  }
+
+  if (details.length > 0) {
+    throw new AppError(400, details[0].message, 'VALIDATION_ERROR', details);
+  }
+  return { email, otp };
+}
+
+export function validateForgotPasswordRequestOtpInput(body) {
+  ensureBodyObject(body);
+  const identifier = typeof body.identifier === 'string' ? body.identifier.trim() : '';
+
+  if (!identifier) {
+    throw new AppError(
+      400,
+      'Please enter your registered email address or username.',
+      'VALIDATION_ERROR',
+      [{ field: 'identifier', message: 'Please enter your registered email address or username.' }]
+    );
+  }
+  if (identifier.length > 255) {
+    throw new AppError(400, 'Email address or username is too long.', 'VALIDATION_ERROR');
+  }
+  return { identifier };
+}
+
+export function validateForgotPasswordResetInput(body) {
+  ensureBodyObject(body);
+  const details = [];
+
+  const identifier = typeof body.identifier === 'string' ? body.identifier.trim() : '';
+  const otp = typeof body.otp === 'string' ? body.otp.trim() : '';
+  const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+  const confirmPassword = typeof body.confirmPassword === 'string' ? body.confirmPassword : '';
+
+  if (!identifier) {
+    details.push({
+      field: 'identifier',
+      message: 'Please enter your registered email address or username.',
+    });
+  } else if (identifier.length > 255) {
+    details.push({ field: 'identifier', message: 'Email address or username is too long.' });
+  }
+
+  if (!OTP_REGEX.test(otp)) {
+    details.push({ field: 'otp', message: 'Enter the 6-digit numeric verification code.' });
+  }
+
+  if (!newPassword) {
+    details.push({ field: 'newPassword', message: 'Please enter a new password.' });
+  } else if (newPassword.length < 8) {
+    details.push({
+      field: 'newPassword',
+      message: 'Your new password must be at least 8 characters.',
+    });
+  } else if (Buffer.byteLength(newPassword, 'utf8') > 72) {
+    details.push({
+      field: 'newPassword',
+      message: 'Your new password must be 72 bytes or fewer.',
+    });
+  }
+
+  if (!confirmPassword) {
+    details.push({ field: 'confirmPassword', message: 'Please confirm your new password.' });
+  } else if (newPassword !== confirmPassword) {
+    details.push({
+      field: 'confirmPassword',
+      message: 'Your new password and confirmation do not match.',
+    });
+  }
+
+  if (details.length > 0) {
+    throw new AppError(400, details[0].message, 'VALIDATION_ERROR', details);
+  }
+
+  return { identifier, otp, newPassword };
 }

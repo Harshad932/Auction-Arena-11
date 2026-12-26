@@ -225,7 +225,7 @@ function PrivacyPolicyPage() {
                         <h3 className="font-title text-title-md text-on-surface">Account Information</h3>
                       </div>
                       <p className="font-body text-body-md text-on-surface-variant text-pretty">
-                        Your full name, unique permanent username, email address (used for account info and password-reset links), and a securely hashed password—never stored in plain text.
+                        Your first and last name, unique permanent username, email address (used for account info and password-reset codes), and a securely hashed password—never stored in plain text.
                       </p>
                     </div>
 
@@ -373,7 +373,7 @@ function PrivacyPolicyPage() {
                     <h2 className="font-headline text-headline-md text-on-surface tracking-tight">Your Choices &amp; Account Controls</h2>
                   </div>
                   <p className="font-body text-body-md text-on-surface-variant text-pretty leading-relaxed">
-                    You can update your full name and change your password anytime from your profile settings (usernames remain permanent once registered so room history and friend invites stay consistent). If you would like to request account deletion, access your account details, or ask a privacy question, reach out using our contact emails below.
+                    You can change your password anytime from your profile settings (usernames remain permanent once registered so room history and friend invites stay consistent). If you would like to request account deletion, access your account details, or ask a privacy question, reach out using our contact emails below.
                   </p>
                 </section>
 

@@ -43,13 +43,13 @@ const SESSION_INCLUDE = {
   room: {
     include: {
       host: {
-        select: { id: true, username: true, fullName: true },
+        select: { id: true, username: true, firstName: true, lastName: true },
       },
       participants: {
         where: { status: { in: ACTIVE_PARTICIPANT_STATUSES } },
         orderBy: { joinOrder: 'asc' },
         include: {
-          user: { select: { id: true, username: true, fullName: true } },
+          user: { select: { id: true, username: true, firstName: true, lastName: true } },
           franchise: true,
         },
       },
@@ -198,12 +198,12 @@ async function findRoomForAuction(tx, rawIdentifier) {
   const room = await tx.room.findFirst({
     where,
     include: {
-      host: { select: { id: true, username: true, fullName: true } },
+      host: { select: { id: true, username: true, firstName: true, lastName: true } },
       participants: {
         where: { status: { in: ACTIVE_PARTICIPANT_STATUSES } },
         orderBy: { joinOrder: 'asc' },
         include: {
-          user: { select: { id: true, username: true, fullName: true } },
+          user: { select: { id: true, username: true, firstName: true, lastName: true } },
           franchise: true,
         },
       },
@@ -352,7 +352,7 @@ async function buildSerializedState(tx, roomId, viewerUserId) {
           winningFranchise: {
             include: {
               participant: {
-                include: { user: { select: { id: true, username: true, fullName: true } } },
+                include: { user: { select: { id: true, username: true, firstName: true, lastName: true } } },
               },
             },
           },
@@ -414,7 +414,7 @@ async function buildSerializedState(tx, roomId, viewerUserId) {
         where: { id: session.highestBidderFranchiseId },
         include: {
           participant: {
-            include: { user: { select: { id: true, username: true, fullName: true } } },
+            include: { user: { select: { id: true, username: true, firstName: true, lastName: true } } },
           },
         },
       })
@@ -568,7 +568,8 @@ async function buildSerializedState(tx, roomId, viewerUserId) {
       id: f.id,
       userId: p.userId,
       username: p.user.username,
-      fullName: p.user.fullName || p.user.username,
+      firstName: p.user.firstName || '',
+      lastName: p.user.lastName || '',
       isHost: p.userId === room.hostUserId,
       teamName: f.teamName,
       abbreviation: f.abbreviation,

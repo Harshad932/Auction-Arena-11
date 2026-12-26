@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useRegisterUserMutation } from '../features/auth/authApi';
+import OtpCodeInput from '../components/auth/OtpCodeInput';
+import {
+  useRequestRegisterOtpMutation,
+  useVerifyRegisterOtpMutation,
+} from '../features/auth/authApi';
 import { useHomepageMotion } from '../hooks/useHomepageMotion';
 
 const PASSWORD_RULES = [
@@ -27,7 +31,8 @@ const STRENGTH_LABEL_CLASSES = [
 ];
 
 const INITIAL_FORM = {
-  fullName: '',
+  firstName: '',
+  lastName: '',
   username: '',
   email: '',
   password: '',
@@ -37,13 +42,28 @@ const INITIAL_FORM = {
 function SignUpPage() {
   const navigate = useNavigate();
   const rootRef = useRef(null);
-  const [registerUser, { isLoading: isSubmitting }] = useRegisterUserMutation();
+  const [requestRegisterOtp, { isLoading: isSendingOtp }] = useRequestRegisterOtpMutation();
+  const [verifyRegisterOtp, { isLoading: isVerifyingOtp }] = useVerifyRegisterOtpMutation();
+  const isSubmitting = isSendingOtp || isVerifyingOtp;
 
+  const [step, setStep] = useState('form'); // 'form' | 'otp'
   const [form, setForm] = useState(INITIAL_FORM);
+  const [otp, setOtp] = useState('');
+  const [maskedEmail, setMaskedEmail] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [otpInfo, setOtpInfo] = useState('');
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return undefined;
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldown]);
 
   useHomepageMotion(rootRef);
 
@@ -90,14 +110,21 @@ function SignUpPage() {
     if (isSubmitting) return;
 
     const nextErrors = {};
-    const trimmedName = form.fullName.trim();
+    const trimmedFirstName = form.firstName.trim();
+    const trimmedLastName = form.lastName.trim();
     const trimmedUsername = form.username.trim();
     const trimmedEmail = form.email.trim();
 
-    if (!trimmedName) {
-      nextErrors.fullName = 'Please enter your full name.';
-    } else if (trimmedName.length > 100) {
-      nextErrors.fullName = 'Full name must be 100 characters or fewer.';
+    if (!trimmedFirstName) {
+      nextErrors.firstName = 'Please enter your first name.';
+    } else if (trimmedFirstName.length > 50) {
+      nextErrors.firstName = 'First name must be 50 characters or fewer.';
+    }
+
+    if (!trimmedLastName) {
+      nextErrors.lastName = 'Please enter your last name.';
+    } else if (trimmedLastName.length > 50) {
+      nextErrors.lastName = 'Last name must be 50 characters or fewer.';
     }
 
     if (!trimmedUsername || trimmedUsername.length < 3) {
@@ -130,15 +157,20 @@ function SignUpPage() {
     setFormError('');
 
     try {
-      await registerUser({
-        fullName: trimmedName,
+      const response = await requestRegisterOtp({
+        firstName: trimmedFirstName,
+        lastName: trimmedLastName,
         username: trimmedUsername,
         email: trimmedEmail,
         password: form.password,
         confirmPassword: form.confirmPassword,
       }).unwrap();
 
-      navigate('/login');
+      setMaskedEmail(response?.data?.maskedEmail || trimmedEmail);
+      setResendCooldown(response?.data?.resendAfterSeconds ?? 60);
+      setOtp('');
+      setOtpInfo(response?.message || `We sent a 6-digit code to ${trimmedEmail}.`);
+      setStep('otp');
     } catch (err) {
       const apiDetails = err?.data?.error?.details;
       if (Array.isArray(apiDetails) && apiDetails.length > 0) {
@@ -162,8 +194,60 @@ function SignUpPage() {
       }
 
       setFormError(
-        err?.data?.message || 'Unable to create your account right now. Please try again.'
+        err?.data?.message || 'Unable to send verification code right now. Please try again.'
       );
+    }
+  };
+
+  const handleVerifyOtp = async (e) => {
+    e.preventDefault();
+    if (isSubmitting) return;
+    if (!/^\d{6}$/.test(otp)) {
+      setFormError('Please enter the 6-digit verification code sent to your email.');
+      return;
+    }
+
+    setFormError('');
+    try {
+      await verifyRegisterOtp({
+        email: form.email.trim(),
+        otp,
+      }).unwrap();
+
+      navigate('/login', {
+        replace: true,
+        state: {
+          message: 'Email verified and account created! Please sign in.',
+          identifier: form.email.trim(),
+        },
+      });
+    } catch (err) {
+      if (err?.status === 'FETCH_ERROR' || err?.status === 'TIMEOUT_ERROR') {
+        setFormError('Unable to connect to the server. Please try again.');
+        return;
+      }
+      setFormError(err?.data?.message || 'Invalid verification code. Please try again.');
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (isSubmitting || resendCooldown > 0) return;
+    setFormError('');
+    setOtpInfo('');
+    try {
+      const response = await requestRegisterOtp({
+        firstName: form.firstName.trim(),
+        lastName: form.lastName.trim(),
+        username: form.username.trim(),
+        email: form.email.trim(),
+        password: form.password,
+        confirmPassword: form.confirmPassword,
+      }).unwrap();
+      setResendCooldown(response?.data?.resendAfterSeconds ?? 60);
+      setOtp('');
+      setOtpInfo('A fresh 6-digit verification code has been sent to your email.');
+    } catch (err) {
+      setFormError(err?.data?.message || 'Unable to resend code right now.');
     }
   };
 
@@ -282,13 +366,99 @@ function SignUpPage() {
                     id="register-heading"
                     className="font-headline text-[24px] leading-[28px] text-on-surface tracking-tight"
                   >
-                    Create Your Account
+                    {step === 'otp' ? 'Verify Your Email' : 'Create Your Account'}
                   </h2>
                   <p className="font-body text-[13px] leading-[18px] text-on-surface-variant">
-                    Instant access — no email verification needed.
+                    {step === 'otp'
+                      ? `Enter the 6-digit verification code sent to ${maskedEmail || form.email.trim()}.`
+                      : 'Verify your email with a 6-digit code to activate your account.'}
                   </p>
                 </div>
 
+                {step === 'otp' ? (
+                  <form className="flex flex-col gap-3.5" onSubmit={handleVerifyOtp} noValidate>
+                    {otpInfo && !formError && (
+                      <div
+                        role="status"
+                        className="flex items-start gap-2 rounded-DEFAULT border border-success/45 bg-success/15 px-3 py-2 text-[12px] leading-[16px] text-success"
+                      >
+                        <span className="material-symbols-outlined text-[16px] shrink-0 mt-0.5" aria-hidden="true">
+                          mark_email_read
+                        </span>
+                        <span className="flex-1">{otpInfo}</span>
+                      </div>
+                    )}
+
+                    {formError && (
+                      <div
+                        role="alert"
+                        className="flex items-start gap-2 rounded-DEFAULT border border-error/50 bg-error-container/30 px-3 py-2 text-[12px] leading-[16px] text-error"
+                      >
+                        <span className="material-symbols-outlined text-[16px] shrink-0 mt-0.5" aria-hidden="true">
+                          error
+                        </span>
+                        <span className="flex-1">{formError}</span>
+                      </div>
+                    )}
+
+                    <div className="flex flex-col gap-2">
+                      <label htmlFor="signup-otp-0" className="font-body text-[13px] font-semibold text-on-surface">
+                        6-Digit Verification Code
+                      </label>
+                      <OtpCodeInput
+                        idPrefix="signup-otp"
+                        value={otp}
+                        onChange={(val) => {
+                          setOtp(val);
+                          if (formError) setFormError('');
+                        }}
+                        disabled={isSubmitting}
+                        hasError={Boolean(formError)}
+                      />
+                      <div className="flex items-center justify-between text-[12px] text-on-surface-variant">
+                        <span>Expires in 10 minutes</span>
+                        <button
+                          type="button"
+                          disabled={isSubmitting || resendCooldown > 0}
+                          onClick={handleResendOtp}
+                          className="font-semibold text-primary hover:underline disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend Code'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={isSubmitting || otp.length !== 6}
+                      className="btn-gaming btn-gaming-primary magnetic-btn w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded-DEFAULT text-on-primary-container font-body text-label-lg mt-1 disabled:opacity-60"
+                    >
+                      <span className="material-symbols-outlined text-[18px] btn-icon-anim relative z-10" aria-hidden="true">
+                        verified
+                      </span>
+                      <span className="relative z-10">
+                        {isVerifyingOtp ? 'Verifying...' : 'Verify & Create Account'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() => {
+                        setStep('form');
+                        setOtp('');
+                        setFormError('');
+                        setOtpInfo('');
+                      }}
+                      className="btn-gaming btn-gaming-outline w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2 rounded-DEFAULT text-on-surface font-body text-[13px]"
+                    >
+                      <span className="material-symbols-outlined text-[16px] relative z-10" aria-hidden="true">
+                        arrow_back
+                      </span>
+                      <span className="relative z-10">Edit Account Details</span>
+                    </button>
+                  </form>
+                ) : (
                 <form className="flex flex-col gap-3" onSubmit={handleSubmit} noValidate>
                   {formError && (
                     <div
@@ -305,39 +475,75 @@ function SignUpPage() {
                     </div>
                   )}
 
-                  {/* 1. Full Name */}
-                  <div className="flex flex-col gap-1">
-                    <label htmlFor="full-name" className="font-body text-[13px] font-semibold leading-[16px] text-on-surface">
-                      Full Name
-                    </label>
-                    <div className="relative flex items-center">
-                      <span
-                        className="material-symbols-outlined text-[18px] text-on-surface-variant absolute left-3 pointer-events-none"
-                        aria-hidden="true"
-                      >
-                        person
-                      </span>
-                      <input
-                        id="full-name"
-                        name="fullName"
-                        type="text"
-                        autoComplete="name"
-                        required
-                        value={form.fullName}
-                        onChange={handleFieldChange('fullName')}
-                        aria-invalid={errors.fullName ? 'true' : 'false'}
-                        aria-describedby={errors.fullName ? 'full-name-error' : undefined}
-                        placeholder="Enter your full name"
-                        className={`arena-input w-full pl-9 pr-3 py-2 rounded-DEFAULT border font-body text-[14px] leading-[20px] ${
-                          errors.fullName ? 'input-error' : ''
-                        }`}
-                      />
+                  {/* 1. First Name & Last Name */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="flex flex-col gap-1">
+                      <label htmlFor="first-name" className="font-body text-[13px] font-semibold leading-[16px] text-on-surface">
+                        First Name
+                      </label>
+                      <div className="relative flex items-center">
+                        <span
+                          className="material-symbols-outlined text-[18px] text-on-surface-variant absolute left-3 pointer-events-none"
+                          aria-hidden="true"
+                        >
+                          person
+                        </span>
+                        <input
+                          id="first-name"
+                          name="firstName"
+                          type="text"
+                          autoComplete="given-name"
+                          required
+                          value={form.firstName}
+                          onChange={handleFieldChange('firstName')}
+                          aria-invalid={errors.firstName ? 'true' : 'false'}
+                          aria-describedby={errors.firstName ? 'first-name-error' : undefined}
+                          placeholder="First name"
+                          className={`arena-input w-full pl-9 pr-3 py-2 rounded-DEFAULT border font-body text-[14px] leading-[20px] ${
+                            errors.firstName ? 'input-error' : ''
+                          }`}
+                        />
+                      </div>
+                      {errors.firstName && (
+                        <p id="first-name-error" className="font-body text-[11px] leading-[14px] text-error">
+                          {errors.firstName}
+                        </p>
+                      )}
                     </div>
-                    {errors.fullName && (
-                      <p id="full-name-error" className="font-body text-[11px] leading-[14px] text-error">
-                        {errors.fullName}
-                      </p>
-                    )}
+
+                    <div className="flex flex-col gap-1">
+                      <label htmlFor="last-name" className="font-body text-[13px] font-semibold leading-[16px] text-on-surface">
+                        Last Name
+                      </label>
+                      <div className="relative flex items-center">
+                        <span
+                          className="material-symbols-outlined text-[18px] text-on-surface-variant absolute left-3 pointer-events-none"
+                          aria-hidden="true"
+                        >
+                          badge
+                        </span>
+                        <input
+                          id="last-name"
+                          name="lastName"
+                          type="text"
+                          autoComplete="family-name"
+                          required
+                          value={form.lastName}
+                          onChange={handleFieldChange('lastName')}
+                          aria-invalid={errors.lastName ? 'true' : 'false'}
+                          aria-describedby={errors.lastName ? 'last-name-error' : undefined}
+                          placeholder="Last name"
+                          className={`arena-input w-full pl-9 pr-3 py-2 rounded-DEFAULT border font-body text-[14px] leading-[20px] ${
+                            errors.lastName ? 'input-error' : ''
+                          }`}
+                        />
+                      </div>
+                      {errors.lastName && (
+                        <p id="last-name-error" className="font-body text-[11px] leading-[14px] text-error">
+                          {errors.lastName}
+                        </p>
+                      )}
+                    </div>
                   </div>
 
                   {/* 2. Username */}
@@ -572,10 +778,11 @@ function SignUpPage() {
                       gavel
                     </span>
                     <span className="relative z-10">
-                      {isSubmitting ? 'Creating Account...' : 'Create Account'}
+                      {isSendingOtp ? 'Sending Code...' : 'Send Verification Code'}
                     </span>
                   </button>
                 </form>
+                )}
 
                 {/* Inline Terms / Privacy & Free-Play Note */}
                 <p className="font-body text-[11px] leading-[15px] text-on-surface-variant text-center text-pretty">

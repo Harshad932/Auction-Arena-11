@@ -2,6 +2,20 @@ import { baseApi } from '../../services/api/baseApi';
 
 export const authApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
+    requestRegisterOtp: builder.mutation({
+      query: (payload) => ({
+        url: '/auth/register/request-otp',
+        method: 'POST',
+        body: payload,
+      }),
+    }),
+    verifyRegisterOtp: builder.mutation({
+      query: (payload) => ({
+        url: '/auth/register/verify-otp',
+        method: 'POST',
+        body: payload,
+      }),
+    }),
     registerUser: builder.mutation({
       query: (payload) => ({
         url: '/auth/register',
@@ -28,6 +42,20 @@ export const authApi = baseApi.injectEndpoints({
         method: 'POST',
       }),
     }),
+    requestForgotPasswordOtp: builder.mutation({
+      query: (payload) => ({
+        url: '/auth/forgot-password/request-otp',
+        method: 'POST',
+        body: payload,
+      }),
+    }),
+    resetPasswordWithOtp: builder.mutation({
+      query: (payload) => ({
+        url: '/auth/forgot-password/reset',
+        method: 'POST',
+        body: payload,
+      }),
+    }),
     forgotPassword: builder.mutation({
       query: (payload) => ({
         url: '/auth/forgot-password',
@@ -40,9 +68,13 @@ export const authApi = baseApi.injectEndpoints({
 });
 
 export const {
+  useRequestRegisterOtpMutation,
+  useVerifyRegisterOtpMutation,
   useRegisterUserMutation,
   useLoginUserMutation,
   useRefreshSessionMutation,
   useLogoutUserMutation,
+  useRequestForgotPasswordOtpMutation,
+  useResetPasswordWithOtpMutation,
   useForgotPasswordMutation,
 } = authApi;

@@ -228,7 +228,7 @@ function TermsAndConditionsPage() {
                     <h2 className="font-headline text-headline-md text-on-surface tracking-tight">Accounts &amp; User Responsibilities</h2>
                   </div>
                   <p className="font-body text-body-md text-on-surface-variant text-pretty leading-relaxed">
-                    When registering for Auction Arena XI, you agree to provide accurate details—including your full name, unique permanent username, email address, and password. Usernames cannot be changed after registration.
+                    When registering for Auction Arena XI, you agree to provide accurate details—including your first and last name, unique permanent username, email address, and password. Usernames cannot be changed after registration.
                   </p>
                   <p className="font-body text-body-md text-on-surface-variant text-pretty leading-relaxed">
                     You are responsible for keeping your login credentials secure and for all activity performed under your account. Do not share your account with others, and do not create spam, duplicate, or automated accounts.

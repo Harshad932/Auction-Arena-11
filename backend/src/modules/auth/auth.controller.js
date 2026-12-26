@@ -1,15 +1,20 @@
 import { env } from '../../config/env.js';
 import {
   validateForgotPasswordInput,
+  validateForgotPasswordRequestOtpInput,
+  validateForgotPasswordResetInput,
   validateLoginInput,
   validateRegisterInput,
+  validateVerifyRegisterOtpInput,
 } from './auth.validation.js';
 import {
   loginUser,
   logoutUserSession,
   refreshUserSession,
-  registerUser,
-  resetPasswordByIdentity,
+  requestPasswordResetOtp,
+  requestRegistrationOtp,
+  resetPasswordWithOtp,
+  verifyRegistrationOtp,
 } from './auth.service.js';
 
 export function getRefreshCookieOptions(maxAge) {
@@ -22,21 +27,42 @@ export function getRefreshCookieOptions(maxAge) {
   };
 }
 
-export async function registerController(req, res, next) {
+export async function requestRegisterOtpController(req, res, next) {
   try {
     const validatedData = validateRegisterInput(req.body);
-    const user = await registerUser(validatedData);
+    const result = await requestRegistrationOtp(validatedData);
 
-    return res.status(201).json({
+    return res.status(200).json({
       success: true,
-      message: 'Account created successfully',
-      data: {
-        user,
-      },
+      message: `A 6-digit verification code has been sent to ${result.maskedEmail}.`,
+      data: result,
     });
   } catch (err) {
     return next(err);
   }
+}
+
+export async function verifyRegisterOtpController(req, res, next) {
+  try {
+    const validatedData = validateVerifyRegisterOtpInput(req.body);
+    const user = await verifyRegistrationOtp(validatedData);
+
+    return res.status(201).json({
+      success: true,
+      message: 'Email verified and account created successfully.',
+      data: { user },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function registerController(req, res) {
+  return res.status(403).json({
+    success: false,
+    message: 'Email OTP verification is required to create an account.',
+    error: { code: 'OTP_REQUIRED', details: [] },
+  });
 }
 
 export async function loginController(req, res, next) {
@@ -99,10 +125,25 @@ export async function logoutController(req, res, next) {
   }
 }
 
-export async function forgotPasswordController(req, res, next) {
+export async function requestForgotPasswordOtpController(req, res, next) {
   try {
-    const validatedData = validateForgotPasswordInput(req.body);
-    const result = await resetPasswordByIdentity(validatedData);
+    const validatedData = validateForgotPasswordRequestOtpInput(req.body);
+    const result = await requestPasswordResetOtp(validatedData);
+
+    return res.status(200).json({
+      success: true,
+      message: `A 6-digit verification code has been sent to ${result.maskedEmail}.`,
+      data: result,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function resetPasswordWithOtpController(req, res, next) {
+  try {
+    const validatedData = validateForgotPasswordResetInput(req.body);
+    const result = await resetPasswordWithOtp(validatedData);
 
     return res.status(200).json({
       success: true,
@@ -112,4 +153,12 @@ export async function forgotPasswordController(req, res, next) {
   } catch (err) {
     return next(err);
   }
+}
+
+export async function forgotPasswordController(req, res) {
+  return res.status(403).json({
+    success: false,
+    message: 'Email OTP verification is required to reset your password.',
+    error: { code: 'OTP_REQUIRED', details: [] },
+  });
 }

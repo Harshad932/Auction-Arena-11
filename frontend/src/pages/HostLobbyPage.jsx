@@ -25,12 +25,13 @@ const HEX_TO_KEY = new Map(
   ARENA_COLOR_LIST.map((colour) => [colour.hex.toUpperCase(), colour.key])
 );
 
-function getRequestInitials(fullName, username) {
-  const source = (fullName || username || '').trim();
-  const parts = source.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) {
-    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+function getRequestInitials(firstName, lastName, username) {
+  const first = (firstName || '').trim();
+  const last = (lastName || '').trim();
+  if (first && last) {
+    return `${first[0]}${last[0]}`.toUpperCase();
   }
+  const source = (first || last || username || '').trim();
   return source.slice(0, 2).toUpperCase() || '??';
 }
 
@@ -44,7 +45,8 @@ function mapParticipantsToSlots(participants = []) {
       userId: participant.userId,
       occupied: true,
       owner: `@${participant.username}`,
-      fullName: participant.fullName || participant.username,
+      firstName: participant.firstName || '',
+      lastName: participant.lastName || '',
       team: franchise ? franchise.teamName : 'Setting up...',
       abbr: franchise ? franchise.abbreviation : '?',
       color: colorKey,
@@ -540,7 +542,7 @@ function HostLobbyPage() {
                       <div className="sonar-bar absolute left-0 top-0 bottom-0 w-1 bg-[#00D4FF]" />
                       <div className="flex items-center gap-2 min-w-0 pl-1.5">
                         <div className="w-7 h-7 hex-badge bg-[#162642] text-[#00D4FF] font-headline text-[12px] inline-flex items-center justify-center shrink-0">
-                          {getRequestInitials(request.fullName, request.username)}
+                          {getRequestInitials(request.firstName, request.lastName, request.username)}
                         </div>
                         <div className="min-w-0">
                           <p className="font-mono text-[12px] text-[#F8FAFC] truncate leading-tight">
