@@ -84,5 +84,5 @@ uploads/
 *.stitch
 Work images/
 auction-arena/
-auction_arena_xi_40_players.csv
-backend/prisma/seed-players.js
+*.csv
+backend/prisma/*seed*.js

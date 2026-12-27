@@ -66,19 +66,20 @@ export const MIN_PLAYER_RESERVE_RUPEES = 3000000n; // ₹0.30 Cr
 export const RUPEES_PER_CRORE = 10000000n; // 1e7 rupees = ₹1.00 Cr
 
 /**
- * Exact prototype increment rule in integer rupees:
- *   <= ₹1.00 Cr -> +₹0.05 Cr (5L)
- *   <= ₹2.00 Cr -> +₹0.10 Cr (10L)
- *   <= ₹5.00 Cr -> +₹0.20 Cr (20L)
- *   <= ₹10.00 Cr -> +₹0.25 Cr (25L)
- *   >  ₹10.00 Cr -> +₹0.50 Cr (50L)
+ * Exact bid increment rule in integer rupees (uses strict `<` so every tier
+ * lands cleanly on ₹1.00, ₹2.00, ₹5.00, and ₹10.00 Cr without drifting):
+ *   <  ₹1.00 Cr -> +₹0.05 Cr (5L)   e.g. 0.30 → 0.35 → ... → 0.95 → 1.00
+ *   <  ₹2.00 Cr -> +₹0.10 Cr (10L)  e.g. 1.00 → 1.10 → ... → 1.90 → 2.00
+ *   <  ₹5.00 Cr -> +₹0.20 Cr (20L)  e.g. 2.00 → 2.20 → ... → 4.80 → 5.00
+ *   <  ₹10.00 Cr -> +₹0.25 Cr (25L) e.g. 5.00 → 5.25 → ... → 9.75 → 10.00
+ *   >= ₹10.00 Cr -> +₹0.50 Cr (50L) e.g. 10.00 → 10.50 → 11.00 → 11.50
  */
 export function getBidIncrementRupees(currentAmountBigInt) {
   const amount = BigInt(currentAmountBigInt);
-  if (amount <= 10000000n) return 500000n;
-  if (amount <= 20000000n) return 1000000n;
-  if (amount <= 50000000n) return 2000000n;
-  if (amount <= 100000000n) return 2500000n;
+  if (amount < 10000000n) return 500000n;
+  if (amount < 20000000n) return 1000000n;
+  if (amount < 50000000n) return 2000000n;
+  if (amount < 100000000n) return 2500000n;
   return 5000000n;
 }
 
