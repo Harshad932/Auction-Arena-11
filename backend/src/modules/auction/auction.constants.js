@@ -83,20 +83,26 @@ export const AUCTION_POOL_TARGET_PER_TEAM = {
 function pickBalancedBucket(players, target) {
   if (target <= 0 || players.length === 0) return [];
   const marquee = shuffleCrypto(players.filter((p) => p.category === 'MARQUEE'));
-  const others = shuffleCrypto(players.filter((p) => p.category !== 'MARQUEE'));
+  const fixed = shuffleCrypto(players.filter((p) => p.category !== 'MARQUEE' && Boolean(p.isFixed)));
+  const others = shuffleCrypto(players.filter((p) => p.category !== 'MARQUEE' && !p.isFixed));
+
   const pickedMarquee = marquee.slice(0, target);
-  const remaining = Math.max(0, target - pickedMarquee.length);
-  return [...pickedMarquee, ...others.slice(0, remaining)];
+  const remainingAfterMarquee = Math.max(0, target - pickedMarquee.length);
+  const pickedFixed = fixed.slice(0, remainingAfterMarquee);
+  const remainingAfterFixed = Math.max(0, remainingAfterMarquee - pickedFixed.length);
+  const pickedOthers = others.slice(0, remainingAfterFixed);
+
+  return [...pickedMarquee, ...pickedFixed, ...pickedOthers];
 }
 
 /**
  * Selects a role- and nationality-balanced auction pool sized for `teamCount`
  * franchises (40 × teamCount = 16 × teamCount OS + 24 × teamCount IND).
  *
- * Inside each (primaryRole, Indian/Overseas) bucket, MARQUEE players are
- * prioritized first (randomly sampled if MARQUEE alone exceeds the target,
- * so small rooms stay balanced without overflowing), and non-MARQUEE players
- * fill any remaining slots randomly.
+ * Inside each (primaryRole, Indian/Overseas) bucket, priority order is:
+ *   1. MARQUEE players (randomly sampled if MARQUEE alone exceeds target)
+ *   2. Non-MARQUEE players marked `isFixed = true` (randomly sampled if needed)
+ *   3. Remaining unfixed players to fill any leftover slots
  */
 export function selectBalancedAuctionPool(allPlayers, teamCount) {
   const teams = Number(teamCount);
