@@ -34,6 +34,7 @@ import {
   getPlayerType,
   isIndianNationality,
   rupeesToCrores,
+  selectBalancedAuctionPool,
   shuffleCrypto,
   splitPlayerName,
 } from './auction.constants.js';
@@ -741,7 +742,12 @@ export function scheduleFromSession(roomId, phaseEndsAt, isPaused, phase) {
  * Called inside startAuction transaction (rooms.service.js)
  * Sets up category-wise shuffled player queue and picks the first random player.
  */
-export async function initializeAuctionSession(tx, roomId, startsAtMs = Date.now() + START_COUNTDOWN_MS) {
+export async function initializeAuctionSession(
+  tx,
+  roomId,
+  startsAtMs = Date.now() + START_COUNTDOWN_MS,
+  teamCount = null
+) {
   const existing = await tx.auctionSession.findUnique({ where: { roomId } });
   if (existing) {
     return existing;
@@ -759,14 +765,34 @@ export async function initializeAuctionSession(tx, roomId, startsAtMs = Date.now
     );
   }
 
-  // Group players by category and shuffle randomly within each category
+  const effectiveTeamCount =
+    Number.isInteger(Number(teamCount)) && Number(teamCount) >= 1
+      ? Number(teamCount)
+      : await tx.roomParticipant.count({
+          where: {
+            roomId,
+            status: { in: ACTIVE_PARTICIPANT_STATUSES },
+          },
+        });
+
+  const selectedPlayers = selectBalancedAuctionPool(allPlayers, effectiveTeamCount);
+
+  if (selectedPlayers.length === 0) {
+    throw new AppError(
+      409,
+      'No active players matched the auction pool selection.',
+      'NO_PLAYERS_AVAILABLE'
+    );
+  }
+
+  // Group selected players by category and shuffle randomly within each category
   const orderedLots = [];
   let lotNumber = 1;
   let firstCategory = null;
   let firstCategoryIndex = 0;
 
   CATEGORY_ORDER.forEach((category, categoryOrder) => {
-    const categoryPlayers = shuffleCrypto(allPlayers.filter((p) => p.category === category));
+    const categoryPlayers = shuffleCrypto(selectedPlayers.filter((p) => p.category === category));
     if (categoryPlayers.length > 0 && firstCategory === null) {
       firstCategory = category;
       firstCategoryIndex = categoryOrder;

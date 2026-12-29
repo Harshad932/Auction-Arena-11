@@ -792,7 +792,7 @@ export async function startAuction(hostUserId, rawIdentifier) {
       );
     }
 
-    const session = await initializeAuctionSession(tx, room.id, startsAt);
+    const session = await initializeAuctionSession(tx, room.id, startsAt, activeParticipants.length);
 
     const updatedRoom = await tx.room.update({
       where: { id: room.id },
