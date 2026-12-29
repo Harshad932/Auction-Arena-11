@@ -10,6 +10,7 @@ import {
   BOWLING_STYLE_LABELS,
   CATEGORY_LABELS,
   CATEGORY_ORDER,
+  CATEGORY_POOL_PREVIEW_MS,
   CLOSE_VOTE_DURATION_MS,
   FIRST_INTRO_DURATION_MS,
   HAMMER_DURATION_MS,
@@ -110,6 +111,19 @@ async function lockLotForUpdate(tx, lotId) {
 async function getDbNow(tx) {
   const rows = await tx.$queryRaw`SELECT NOW() AS now`;
   return rows?.[0]?.now instanceof Date ? rows[0].now : new Date();
+}
+
+function deterministicShuffle(items, seedPrefix) {
+  return [...items]
+    .map((item) => ({
+      item,
+      sortKey: crypto
+        .createHash('sha256')
+        .update(`${seedPrefix}:${item.id}`)
+        .digest('hex'),
+    }))
+    .sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0))
+    .map((entry) => entry.item);
 }
 
 function areAllActiveTeamsFull(activeParticipants) {
@@ -461,20 +475,36 @@ async function buildSerializedState(tx, roomId, viewerUserId) {
   const activeFranchiseCount = activeParticipants.length;
 
   // Compute warning if skipping remaining PENDING players in this category would disqualify any team (<15).
-  const currentCatPendingCount = await tx.auctionLot.count({
+  const categoryLotRows = await tx.auctionLot.findMany({
     where: {
       sessionId: session.id,
       category: session.currentCategory,
-      status: 'PENDING',
+    },
+    include: {
+      player: true,
+      winningFranchise: {
+        select: {
+          abbreviation: true,
+          teamColour: true,
+        },
+      },
     },
   });
-  const currentCatSkippedCount = await tx.auctionLot.count({
-    where: {
-      sessionId: session.id,
-      category: session.currentCategory,
-      status: 'SKIPPED',
-    },
-  });
+  const randomizedCategoryPool = deterministicShuffle(
+    categoryLotRows,
+    `${session.id}:${session.currentCategory}`
+  ).map((lot) => ({
+    lotId: lot.id,
+    status: lot.status,
+    isSold: lot.status === 'SOLD',
+    winningTeamAbbr: lot.winningFranchise?.abbreviation || null,
+    winningTeamColour: lot.winningFranchise?.teamColour || null,
+    winningPriceCrores: lot.winningPrice ? rupeesToCrores(lot.winningPrice) : null,
+    player: serializePlayer(lot.player),
+  }));
+
+  const currentCatPendingCount = categoryLotRows.filter((l) => l.status === 'PENDING').length;
+  const currentCatSkippedCount = categoryLotRows.filter((l) => l.status === 'SKIPPED').length;
   const isCategorySkipped = currentCatPendingCount === 0 && currentCatSkippedCount > 0;
   const totalPendingAll = await tx.auctionLot.count({
     where: { sessionId: session.id, status: 'PENDING' },
@@ -642,6 +672,7 @@ async function buildSerializedState(tx, roomId, viewerUserId) {
         activeFranchiseCount > 0 &&
         skipVotesCount === activeFranchiseCount &&
         currentCatPendingCount > 0 &&
+        session.phase !== 'POOL_PREVIEW' &&
         session.phase !== 'COMPLETED',
       isCategorySkipped,
       skipCategoryImpact: {
@@ -709,6 +740,7 @@ async function buildSerializedState(tx, roomId, viewerUserId) {
       acquiredAt: entry.acquiredAt,
       player: serializePlayer(entry.player),
     })),
+    categoryPool: randomizedCategoryPool,
     feed: session.events.map((ev) => ({
       id: ev.id,
       text: ev.message,
@@ -816,9 +848,9 @@ export async function initializeAuctionSession(
       roomId,
       currentCategory: firstCategory,
       categoryIndex: firstCategoryIndex,
-      phase: 'INTRO',
+      phase: 'POOL_PREVIEW',
       isPaused: false,
-      phaseEndsAt: new Date(startsAtMs + FIRST_INTRO_DURATION_MS),
+      phaseEndsAt: new Date(startsAtMs + CATEGORY_POOL_PREVIEW_MS),
       version: 1,
     },
   });
@@ -832,33 +864,19 @@ export async function initializeAuctionSession(
       categoryOrder: spec.categoryOrder,
       pickOrder: spec.pickOrder,
       lotNumber: spec.lotNumber,
-      status: spec.lotNumber === firstLotSpec.lotNumber ? 'ACTIVE' : 'PENDING',
+      status: 'PENDING',
       basePrice: spec.basePrice,
-      startedAt: spec.lotNumber === firstLotSpec.lotNumber ? new Date(startsAtMs) : null,
+      startedAt: null,
     })),
-  });
-
-  const firstLot = await tx.auctionLot.findUnique({
-    where: {
-      sessionId_playerId: {
-        sessionId: session.id,
-        playerId: firstLotSpec.playerId,
-      },
-    },
-  });
-
-  const updatedSession = await tx.auctionSession.update({
-    where: { id: session.id },
-    data: { currentLotId: firstLot.id },
   });
 
   await addAuctionEvent(
     tx,
     session.id,
-    `${firstLotSpec.player.fullName} enters the arena (${CATEGORY_LABELS[firstCategory]})`
+    `${CATEGORY_LABELS[firstCategory]} pool preview — ${orderedLots.filter((l) => l.category === firstCategory).length} players`
   );
 
-  return updatedSession;
+  return session;
 }
 
 /**
@@ -910,6 +928,77 @@ export async function advanceRoomPhase(roomId) {
     }
 
     const now = dbNow;
+
+    if (session.phase === 'POOL_PREVIEW') {
+      let nextLot = await tx.auctionLot.findFirst({
+        where: {
+          sessionId: session.id,
+          category: session.currentCategory,
+          status: 'PENDING',
+        },
+        orderBy: { pickOrder: 'asc' },
+        include: { player: true },
+      });
+
+      let targetCategory = session.currentCategory;
+      let targetCategoryIndex = session.categoryIndex;
+
+      if (!nextLot) {
+        const nextPick = await pickNextPendingLot(tx, session.id, session.categoryIndex);
+        if (!nextPick) {
+          const done = await completeAuctionTx(
+            tx,
+            session,
+            roomId,
+            now,
+            'Auction completed — all categories done!'
+          );
+          return { roomId, roomCode: session.room.roomCode, ...done };
+        }
+        nextLot = nextPick.lot;
+        targetCategory = nextPick.category;
+        targetCategoryIndex = nextPick.categoryIndex;
+      }
+
+      await tx.auctionLot.update({
+        where: { id: nextLot.id },
+        data: { status: 'ACTIVE', startedAt: now },
+      });
+
+      const introDuration =
+        nextLot.lotNumber === 1 ? FIRST_INTRO_DURATION_MS : INTRO_DURATION_MS;
+      const endsAt = new Date(now.getTime() + introDuration);
+      const updated = await tx.auctionSession.update({
+        where: { id: session.id },
+        data: {
+          currentCategory: targetCategory,
+          categoryIndex: targetCategoryIndex,
+          phase: 'INTRO',
+          currentLotId: nextLot.id,
+          currentBidAmount: null,
+          highestBidderFranchiseId: null,
+          highestBidderUserId: null,
+          bidCount: 0,
+          phaseEndsAt: endsAt,
+          pausedRemainingMs: null,
+          version: { increment: 1 },
+        },
+      });
+
+      await addAuctionEvent(
+        tx,
+        session.id,
+        `${nextLot.player.fullName} enters the arena (${CATEGORY_LABELS[targetCategory]})`
+      );
+
+      return {
+        roomId,
+        roomCode: session.room.roomCode,
+        phase: updated.phase,
+        phaseEndsAt: updated.phaseEndsAt,
+        isPaused: false,
+      };
+    }
 
     if (session.phase === 'INTRO') {
       const lot = session.currentLotId
@@ -1137,6 +1226,46 @@ export async function advanceRoomPhase(roomId) {
       }
 
       const categoryChanged = nextPick.category !== session.currentCategory;
+      if (categoryChanged) {
+        const previewEndsAt = new Date(now.getTime() + CATEGORY_POOL_PREVIEW_MS);
+        const catCount = await tx.auctionLot.count({
+          where: {
+            sessionId: session.id,
+            category: nextPick.category,
+          },
+        });
+        const updated = await tx.auctionSession.update({
+          where: { id: session.id },
+          data: {
+            currentCategory: nextPick.category,
+            categoryIndex: nextPick.categoryIndex,
+            phase: 'POOL_PREVIEW',
+            currentLotId: null,
+            currentBidAmount: null,
+            highestBidderFranchiseId: null,
+            highestBidderUserId: null,
+            bidCount: 0,
+            phaseEndsAt: previewEndsAt,
+            pausedRemainingMs: null,
+            version: { increment: 1 },
+          },
+        });
+
+        await addAuctionEvent(
+          tx,
+          session.id,
+          `${CATEGORY_LABELS[nextPick.category]} pool preview — ${catCount} players`
+        );
+
+        return {
+          roomId,
+          roomCode: session.room.roomCode,
+          phase: updated.phase,
+          phaseEndsAt: updated.phaseEndsAt,
+          isPaused: false,
+        };
+      }
+
       await tx.auctionLot.update({
         where: { id: nextPick.lot.id },
         data: { status: 'ACTIVE', startedAt: now },
@@ -1192,7 +1321,7 @@ export async function recoverActiveAuctionTimers() {
   const activeSessions = await prisma.auctionSession.findMany({
     where: {
       isPaused: false,
-      phase: { in: ['INTRO', 'BIDDING', 'HAMMER', 'REVEAL'] },
+      phase: { in: ['POOL_PREVIEW', 'INTRO', 'BIDDING', 'HAMMER', 'REVEAL'] },
       room: { status: 'LIVE' },
     },
     select: {
@@ -1603,6 +1732,9 @@ export async function toggleSkipVote(userId, rawIdentifier) {
     if (!session || session.phase === 'COMPLETED' || (room.status !== 'LIVE' && room.status !== 'PAUSED')) {
       throw new AppError(409, 'Auction is not active.', 'AUCTION_NOT_LIVE');
     }
+    if (session.phase === 'POOL_PREVIEW') {
+      throw new AppError(409, 'Please wait for the category pool preview to finish.', 'POOL_PREVIEW_ACTIVE');
+    }
     if (!franchise) {
       throw new AppError(409, 'Your franchise is not ready.', 'FRANCHISE_REQUIRED');
     }
@@ -1839,6 +1971,9 @@ export async function skipCategory(hostUserId, rawIdentifier) {
 
     if (!session || session.phase === 'COMPLETED' || (room.status !== 'LIVE' && room.status !== 'PAUSED')) {
       throw new AppError(409, 'Auction is not active.', 'AUCTION_NOT_LIVE');
+    }
+    if (session.phase === 'POOL_PREVIEW') {
+      throw new AppError(409, 'Please wait for the category pool preview to finish.', 'POOL_PREVIEW_ACTIVE');
     }
 
     const withFranchise = room.participants.filter((p) => p.franchise);

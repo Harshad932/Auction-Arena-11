@@ -48,6 +48,7 @@ export const BOWLING_STYLE_LABELS = {
 };
 
 export const START_COUNTDOWN_MS = 3000;
+export const CATEGORY_POOL_PREVIEW_MS = 5000;
 export const FIRST_INTRO_DURATION_MS = 4500;
 export const INTRO_DURATION_MS = 2800;
 export const BIDDING_DURATION_MS = 15000;
