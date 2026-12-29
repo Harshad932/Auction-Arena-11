@@ -66,6 +66,71 @@ export const MIN_PLAYER_RESERVE_RUPEES = 3000000n; // ₹0.30 Cr
 export const RUPEES_PER_CRORE = 10000000n; // 1e7 rupees = ₹1.00 Cr
 
 /**
+ * Balanced double-pool (×2 max squad = 40 players/team) target quotas
+ * per active franchise:
+ *   Overseas = 16 / team (2 × MAX_OVERSEAS = 8)
+ *   Indian   = 24 / team (2 × 12)
+ *   Total    = 40 / team (2 × MAX_SQUAD_SIZE = 20)
+ */
+export const AUCTION_POOL_TARGET_PER_TEAM = {
+  BATTER: { indian: 7, overseas: 4 },
+  FAST_BOWLER: { indian: 6, overseas: 4 },
+  ALL_ROUNDER: { indian: 4, overseas: 4 },
+  SPINNER: { indian: 4, overseas: 2 },
+  WICKETKEEPER: { indian: 3, overseas: 2 },
+};
+
+function pickBalancedBucket(players, target) {
+  if (target <= 0 || players.length === 0) return [];
+  const marquee = shuffleCrypto(players.filter((p) => p.category === 'MARQUEE'));
+  const fixed = shuffleCrypto(players.filter((p) => p.category !== 'MARQUEE' && Boolean(p.isFixed)));
+  const others = shuffleCrypto(players.filter((p) => p.category !== 'MARQUEE' && !p.isFixed));
+
+  const pickedMarquee = marquee.slice(0, target);
+  const remainingAfterMarquee = Math.max(0, target - pickedMarquee.length);
+  const pickedFixed = fixed.slice(0, remainingAfterMarquee);
+  const remainingAfterFixed = Math.max(0, remainingAfterMarquee - pickedFixed.length);
+  const pickedOthers = others.slice(0, remainingAfterFixed);
+
+  return [...pickedMarquee, ...pickedFixed, ...pickedOthers];
+}
+
+/**
+ * Selects a role- and nationality-balanced auction pool sized for `teamCount`
+ * franchises (40 × teamCount = 16 × teamCount OS + 24 × teamCount IND).
+ *
+ * Inside each (primaryRole, Indian/Overseas) bucket, priority order is:
+ *   1. MARQUEE players (randomly sampled if MARQUEE alone exceeds target)
+ *   2. Non-MARQUEE players marked `isFixed = true` (randomly sampled if needed)
+ *   3. Remaining unfixed players to fill any leftover slots
+ */
+export function selectBalancedAuctionPool(allPlayers, teamCount) {
+  const teams = Number(teamCount);
+  if (!Number.isInteger(teams) || teams < 1) {
+    return [...allPlayers];
+  }
+
+  const selected = [];
+  for (const [role, quota] of Object.entries(AUCTION_POOL_TARGET_PER_TEAM)) {
+    const rolePlayers = allPlayers.filter((p) => p.primaryRole === role);
+    const indianPlayers = rolePlayers.filter((p) => isIndianNationality(p.nationality));
+    const overseasPlayers = rolePlayers.filter((p) => !isIndianNationality(p.nationality));
+
+    selected.push(
+      ...pickBalancedBucket(indianPlayers, quota.indian * teams),
+      ...pickBalancedBucket(overseasPlayers, quota.overseas * teams)
+    );
+  }
+
+  const seenIds = new Set();
+  return selected.filter((player) => {
+    if (seenIds.has(player.id)) return false;
+    seenIds.add(player.id);
+    return true;
+  });
+}
+
+/**
  * Exact bid increment rule in integer rupees (uses strict `<` so every tier
  * lands cleanly on ₹1.00, ₹2.00, ₹5.00, and ₹10.00 Cr without drifting):
  *   <  ₹1.00 Cr -> +₹0.05 Cr (5L)   e.g. 0.30 → 0.35 → ... → 0.95 → 1.00

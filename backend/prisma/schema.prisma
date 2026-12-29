@@ -219,6 +219,7 @@ model Player {
   uncapped      Boolean        @default(false)
   photographKey String?        @map("photograph_key") @db.Text
   isActive      Boolean        @default(true) @map("is_active")
+  isFixed       Boolean        @default(false) @map("is_fixed")
   createdAt     DateTime       @default(now()) @map("created_at")
   updatedAt     DateTime       @updatedAt @map("updated_at")
   auctionLots   AuctionLot[]
