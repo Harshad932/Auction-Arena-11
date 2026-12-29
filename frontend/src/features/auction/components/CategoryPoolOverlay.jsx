@@ -5,6 +5,15 @@ export default function CategoryPoolOverlay({
 }) {
   const safeSeconds = Math.max(0, Math.min(5, secondsLeft));
   const progressPct = (safeSeconds / 5) * 100;
+  const count = pool.length;
+  const densityClass =
+    count > 60
+      ? 'is-dense'
+      : count > 36
+        ? 'is-many'
+        : count > 18
+          ? 'is-medium'
+          : 'is-few';
 
   return (
     <div
@@ -13,12 +22,12 @@ export default function CategoryPoolOverlay({
       aria-modal="true"
       aria-label={`${categoryLabel || 'Category'} player pool preview`}
     >
-      <div className="cp-stage">
+      <div className={`cp-stage ${densityClass}`}>
         <div className="cp-header">
           <span className="cp-eyebrow">Upcoming Category Pool</span>
           <h1 className="font-display cp-title">{`${categoryLabel || 'Marquee'} Pool`}</h1>
           <p className="cp-sub">
-            {`${pool.length} players • Players will be called in random order`}
+            {`${count} players • Players will be called in random order`}
           </p>
           <div className="cp-timer-wrap">
             <div className="cp-timer-track">
@@ -33,7 +42,7 @@ export default function CategoryPoolOverlay({
         <ul className="cp-names-grid" aria-label="Player names">
           {pool.map((item) => (
             <li key={item.lotId} className="cp-name-pill">
-              {item.player?.fullName}
+              <span className="cp-name-text">{item.player?.fullName}</span>
             </li>
           ))}
         </ul>
