@@ -8,6 +8,8 @@ import {
   PlayerCard,
   Reveal,
 } from './components/AuctionVisuals';
+import CategoryPoolDrawer from './components/CategoryPoolDrawer';
+import CategoryPoolOverlay from './components/CategoryPoolOverlay';
 import HostControlsDrawer from './components/HostControlsDrawer';
 import SquadDrawer from './components/SquadDrawer';
 import './liveAuction.css';
@@ -31,7 +33,7 @@ export default function LiveAuctionArena({
   busyAction,
   noticeMessage,
 }) {
-  const { room, session, currentLot, myFranchise, franchises, mySquad, feed } =
+  const { room, session, currentLot, myFranchise, franchises, mySquad, categoryPool, feed } =
     auctionState;
 
   const isHost = Boolean(room?.isHost);
@@ -44,6 +46,9 @@ export default function LiveAuctionArena({
 
   const [sound, setSound] = useState(true);
   const [overlay, setOverlay] = useState(false);
+  const [poolOpen, setPoolOpen] = useState(false);
+  const [pickedPoolLotId, setPickedPoolLotId] = useState(null);
+  const [poolSeconds, setPoolSeconds] = useState(5);
   const [hostOpen, setHostOpen] = useState(false);
   const [hostAsk, setHostAsk] = useState(null);
   const [confirm, ask] = useState(null);
@@ -105,6 +110,21 @@ export default function LiveAuctionArena({
     }, 200);
     return () => window.clearInterval(timer);
   }, [paused, phase, session?.phaseEndsAt, session?.remainingMs]);
+
+  // Countdown for the 5-second category pool preview screen
+  useEffect(() => {
+    if (phase !== 'POOL_PREVIEW') return undefined;
+    const computePoolSeconds = () => {
+      if (!session?.phaseEndsAt) return 5;
+      const approxServerNow = Date.now() + serverOffsetRef.current;
+      return Math.max(0, Math.ceil((session.phaseEndsAt - approxServerNow) / 1000));
+    };
+    setPoolSeconds(computePoolSeconds());
+    const timer = window.setInterval(() => {
+      setPoolSeconds(computePoolSeconds());
+    }, 150);
+    return () => window.clearInterval(timer);
+  }, [phase, session?.phaseEndsAt]);
 
   // Countdown for active 30s close-room majority vote
   useEffect(() => {
@@ -238,10 +258,15 @@ export default function LiveAuctionArena({
     };
   }, [currentLot?.id, phase, session?.phaseEndsAt]);
 
-  // Close overlays when hammer/reveal hits
+  // Close overlays when pool preview/hammer/reveal hits
   useEffect(() => {
-    if (phase === 'HAMMER' || phase === 'REVEAL') {
+    if (phase === 'POOL_PREVIEW' || phase === 'HAMMER' || phase === 'REVEAL') {
       setOverlay(false);
+      setPoolOpen(false);
+      setPickedPoolLotId(null);
+      if (phase === 'POOL_PREVIEW') {
+        setHostOpen(false);
+      }
       ask(null);
     }
   }, [phase]);
@@ -563,6 +588,8 @@ export default function LiveAuctionArena({
                 className="mx-hbtn hp-open"
                 onClick={() => {
                   setOverlay(false);
+                  setPoolOpen(false);
+                  setPickedPoolLotId(null);
                   setHostOpen((prev) => !prev);
                 }}
               >
@@ -602,9 +629,24 @@ export default function LiveAuctionArena({
             </span>
             <button
               type="button"
+              className="mx-hbtn cyan"
+              disabled={phase === 'POOL_PREVIEW'}
+              onClick={() => {
+                setHostOpen(false);
+                setOverlay(false);
+                setPickedPoolLotId(null);
+                setPoolOpen((prev) => !prev);
+              }}
+            >
+              {`☰ Pool (${(categoryPool || []).length})`}
+            </button>
+            <button
+              type="button"
               className="mx-hbtn"
               onClick={() => {
                 setHostOpen(false);
+                setPoolOpen(false);
+                setPickedPoolLotId(null);
                 setOverlay(true);
               }}
             >
@@ -864,6 +906,27 @@ export default function LiveAuctionArena({
             </div>
           ))}
         </div>
+
+        {poolOpen && phase !== 'POOL_PREVIEW' ? (
+          <CategoryPoolDrawer
+            categoryLabel={session?.currentCategoryLabel || 'Marquee'}
+            pool={categoryPool || []}
+            pickedLotId={pickedPoolLotId}
+            onPick={setPickedPoolLotId}
+            onClose={() => {
+              setPoolOpen(false);
+              setPickedPoolLotId(null);
+            }}
+          />
+        ) : null}
+
+        {phase === 'POOL_PREVIEW' ? (
+          <CategoryPoolOverlay
+            categoryLabel={session?.currentCategoryLabel || 'Marquee'}
+            pool={categoryPool || []}
+            secondsLeft={poolSeconds}
+          />
+        ) : null}
 
         {overlay ? (
           <SquadDrawer

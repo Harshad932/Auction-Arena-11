@@ -55,6 +55,7 @@ enum PlayerCategory {
 }
 
 enum AuctionPhase {
+  POOL_PREVIEW
   INTRO
   BIDDING
   HAMMER
