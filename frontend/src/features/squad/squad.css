@@ -226,6 +226,107 @@
   animation: aiPulseRing 2s ease-out 0.9s infinite;
 }
 
+@keyframes celebSpin {
+  to { transform: rotate(360deg); }
+}
+
+.celeb-spin {
+  animation: celebSpin 0.8s linear infinite;
+}
+
+@keyframes celebTrophyFloat {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-6px) scale(1.04); }
+}
+
+.celeb-trophy-float {
+  animation: celebTrophyFloat 2.8s ease-in-out infinite;
+}
+
+@keyframes celebGoldGlow {
+  0%, 100% {
+    box-shadow: 0 0 36px -10px rgba(251, 191, 36, 0.45), inset 0 1px 0 rgba(254, 240, 138, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 54px -6px rgba(251, 191, 36, 0.72), inset 0 1px 0 rgba(254, 240, 138, 0.45);
+  }
+}
+
+.celeb-champion-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse 80% 55% at 50% 0%, rgba(251, 191, 36, 0.2), transparent 65%),
+    linear-gradient(155deg, #1a1e2e 0%, #111827 55%, #1d1709 100%);
+  border: 2px solid rgba(251, 191, 36, 0.8);
+  animation: celebGoldGlow 3.2s ease-in-out infinite;
+}
+
+.celeb-runnerup-card {
+  border-radius: 14px;
+  background:
+    radial-gradient(ellipse 70% 50% at 15% 0%, rgba(203, 213, 225, 0.14), transparent 65%),
+    linear-gradient(160deg, #151f31 0%, #101827 100%);
+  border: 1.5px solid rgba(203, 213, 225, 0.55);
+  box-shadow: 0 0 28px -12px rgba(203, 213, 225, 0.35);
+}
+
+.celeb-third-card {
+  border-radius: 14px;
+  background:
+    radial-gradient(ellipse 70% 50% at 15% 0%, rgba(217, 119, 6, 0.15), transparent 65%),
+    linear-gradient(160deg, #181c2b 0%, #101827 100%);
+  border: 1.5px solid rgba(217, 119, 6, 0.55);
+  box-shadow: 0 0 24px -12px rgba(217, 119, 6, 0.35);
+}
+
+.celeb-fourth-card {
+  border-radius: 14px;
+  background:
+    radial-gradient(ellipse 70% 50% at 15% 0%, rgba(56, 189, 248, 0.14), transparent 65%),
+    linear-gradient(160deg, #121f31 0%, #101827 100%);
+  border: 1.5px solid rgba(56, 189, 248, 0.5);
+  box-shadow: 0 0 24px -12px rgba(56, 189, 248, 0.3);
+}
+
+@keyframes celebCardEnter {
+  from { opacity: 0; transform: translateY(14px) scale(0.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.celeb-card-enter {
+  animation: celebCardEnter 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes celebConfettiFall {
+  0% { transform: translateY(-24px) rotate(0deg); opacity: 0; }
+  12% { opacity: 0.9; }
+  85% { opacity: 0.8; }
+  100% { transform: translateY(280px) rotate(540deg); opacity: 0; }
+}
+
+.celeb-confetti-piece {
+  position: absolute;
+  top: -12px;
+  width: 7px;
+  height: 11px;
+  border-radius: 2px;
+  pointer-events: none;
+  animation: celebConfettiFall linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .ai-pulse-ring, .ai-pulse-ring-delay { animation: none; }
+  .ai-pulse-ring,
+  .ai-pulse-ring-delay,
+  .celeb-spin,
+  .celeb-trophy-float,
+  .celeb-champion-card,
+  .celeb-card-enter,
+  .celeb-confetti-piece {
+    animation: none;
+  }
+  .celeb-confetti-piece {
+    display: none;
+  }
 }

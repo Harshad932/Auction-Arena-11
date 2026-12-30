@@ -235,12 +235,29 @@ function serializeAiEvaluation(room) {
     status: evalRow.status,
     provider: evalRow.provider || null,
     model: evalRow.model || null,
+    isDirectWinner: evalRow.provider === 'direct',
     rubricMax: RUBRIC_MAX,
     rankings: Array.isArray(evalRow.rankings) ? evalRow.rankings : [],
     excludedTeams: Array.isArray(evalRow.excludedTeams) ? evalRow.excludedTeams : [],
     startedAt: evalRow.startedAt ? evalRow.startedAt.getTime() : null,
     completedAt: evalRow.completedAt ? evalRow.completedAt.getTime() : null,
   };
+}
+
+function buildDirectWinnerPayload(soleTeam) {
+  return [
+    {
+      rank: 1,
+      franchiseId: soleTeam.franchiseId,
+      teamName: soleTeam.teamName,
+      abbreviation: soleTeam.abbreviation,
+      teamColour: soleTeam.teamColour,
+      isDirectWinner: true,
+      totalScore: null,
+      subScores: null,
+      reason: 'Only qualified franchise with a locked Playing XI — declared Champion directly.',
+    },
+  ];
 }
 
 function extractEvaluationInputs(room) {
@@ -801,7 +818,15 @@ export async function runAiEvaluationJob(roomId) {
     }
 
     const { eligibleTeams, excludedTeams } = extractEvaluationInputs(room);
-    const result = await evaluateLockedTeams(eligibleTeams);
+    const result =
+      eligibleTeams.length === 1
+        ? {
+            provider: 'direct',
+            model: 'single-qualified',
+            rankings: buildDirectWinnerPayload(eligibleTeams[0]),
+            errorMessage: null,
+          }
+        : await evaluateLockedTeams(eligibleTeams);
     const completedAt = new Date();
 
     const saved = await prisma.$transaction(async (tx) => {
@@ -946,7 +971,8 @@ export async function beginAiEvaluation(hostUserId, rawIdentifier) {
       );
     }
 
-    const { excludedTeams } = extractEvaluationInputs(freshRoom);
+    const { eligibleTeams, excludedTeams } = extractEvaluationInputs(freshRoom);
+    const isDirectWinner = eligibleTeams.length === 1;
 
     await tx.room.update({
       where: { id: room.id },
@@ -956,26 +982,45 @@ export async function beginAiEvaluation(hostUserId, rawIdentifier) {
     await tx.aiEvaluation.upsert({
       where: { roomId: room.id },
       update: {},
-      create: {
-        roomId: room.id,
-        status: 'PENDING',
-        excludedTeams,
-        startedAt: now,
-      },
+      create: isDirectWinner
+        ? {
+            roomId: room.id,
+            status: 'COMPLETED',
+            provider: 'direct',
+            model: 'single-qualified',
+            rankings: buildDirectWinnerPayload(eligibleTeams[0]),
+            excludedTeams,
+            startedAt: now,
+            completedAt: now,
+          }
+        : {
+            roomId: room.id,
+            status: 'PENDING',
+            excludedTeams,
+            startedAt: now,
+          },
     });
 
     const refreshed = await findRoomForSquad(tx, room.id);
+    const evalStatus = refreshed.aiEvaluation?.status;
     return {
       roomId: room.id,
       roomCode: room.roomCode,
-      shouldEmitStarted: true,
-      shouldTriggerJob: refreshed.aiEvaluation?.status === 'PENDING',
+      shouldEmitStarted: evalStatus === 'PENDING',
+      shouldEmitCompleted: evalStatus === 'COMPLETED',
+      shouldTriggerJob: evalStatus === 'PENDING',
       state: buildSquadStatePayload(refreshed, hostUserId),
     };
   });
 
   if (outcome.shouldEmitStarted) {
     emitToRoom(outcome.roomId, 'squad:evaluationStarted', {
+      roomCode: outcome.roomCode,
+      timestamp: Date.now(),
+    });
+  }
+  if (outcome.shouldEmitCompleted) {
+    emitToRoom(outcome.roomId, 'squad:evaluationCompleted', {
       roomCode: outcome.roomCode,
       timestamp: Date.now(),
     });

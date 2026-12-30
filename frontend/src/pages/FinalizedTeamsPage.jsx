@@ -20,19 +20,27 @@ export default function FinalizedTeamsPage() {
   const accessToken = useSelector(selectAccessToken);
   const currentUser = useSelector(selectCurrentUser);
 
+  const [evalPollingActive, setEvalPollingActive] = useState(false);
   const { data: squadRes, isLoading, error, refetch } = useGetSquadStateQuery(roomCode, {
     skip: !roomCode,
-    pollingInterval: 4000,
+    pollingInterval: evalPollingActive ? 2000 : 4000,
   });
   const [beginEval, { isLoading: isBeginningEval }] = useBeginAiEvaluationMutation();
   const [leavePostAuction, { isLoading: isLeaving }] = useLeavePostAuctionRoomMutation();
 
   const squadState = squadRes?.data || null;
   const room = squadState?.room || null;
+  const evaluation = squadState?.evaluation || null;
+  const isEvalCompleted = evaluation?.status === 'COMPLETED';
+  const isEvaluating = room?.status === 'EVALUATING' && !isEvalCompleted;
   const franchises = squadState?.franchises || [];
   const stats = squadState?.stats || {};
   const myFranchise = squadState?.myFranchise || null;
   const isHost = Boolean(room?.isHost);
+
+  useEffect(() => {
+    setEvalPollingActive(isEvaluating);
+  }, [isEvaluating]);
 
   const [selectedTeamId, setSelectedTeamId] = useState(null);
   const [selectedCard, setSelectedCard] = useState(null);
@@ -53,14 +61,14 @@ export default function FinalizedTeamsPage() {
   }, [franchises, selectedTeamId]);
 
   useEffect(() => {
-    if (room?.status === 'EVALUATING') {
+    if (isEvalCompleted && room?.roomCode) {
       navigate(`/rooms/${room.roomCode}/evaluating`, { replace: true });
       return;
     }
     if (room?.status === 'COMPLETED' && myFranchise?.canSelectXi) {
       navigate(`/rooms/${room.roomCode}/playing-xi`, { replace: true });
     }
-  }, [myFranchise?.canSelectXi, navigate, room?.roomCode, room?.status]);
+  }, [isEvalCompleted, myFranchise?.canSelectXi, navigate, room?.roomCode, room?.status]);
 
   useEffect(() => {
     const prev = document.title;
@@ -79,7 +87,11 @@ export default function FinalizedTeamsPage() {
 
     const join = () => sock.emit('room:join', room.roomCode);
     const onUpdated = () => refetch();
-    const onEval = () => navigate(`/rooms/${room.roomCode}/evaluating`, { replace: true });
+    const onEvalStarted = () => {
+      showToast('AI evaluation started — feel free to keep viewing teams!');
+      refetch();
+    };
+    const onEvalCompleted = () => navigate(`/rooms/${room.roomCode}/evaluating`, { replace: true });
     const onHostTransferred = (payload) => {
       if (currentUser?.id && payload?.newHostUserId === currentUser.id) {
         setNewHostModal({ reason: payload.reason || 'HOST_LEFT' });
@@ -94,7 +106,8 @@ export default function FinalizedTeamsPage() {
     if (sock.connected) join();
     sock.on('connect', join);
     sock.on('squad:updated', onUpdated);
-    sock.on('squad:evaluationStarted', onEval);
+    sock.on('squad:evaluationStarted', onEvalStarted);
+    sock.on('squad:evaluationCompleted', onEvalCompleted);
     sock.on('room:hostTransferred', onHostTransferred);
     sock.on('room:closed', onClosed);
     sock.on('room:participantRemoved', onRemoved);
@@ -102,7 +115,8 @@ export default function FinalizedTeamsPage() {
     return () => {
       sock.off('connect', join);
       sock.off('squad:updated', onUpdated);
-      sock.off('squad:evaluationStarted', onEval);
+      sock.off('squad:evaluationStarted', onEvalStarted);
+      sock.off('squad:evaluationCompleted', onEvalCompleted);
       sock.off('room:hostTransferred', onHostTransferred);
       sock.off('room:closed', onClosed);
       sock.off('room:participantRemoved', onRemoved);
@@ -138,10 +152,15 @@ export default function FinalizedTeamsPage() {
   };
 
   const handleBeginEvaluation = async () => {
-    if (!isHost || !stats.canBeginEvaluation || isBeginningEval) return;
+    if (!isHost || !stats.canBeginEvaluation || isBeginningEval || isEvaluating) return;
     try {
-      await beginEval(room.roomCode).unwrap();
-      navigate(`/rooms/${room.roomCode}/evaluating`, { replace: true });
+      const res = await beginEval(room.roomCode).unwrap();
+      if (res?.data?.evaluation?.status === 'COMPLETED') {
+        navigate(`/rooms/${room.roomCode}/evaluating`, { replace: true });
+        return;
+      }
+      showToast('AI evaluation started — you can keep browsing teams!');
+      refetch();
     } catch (err) {
       showToast(err?.data?.message || 'Unable to begin AI evaluation right now.');
     }
@@ -180,21 +199,25 @@ export default function FinalizedTeamsPage() {
     stats.totalTeams > 0 && stats.selectingTeams === 0 && stats.lockedTeams >= 1;
   const allReadyLabel = noWinner
     ? 'NO WINNER • 0 QUALIFIED'
-    : allLocked
-      ? `ALL ${stats.totalTeams} TEAMS LOCKED`
-      : readyForEval
-        ? `${stats.lockedTeams} LOCKED • ${(stats.incompleteTeams || 0) + (stats.forfeitedTeams || 0)} OUT`
-        : stats.incompleteTeams > 0 || stats.forfeitedTeams > 0
-          ? `${stats.lockedTeams}/${stats.totalTeams} LOCKED • ${(stats.incompleteTeams || 0) + (stats.forfeitedTeams || 0)} OUT`
-          : `${stats.lockedTeams}/${stats.totalTeams} TEAMS LOCKED`;
+    : isEvaluating
+      ? 'AI EVALUATING...'
+      : allLocked
+        ? `ALL ${stats.totalTeams} TEAMS LOCKED`
+        : readyForEval
+          ? `${stats.lockedTeams} LOCKED • ${(stats.incompleteTeams || 0) + (stats.forfeitedTeams || 0)} OUT`
+          : stats.incompleteTeams > 0 || stats.forfeitedTeams > 0
+            ? `${stats.lockedTeams}/${stats.totalTeams} LOCKED • ${(stats.incompleteTeams || 0) + (stats.forfeitedTeams || 0)} OUT`
+            : `${stats.lockedTeams}/${stats.totalTeams} TEAMS LOCKED`;
 
   const footerMessage = noWinner
     ? 'No Winner — No franchise reached 15 players. Results remain available for 30 minutes before cleanup.'
-    : allLocked
-      ? `All ${stats.totalTeams} franchises have locked their Playing XI.`
-      : readyForEval
-        ? `${stats.incompleteTeams || 0} disqualified, ${stats.forfeitedTeams || 0} forfeited. All qualified teams are locked and ready for AI evaluation.`
-        : `Waiting for ${stats.selectingTeams} qualified franchise(s) to lock their Playing XI.`;
+    : isEvaluating
+      ? 'AI is evaluating all locked Playing XIs — keep viewing teams until results open automatically.'
+      : allLocked
+        ? `All ${stats.totalTeams} franchises have locked their Playing XI.`
+        : readyForEval
+          ? `${stats.incompleteTeams || 0} disqualified, ${stats.forfeitedTeams || 0} forfeited. All qualified teams are locked and ready for AI evaluation.`
+          : `Waiting for ${stats.selectingTeams} qualified franchise(s) to lock their Playing XI.`;
 
   return (
     <div className="xi-shell lg:h-screen lg:overflow-hidden overflow-x-hidden">
@@ -600,14 +623,18 @@ export default function FinalizedTeamsPage() {
       {/* FOOTER BAR */}
       <footer className="h-[50px] px-4 bg-[#0d1524] border-t border-[#1f2d43] flex items-center justify-between gap-4 shrink-0">
         <div className="flex items-center gap-2 text-[12px] text-slate-300 truncate">
-          <span
-            className={`material-symbols-outlined text-[16px] shrink-0 ${
-              readyForEval ? 'text-emerald-400' : 'text-amber-300'
-            }`}
-            aria-hidden="true"
-          >
-            {readyForEval ? 'check' : 'hourglass_top'}
-          </span>
+          {isEvaluating ? (
+            <span className="celeb-spin inline-block w-3.5 h-3.5 rounded-full border-2 border-amber-300/30 border-t-amber-300 shrink-0" aria-hidden="true" />
+          ) : (
+            <span
+              className={`material-symbols-outlined text-[16px] shrink-0 ${
+                readyForEval ? 'text-emerald-400' : 'text-amber-300'
+              }`}
+              aria-hidden="true"
+            >
+              {readyForEval ? 'check' : 'hourglass_top'}
+            </span>
+          )}
           <span className="truncate">{footerMessage}</span>
         </div>
 
@@ -615,15 +642,29 @@ export default function FinalizedTeamsPage() {
         {isHost ? (
           <button
             type="button"
-            disabled={!stats.canBeginEvaluation || isBeginningEval}
+            disabled={!stats.canBeginEvaluation || isBeginningEval || isEvaluating}
             onClick={handleBeginEvaluation}
             className="fin-eval-btn inline-flex items-center gap-1.5 px-4 py-1.5 text-[11.5px] font-extrabold tracking-wider uppercase cursor-pointer shrink-0"
           >
-            <span>{isBeginningEval ? 'Starting...' : 'Begin AI Evaluation'}</span>
-            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-              arrow_forward
-            </span>
+            {isBeginningEval || isEvaluating ? (
+              <>
+                <span className="celeb-spin inline-block w-3.5 h-3.5 rounded-full border-2 border-[#1c1300]/30 border-t-[#1c1300]" aria-hidden="true" />
+                <span>Evaluating...</span>
+              </>
+            ) : (
+              <>
+                <span>Begin AI Evaluation</span>
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  arrow_forward
+                </span>
+              </>
+            )}
           </button>
+        ) : isEvaluating ? (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-amber-500/15 border border-amber-400/40 text-amber-300 text-[11px] font-bold uppercase tracking-wider shrink-0">
+            <span className="celeb-spin inline-block w-3 h-3 rounded-full border-2 border-amber-300/30 border-t-amber-300" aria-hidden="true" />
+            Evaluating...
+          </span>
         ) : null}
       </footer>
 
@@ -642,7 +683,7 @@ export default function FinalizedTeamsPage() {
           stats={stats}
           onRefetch={refetch}
           onBeginEvaluation={handleBeginEvaluation}
-          isBeginningEval={isBeginningEval}
+          isBeginningEval={isBeginningEval || isEvaluating}
           onToast={showToast}
         />
       ) : null}

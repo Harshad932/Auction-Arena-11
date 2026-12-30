@@ -247,7 +247,7 @@ export default function SquadHostControlsDrawer({
                 }}
                 className="fin-eval-btn w-full py-2 text-[11.5px] font-extrabold uppercase tracking-wider cursor-pointer"
               >
-                {isBeginningEval ? 'Starting...' : 'Begin AI Evaluation →'}
+                {isBeginningEval ? 'Evaluating...' : 'Begin AI Evaluation →'}
               </button>
             ) : null}
             <button
