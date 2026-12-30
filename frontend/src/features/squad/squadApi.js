@@ -11,6 +11,15 @@ export const squadApi = baseApi.injectEndpoints({
         { type: 'Squad', id: roomIdentifier },
       ],
     }),
+    getAiEvaluation: builder.query({
+      query: (roomIdentifier) => ({
+        url: `/squad/${encodeURIComponent(roomIdentifier)}/evaluation`,
+        method: 'GET',
+      }),
+      providesTags: (_result, _err, roomIdentifier) => [
+        { type: 'Squad', id: roomIdentifier },
+      ],
+    }),
     savePlayingXiDraft: builder.mutation({
       query: ({ roomIdentifier, ...body }) => ({
         url: `/squad/${encodeURIComponent(roomIdentifier)}/draft`,
@@ -49,6 +58,7 @@ export const squadApi = baseApi.injectEndpoints({
 
 export const {
   useGetSquadStateQuery,
+  useGetAiEvaluationQuery,
   useSavePlayingXiDraftMutation,
   useLockPlayingXiMutation,
   useBeginAiEvaluationMutation,

@@ -22,10 +22,12 @@ import {
 } from '../auction/auction.constants.js';
 import { ACTIVE_PARTICIPANT_STATUSES } from '../rooms/rooms.constants.js';
 import { isUuid, normalizeRoomIdentifier } from '../rooms/rooms.validation.js';
+import { RUBRIC_MAX, evaluateLockedTeams } from './aiEvaluation.engine.js';
 
 export const MIN_PLAYING_XI_PLAYERS = 15;
 export const MAX_XI_OVERSEAS = 4;
 const POST_AUCTION_STATUSES = ['COMPLETED', 'EVALUATING'];
+const activeEvaluationRooms = new Set();
 
 const SHORT_ROLES = {
   BATTER: 'BAT',
@@ -190,6 +192,7 @@ async function findRoomForSquad(tx, rawIdentifier) {
   const room = await tx.room.findFirst({
     where,
     include: {
+      aiEvaluation: true,
       host: { select: { id: true, username: true, firstName: true, lastName: true } },
       participants: {
         orderBy: { joinOrder: 'asc' },
@@ -222,6 +225,90 @@ async function findRoomForSquad(tx, rawIdentifier) {
     throw new AppError(404, 'Auction room not found.', 'ROOM_NOT_FOUND');
   }
   return room;
+}
+
+function serializeAiEvaluation(room) {
+  const evalRow = room.aiEvaluation;
+  if (!evalRow) return null;
+  return {
+    id: evalRow.id,
+    status: evalRow.status,
+    provider: evalRow.provider || null,
+    model: evalRow.model || null,
+    rubricMax: RUBRIC_MAX,
+    rankings: Array.isArray(evalRow.rankings) ? evalRow.rankings : [],
+    excludedTeams: Array.isArray(evalRow.excludedTeams) ? evalRow.excludedTeams : [],
+    startedAt: evalRow.startedAt ? evalRow.startedAt.getTime() : null,
+    completedAt: evalRow.completedAt ? evalRow.completedAt.getTime() : null,
+  };
+}
+
+function extractEvaluationInputs(room) {
+  const franchiseParticipants = (room.participants || []).filter(
+    (p) => p.franchise && p.status !== 'REMOVED'
+  );
+  const eligibleTeams = [];
+  const excludedTeams = [];
+
+  for (const p of franchiseParticipants) {
+    const f = p.franchise;
+    const squadCount = f.squadPlayers.length;
+    const isLocked = Boolean(f.playingXi?.isLocked);
+    const hasMinimumPlayers = squadCount >= MIN_PLAYING_XI_PLAYERS;
+
+    if (!hasMinimumPlayers) {
+      excludedTeams.push({
+        franchiseId: f.id,
+        teamName: f.teamName,
+        abbreviation: f.abbreviation,
+        teamColour: f.teamColour,
+        reason: 'DISQUALIFIED',
+        label: 'Disqualified (<15 players)',
+      });
+      continue;
+    }
+
+    if (!isLocked) {
+      excludedTeams.push({
+        franchiseId: f.id,
+        teamName: f.teamName,
+        abbreviation: f.abbreviation,
+        teamColour: f.teamColour,
+        reason: 'FORFEITED',
+        label: 'Forfeited (XI not locked)',
+      });
+      continue;
+    }
+
+    const slots = [...(f.playingXi.slots || [])]
+      .sort((a, b) => a.slotNumber - b.slotNumber)
+      .map((slot) => {
+        const player = slot.squadPlayer.player;
+        return {
+          slotNumber: slot.slotNumber,
+          playerId: player.id,
+          fullName: player.fullName,
+          nationality: player.nationality,
+          primaryRole: player.primaryRole,
+          secondaryRole: player.secondaryRole || null,
+          battingStyle: player.battingStyle || null,
+          bowlingStyle: player.bowlingStyle || null,
+          isCaptain: slot.isCaptain,
+          isViceCaptain: slot.isViceCaptain,
+          isWicketkeeper: slot.isWicketkeeper,
+        };
+      });
+
+    eligibleTeams.push({
+      franchiseId: f.id,
+      teamName: f.teamName,
+      abbreviation: f.abbreviation,
+      teamColour: f.teamColour,
+      slots,
+    });
+  }
+
+  return { eligibleTeams, excludedTeams };
 }
 
 function buildSquadStatePayload(room, viewerUserId) {
@@ -336,6 +423,7 @@ function buildSquadStatePayload(room, viewerUserId) {
     mySquad,
     myPlayingXi: viewerFranchiseObj?.playingXi || null,
     franchises,
+    evaluation: serializeAiEvaluation(room),
     stats: {
       totalTeams: franchises.length,
       lockedTeams,
@@ -669,6 +757,134 @@ export async function lockPlayingXi(userId, rawIdentifier, payload) {
   return outcome.state;
 }
 
+export async function runAiEvaluationJob(roomId) {
+  if (activeEvaluationRooms.has(roomId)) {
+    return null;
+  }
+  activeEvaluationRooms.add(roomId);
+
+  try {
+    const room = await prisma.room.findUnique({
+      where: { id: roomId },
+      include: {
+        aiEvaluation: true,
+        participants: {
+          orderBy: { joinOrder: 'asc' },
+          include: {
+            franchise: {
+              include: {
+                squadPlayers: { include: { player: true } },
+                playingXi: {
+                  include: {
+                    slots: {
+                      orderBy: { slotNumber: 'asc' },
+                      include: {
+                        squadPlayer: { include: { player: true } },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (
+      !room ||
+      room.status !== 'EVALUATING' ||
+      !room.aiEvaluation ||
+      room.aiEvaluation.status === 'COMPLETED'
+    ) {
+      return null;
+    }
+
+    const { eligibleTeams, excludedTeams } = extractEvaluationInputs(room);
+    const result = await evaluateLockedTeams(eligibleTeams);
+    const completedAt = new Date();
+
+    const saved = await prisma.$transaction(async (tx) => {
+      await acquireSquadLock(tx, room.id);
+      const freshRoom = await tx.room.findUnique({
+        where: { id: room.id },
+        select: { id: true, roomCode: true, status: true, aiEvaluation: { select: { id: true, status: true } } },
+      });
+      if (
+        !freshRoom ||
+        freshRoom.status !== 'EVALUATING' ||
+        !freshRoom.aiEvaluation ||
+        freshRoom.aiEvaluation.status === 'COMPLETED'
+      ) {
+        return null;
+      }
+
+      await tx.aiEvaluation.update({
+        where: { id: freshRoom.aiEvaluation.id },
+        data: {
+          status: 'COMPLETED',
+          provider: result.provider,
+          model: result.model,
+          rankings: result.rankings,
+          excludedTeams,
+          errorMessage: result.errorMessage,
+          completedAt,
+        },
+      });
+      return {
+        roomId: freshRoom.id,
+        roomCode: freshRoom.roomCode,
+        provider: result.provider,
+        model: result.model,
+      };
+    });
+
+    if (saved) {
+      if (saved.provider === 'fallback' && result.errorMessage) {
+        console.warn(
+          `[ai-eval] room #${saved.roomCode} fell back to ${saved.model}: ${result.errorMessage}`
+        );
+      } else {
+        console.log(
+          `[ai-eval] completed room #${saved.roomCode} via ${saved.provider} (${saved.model})`
+        );
+      }
+      emitToRoom(saved.roomId, 'squad:evaluationCompleted', {
+        roomCode: saved.roomCode,
+        timestamp: Date.now(),
+      });
+    }
+    return saved;
+  } catch (err) {
+    console.error(`[ai-eval] job failed for room ${roomId}:`, err.message);
+    return null;
+  } finally {
+    activeEvaluationRooms.delete(roomId);
+  }
+}
+
+export async function getAiEvaluation(userId, rawIdentifier) {
+  const room = await findRoomForSquad(prisma, rawIdentifier);
+  const viewerParticipant = room.participants.find(
+    (p) => p.userId === userId && isActiveSquadParticipant(p)
+  );
+  if (!viewerParticipant) {
+    throw new AppError(403, 'You are not a member of this room.', 'NOT_ROOM_MEMBER');
+  }
+
+  return {
+    serverNow: Date.now(),
+    room: {
+      id: room.id,
+      roomCode: room.roomCode,
+      roomName: room.roomName,
+      status: room.status,
+      isHost: room.hostUserId === userId,
+    },
+    evaluation: serializeAiEvaluation(room),
+  };
+}
+
 export async function beginAiEvaluation(hostUserId, rawIdentifier) {
   const outcome = await prisma.$transaction(async (tx) => {
     const roomRef = await findRoomForSquad(tx, rawIdentifier);
@@ -680,10 +896,26 @@ export async function beginAiEvaluation(hostUserId, rawIdentifier) {
     }
 
     if (room.status === 'EVALUATING') {
+      let shouldTriggerJob = false;
+      if (!room.aiEvaluation) {
+        const { excludedTeams } = extractEvaluationInputs(room);
+        await tx.aiEvaluation.create({
+          data: {
+            roomId: room.id,
+            status: 'PENDING',
+            excludedTeams,
+            startedAt: new Date(),
+          },
+        });
+        shouldTriggerJob = true;
+      }
+      const latest = shouldTriggerJob ? await findRoomForSquad(tx, room.id) : room;
       return {
         roomId: room.id,
         roomCode: room.roomCode,
-        state: buildSquadStatePayload(room, hostUserId),
+        shouldEmitStarted: shouldTriggerJob,
+        shouldTriggerJob,
+        state: buildSquadStatePayload(latest, hostUserId),
       };
     }
 
@@ -714,23 +946,47 @@ export async function beginAiEvaluation(hostUserId, rawIdentifier) {
       );
     }
 
+    const { excludedTeams } = extractEvaluationInputs(freshRoom);
+
     await tx.room.update({
       where: { id: room.id },
       data: { status: 'EVALUATING' },
+    });
+
+    await tx.aiEvaluation.upsert({
+      where: { roomId: room.id },
+      update: {},
+      create: {
+        roomId: room.id,
+        status: 'PENDING',
+        excludedTeams,
+        startedAt: now,
+      },
     });
 
     const refreshed = await findRoomForSquad(tx, room.id);
     return {
       roomId: room.id,
       roomCode: room.roomCode,
+      shouldEmitStarted: true,
+      shouldTriggerJob: refreshed.aiEvaluation?.status === 'PENDING',
       state: buildSquadStatePayload(refreshed, hostUserId),
     };
   });
 
-  emitToRoom(outcome.roomId, 'squad:evaluationStarted', {
-    roomCode: outcome.roomCode,
-    timestamp: Date.now(),
-  });
+  if (outcome.shouldEmitStarted) {
+    emitToRoom(outcome.roomId, 'squad:evaluationStarted', {
+      roomCode: outcome.roomCode,
+      timestamp: Date.now(),
+    });
+  }
+  if (outcome.shouldTriggerJob) {
+    setImmediate(() => {
+      runAiEvaluationJob(outcome.roomId).catch((err) => {
+        console.error(`[ai-eval] background trigger failed for #${outcome.roomCode}:`, err.message);
+      });
+    });
+  }
   return outcome.state;
 }
 

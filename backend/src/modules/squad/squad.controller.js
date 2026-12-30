@@ -1,5 +1,6 @@
 import {
   beginAiEvaluation,
+  getAiEvaluation,
   getSquadState,
   leavePostAuctionRoom,
   lockPlayingXi,
@@ -31,6 +32,19 @@ export async function lockPlayingXiController(req, res, next) {
       success: true,
       message: 'Playing XI locked successfully.',
       data: state,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getAiEvaluationController(req, res, next) {
+  try {
+    const result = await getAiEvaluation(req.user.id, req.params.roomIdentifier);
+    res.status(200).json({
+      success: true,
+      message: 'AI evaluation loaded.',
+      data: result,
     });
   } catch (err) {
     next(err);
