@@ -328,6 +328,71 @@ function extractEvaluationInputs(room) {
   return { eligibleTeams, excludedTeams };
 }
 
+function buildAuctionInsights(room) {
+  const soldEntries = [];
+  const activeFranchises = (room.participants || [])
+    .filter((p) => p.franchise && p.status !== 'REMOVED')
+    .map((p) => p.franchise);
+
+  for (const f of activeFranchises) {
+    for (const sp of f.squadPlayers || []) {
+      soldEntries.push({
+        entry: sp,
+        franchise: f,
+        price: BigInt(sp.purchasePrice),
+        acquiredMs: sp.acquiredAt instanceof Date ? sp.acquiredAt.getTime() : 0,
+      });
+    }
+  }
+
+  soldEntries.sort((a, b) => {
+    if (b.price !== a.price) return b.price > a.price ? 1 : -1;
+    if (a.acquiredMs !== b.acquiredMs) return a.acquiredMs - b.acquiredMs;
+    return a.entry.player.fullName.localeCompare(b.entry.player.fullName);
+  });
+
+  const formatTopBuy = (item) => {
+    if (!item) return null;
+    const player = serializeSquadEntry(item.entry);
+    return {
+      player,
+      purchasePrice: item.price.toString(),
+      purchasePriceCrores: rupeesToCrores(item.price),
+      franchise: {
+        id: item.franchise.id,
+        teamName: item.franchise.teamName,
+        abbreviation: item.franchise.abbreviation,
+        teamColour: item.franchise.teamColour,
+      },
+    };
+  };
+
+  const ROLE_INSIGHT_ORDER = [
+    { key: 'BATTER', label: 'Highest Sold Batter' },
+    { key: 'ALL_ROUNDER', label: 'Highest Sold All-Rounder' },
+    { key: 'WICKETKEEPER', label: 'Highest Sold Wicketkeeper' },
+    { key: 'FAST_BOWLER', label: 'Highest Sold Fast Bowler' },
+    { key: 'SPINNER', label: 'Highest Sold Spinner' },
+  ];
+
+  const byRole = ROLE_INSIGHT_ORDER.map(({ key, label }) => ({
+    role: key,
+    label,
+    leader: formatTopBuy(soldEntries.find((s) => s.entry.player.primaryRole === key) || null),
+  }));
+
+  const totalSpentBigInt = soldEntries.reduce((sum, s) => sum + s.price, 0n);
+  const totalSold = soldEntries.length;
+
+  return {
+    totalPlayersSold: totalSold,
+    totalSpentCrores: rupeesToCrores(totalSpentBigInt),
+    averagePriceCrores: totalSold > 0 ? rupeesToCrores(totalSpentBigInt / BigInt(totalSold)) : 0,
+    overallHighest: formatTopBuy(soldEntries[0] || null),
+    byRole,
+  };
+}
+
 function buildSquadStatePayload(room, viewerUserId) {
   const viewerParticipant = room.participants.find(
     (p) => p.userId === viewerUserId && isActiveSquadParticipant(p)
@@ -440,6 +505,7 @@ function buildSquadStatePayload(room, viewerUserId) {
     mySquad,
     myPlayingXi: viewerFranchiseObj?.playingXi || null,
     franchises,
+    auctionInsights: buildAuctionInsights(room),
     evaluation: serializeAiEvaluation(room),
     stats: {
       totalTeams: franchises.length,

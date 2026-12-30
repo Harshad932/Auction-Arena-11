@@ -42,12 +42,15 @@ export default function FinalizedTeamsPage() {
     setEvalPollingActive(isEvaluating);
   }, [isEvaluating]);
 
+  const [viewMode, setViewMode] = useState('INSIGHTS'); // 'INSIGHTS' | 'TEAM'
   const [selectedTeamId, setSelectedTeamId] = useState(null);
   const [selectedCard, setSelectedCard] = useState(null);
   const [hostOpen, setHostOpen] = useState(false);
   const [newHostModal, setNewHostModal] = useState(null);
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
+
+  const auctionInsights = squadState?.auctionInsights || null;
 
   useEffect(() => () => window.clearTimeout(toastTimerRef.current), []);
 
@@ -273,18 +276,48 @@ export default function FinalizedTeamsPage() {
 
       {/* MAIN 2-PANE SINGLE-SCREEN BODY */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
-        {/* LEFT SIDEBAR: DETAILED FRANCHISE CARDS */}
+        {/* LEFT SIDEBAR: AUCTION INSIGHTS + DETAILED FRANCHISE CARDS */}
         <aside
           className="lg:w-[258px] shrink-0 bg-[#0b1322] border-b lg:border-b-0 lg:border-r border-[#1f2d43] p-3 flex flex-col gap-2.5 lg:overflow-y-auto"
-          aria-label="Franchises"
+          aria-label="Insights and Franchises"
         >
-          <div className="text-[11px] font-extrabold tracking-wider text-slate-300 uppercase px-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setViewMode('INSIGHTS')}
+            className="fin-team-tab p-3 text-left flex items-center gap-2.5 cursor-pointer relative min-w-0 shrink-0"
+            style={
+              viewMode === 'INSIGHTS'
+                ? {
+                    borderColor: '#fbbf24',
+                    boxShadow: '0 0 20px -8px rgba(251,191,36,0.75)',
+                    background:
+                      'linear-gradient(145deg, rgba(251,191,36,0.16), #0d1626)',
+                  }
+                : undefined
+            }
+          >
+            <span className="w-8 h-8 rounded-md bg-amber-400/20 border border-amber-400/50 text-amber-300 flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                insights
+              </span>
+            </span>
+            <div className="min-w-0 flex-1 leading-tight">
+              <div className="text-[12.5px] font-extrabold text-white uppercase truncate">
+                Auction Insights
+              </div>
+              <div className="text-[10.5px] text-slate-400 truncate mt-0.5">
+                Top buys across all 5 roles
+              </div>
+            </div>
+          </button>
+
+          <div className="text-[11px] font-extrabold tracking-wider text-slate-300 uppercase px-0.5 pt-1 shrink-0">
             {`Franchises (${franchises.length})`}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
             {franchises.map((f) => {
-              const active = f.id === selectedTeam?.id;
+              const active = viewMode === 'TEAM' && f.id === selectedTeam?.id;
               const isLocked = f.status === 'LOCKED';
               const isDq = f.status === 'INCOMPLETE';
               const isForfeited = f.status === 'FORFEITED';
@@ -315,7 +348,10 @@ export default function FinalizedTeamsPage() {
                 <button
                   key={f.id}
                   type="button"
-                  onClick={() => setSelectedTeamId(f.id)}
+                  onClick={() => {
+                    setSelectedTeamId(f.id);
+                    setViewMode('TEAM');
+                  }}
                   className="fin-team-tab p-3 text-left flex flex-col gap-2 cursor-pointer relative min-w-0"
                   style={
                     active
@@ -378,8 +414,8 @@ export default function FinalizedTeamsPage() {
           </div>
         </aside>
 
-        {/* RIGHT PANE: SELECTED TEAM PLAYING XI */}
-        <main className="flex-1 min-w-0 min-h-0 p-3 flex flex-col gap-2.5 overflow-hidden">
+        {/* RIGHT PANE: AUCTION INSIGHTS OR SELECTED TEAM PLAYING XI */}
+        <main className="flex-1 min-w-0 min-h-0 p-3 flex flex-col gap-2.5 overflow-y-auto lg:overflow-hidden">
           {myFranchise && !myFranchise.hasMinimumPlayers ? (
             <div className="px-3 py-1.5 rounded-md bg-amber-500/10 border border-amber-400/40 text-amber-200 text-[11.5px] flex items-center gap-2 shrink-0">
               <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
@@ -387,12 +423,187 @@ export default function FinalizedTeamsPage() {
               </span>
               <span>
                 Your squad has <strong>{myFranchise.squadCount}/15</strong> players and has been{' '}
-                <strong>disqualified</strong> from Playing XI selection and AI evaluation. You can still view other locked teams.
+                <strong>disqualified</strong> from Playing XI selection and AI evaluation. You can still view insights and other locked teams.
               </span>
             </div>
           ) : null}
 
-          {selectedTeam ? (
+          {viewMode === 'INSIGHTS' ? (
+            <div className="flex-1 min-h-0 flex flex-col gap-3 lg:overflow-y-auto pr-0.5">
+              {noWinner ? (
+                <div className="px-3.5 py-2 rounded-lg bg-rose-500/10 border border-rose-400/40 text-rose-200 text-[12px] flex items-center justify-between gap-3 shrink-0">
+                  <span>
+                    <strong>No Winner</strong> — No franchise reached 15 players.
+                  </span>
+                </div>
+              ) : null}
+
+              {/* TOP STATS STRIP */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 shrink-0">
+                <div className="xi-panel px-4 py-3 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Players Sold
+                  </span>
+                  <span className="font-headline text-[24px] leading-none text-white tabular-nums">
+                    {auctionInsights?.totalPlayersSold ?? 0}
+                  </span>
+                </div>
+                <div className="xi-panel px-4 py-3 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Total Purse Spent
+                  </span>
+                  <span className="font-headline text-[24px] leading-none text-amber-300 tabular-nums">
+                    {`${formatMoneyCr(auctionInsights?.totalSpentCrores ?? 0)} Cr`}
+                  </span>
+                </div>
+                <div className="xi-panel px-4 py-3 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Average Price
+                  </span>
+                  <span className="font-headline text-[24px] leading-none text-sky-300 tabular-nums">
+                    {`${formatMoneyCr(auctionInsights?.averagePriceCrores ?? 0)} Cr`}
+                  </span>
+                </div>
+              </div>
+
+              {/* HERO: OVERALL HIGHEST SOLD PLAYER */}
+              {auctionInsights?.overallHighest ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedCard({
+                      player: auctionInsights.overallHighest.player,
+                      badge: 'TOP BUY',
+                    })
+                  }
+                  className="text-left rounded-xl border-2 border-amber-400/60 bg-gradient-to-br from-[#172136] via-[#101827] to-[#1a160a] p-4 flex flex-col sm:flex-row items-center gap-4 hover:border-amber-300 transition-colors cursor-pointer shrink-0 shadow-[0_0_28px_-12px_rgba(251,191,36,0.4)]"
+                >
+                  <div className="fin-stage-bg w-28 h-28 sm:w-32 sm:h-32 rounded-xl overflow-hidden border border-amber-400/40 shrink-0 flex items-end justify-center">
+                    <Portrait
+                      player={auctionInsights.overallHighest.player}
+                      className="w-full h-full object-contain object-bottom"
+                    />
+                  </div>
+                  <div className="flex-1 min-w-0 text-center sm:text-left space-y-1.5">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-400 text-[#1c1300] text-[10px] font-extrabold uppercase tracking-widest">
+                      <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                        workspace_premium
+                      </span>
+                      Highest Sold Player
+                    </span>
+                    <h2 className="font-headline text-[28px] sm:text-[32px] uppercase tracking-wide text-white leading-none truncate">
+                      {auctionInsights.overallHighest.player.fullName}
+                    </h2>
+                    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-[12px] text-slate-300">
+                      <span className="font-semibold text-slate-200">
+                        {auctionInsights.overallHighest.player.primaryRoleLabel}
+                      </span>
+                      <span className="text-slate-600">·</span>
+                      <span>{auctionInsights.overallHighest.player.nationality}</span>
+                      <span className="text-slate-600">·</span>
+                      <span
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] font-extrabold text-[#04101c]"
+                        style={{
+                          backgroundColor: auctionInsights.overallHighest.franchise.teamColour,
+                        }}
+                      >
+                        {auctionInsights.overallHighest.franchise.abbreviation}
+                      </span>
+                      <span className="font-semibold text-white">
+                        {auctionInsights.overallHighest.franchise.teamName}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="text-center sm:text-right shrink-0">
+                    <div className="text-[10.5px] font-bold uppercase tracking-wider text-amber-200/80">
+                      Sold For
+                    </div>
+                    <div className="font-headline text-[34px] sm:text-[38px] text-amber-300 leading-none tabular-nums">
+                      {`${formatMoneyCr(auctionInsights.overallHighest.purchasePriceCrores)} Cr`}
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-1 tabular-nums">
+                      {`Base: ${formatMoneyCr(auctionInsights.overallHighest.player.basePriceCrores)} Cr`}
+                    </div>
+                  </div>
+                </button>
+              ) : (
+                <div className="xi-panel p-6 text-center text-slate-400 text-[13px]">
+                  No players were sold in this auction.
+                </div>
+              )}
+
+              {/* 5 CATEGORY LEADERS */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <h3 className="text-[11.5px] font-extrabold uppercase tracking-wider text-slate-300">
+                    Top Buys by Category (All 5 Roles)
+                  </h3>
+                  <span className="text-[11px] text-slate-400">
+                    Click any franchise on the left to inspect their Playing XI
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
+                  {(auctionInsights?.byRole || []).map(({ role, label, leader }) => (
+                    <div
+                      key={role}
+                      className="xi-panel p-3 flex items-center gap-3 min-w-0 hover:border-[#3d567a] transition-colors"
+                    >
+                      {leader ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedCard({
+                              player: leader.player,
+                              badge: label,
+                            })
+                          }
+                          className="flex items-center gap-3 w-full text-left cursor-pointer min-w-0"
+                        >
+                          <div className="fin-stage-bg w-16 h-16 rounded-lg overflow-hidden border border-[#2a3a52] shrink-0 flex items-end justify-center">
+                            <Portrait
+                              player={leader.player}
+                              className="w-full h-full object-contain object-bottom"
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="text-[10px] font-extrabold uppercase tracking-wider text-sky-400 truncate">
+                              {label}
+                            </div>
+                            <div className="text-[13.5px] font-extrabold text-white truncate">
+                              {leader.player.fullName}
+                            </div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 min-w-0 text-[11px] text-slate-300">
+                                <span
+                                  className="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold text-[#04101c] shrink-0"
+                                  style={{ backgroundColor: leader.franchise.teamColour }}
+                                >
+                                  {leader.franchise.abbreviation}
+                                </span>
+                                <span className="truncate">{leader.player.natBadge}</span>
+                              </span>
+                              <span className="font-headline text-[19px] leading-none text-amber-300 tabular-nums shrink-0">
+                                {`${formatMoneyCr(leader.purchasePriceCrores)} Cr`}
+                              </span>
+                            </div>
+                          </div>
+                        </button>
+                      ) : (
+                        <div className="py-2 text-[12px] text-slate-500">
+                          <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                            {label}
+                          </div>
+                          <div className="mt-1">No player sold</div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              {selectedTeam ? (
             <section className="px-3.5 py-2 rounded-lg bg-[#111a2b] border border-[#223047] flex flex-wrap items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-2.5">
                 <span
@@ -616,6 +827,8 @@ export default function FinalizedTeamsPage() {
                     : 'A team’s Playing XI stays hidden until they lock it in. Select another locked team on the left to view their squad.'}
               </p>
             </section>
+          )}
+            </>
           )}
         </main>
       </div>
