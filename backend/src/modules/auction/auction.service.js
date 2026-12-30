@@ -19,7 +19,6 @@ import {
   INTRO_DURATION_MS,
   MAX_OVERSEAS,
   MAX_SQUAD_SIZE,
-  MIN_PLAYER_RESERVE_RUPEES,
   MIN_SQUAD_FOR_RESERVE,
   PLAYING_XI_DEADLINE_MS,
   REVEAL_DURATION_MS,
@@ -308,11 +307,6 @@ function computeCannotBidReason({
   if (franchise.remainingPurse < nextBidRupees) {
     return "You can't afford this bid.";
   }
-  const remainingSlotsAfterBuy = Math.max(0, MIN_SQUAD_FOR_RESERVE - franchise.squadCount - 1);
-  const reserveNeeded = BigInt(remainingSlotsAfterBuy) * MIN_PLAYER_RESERVE_RUPEES;
-  if (franchise.remainingPurse - nextBidRupees < reserveNeeded) {
-    return `You must keep enough purse to reach ${MIN_SQUAD_FOR_RESERVE} players.`;
-  }
   return '';
 }
 
@@ -565,12 +559,6 @@ async function buildSerializedState(tx, roomId, viewerUserId) {
     },
     include: {
       player: true,
-      winningFranchise: {
-        select: {
-          abbreviation: true,
-          teamColour: true,
-        },
-      },
     },
   });
   const visibleCategoryLots =
@@ -584,9 +572,6 @@ async function buildSerializedState(tx, roomId, viewerUserId) {
     lotId: lot.id,
     status: lot.status,
     isSold: lot.status === 'SOLD',
-    winningTeamAbbr: lot.winningFranchise?.abbreviation || null,
-    winningTeamColour: lot.winningFranchise?.teamColour || null,
-    winningPriceCrores: lot.winningPrice ? rupeesToCrores(lot.winningPrice) : null,
     player: serializePlayer(lot.player),
   }));
 
