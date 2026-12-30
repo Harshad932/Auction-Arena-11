@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useDispatch } from 'react-redux';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { getSafeRedirectPath } from '../components/auth/RouteGuards';
+import { AUTH_NOTICE_STORAGE_KEY } from '../components/auth/SessionBootstrap';
 import {
   useForgotPasswordMutation,
   useLoginUserMutation,
@@ -38,7 +39,18 @@ function LoginPage() {
     }
   });
   const [showPassword, setShowPassword] = useState(false);
-  const [alert, setAlert] = useState('');
+  const [alert, setAlert] = useState(() => {
+    try {
+      const notice = window.sessionStorage.getItem(AUTH_NOTICE_STORAGE_KEY);
+      if (notice) {
+        window.sessionStorage.removeItem(AUTH_NOTICE_STORAGE_KEY);
+        return notice;
+      }
+    } catch {
+      // Ignore storage access errors.
+    }
+    return '';
+  });
   const [successMessage, setSuccessMessage] = useState(
     () => (typeof location.state?.successMessage === 'string' ? location.state.successMessage : '')
   );

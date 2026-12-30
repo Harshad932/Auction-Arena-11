@@ -43,8 +43,7 @@ function PoolPlayerCard({ item, close }) {
             </div>
             {item.isSold ? (
               <div className="pc-base cp-sold-banner">
-                {`SOLD to ${item.winningTeamAbbr || 'TEAM'} • `}
-                <b className="font-display">{`${formatMoneyCr(item.winningPriceCrores ?? 0)} CR`}</b>
+                <b className="font-display">SOLD</b>
               </div>
             ) : item.status === 'UNSOLD' ? (
               <div className="pc-base cp-unsold-banner">
@@ -137,16 +136,7 @@ export default function CategoryPoolDrawer({
               >
                 <span className="cp-row-name">{p?.fullName}</span>
                 {item.isSold ? (
-                  <span
-                    className="cp-badge sold"
-                    style={
-                      item.winningTeamColour
-                        ? { borderColor: item.winningTeamColour }
-                        : undefined
-                    }
-                  >
-                    {`SOLD${item.winningTeamAbbr ? ` · ${item.winningTeamAbbr}` : ''}`}
-                  </span>
+                  <span className="cp-badge sold">SOLD</span>
                 ) : item.status === 'UNSOLD' ? (
                   <span className="cp-badge unsold">UNSOLD</span>
                 ) : item.status === 'SKIPPED' ? (

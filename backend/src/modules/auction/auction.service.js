@@ -19,7 +19,6 @@ import {
   INTRO_DURATION_MS,
   MAX_OVERSEAS,
   MAX_SQUAD_SIZE,
-  MIN_PLAYER_RESERVE_RUPEES,
   MIN_SQUAD_FOR_RESERVE,
   PLAYING_XI_DEADLINE_MS,
   REVEAL_DURATION_MS,
@@ -308,11 +307,6 @@ function computeCannotBidReason({
   if (franchise.remainingPurse < nextBidRupees) {
     return "You can't afford this bid.";
   }
-  const remainingSlotsAfterBuy = Math.max(0, MIN_SQUAD_FOR_RESERVE - franchise.squadCount - 1);
-  const reserveNeeded = BigInt(remainingSlotsAfterBuy) * MIN_PLAYER_RESERVE_RUPEES;
-  if (franchise.remainingPurse - nextBidRupees < reserveNeeded) {
-    return `You must keep enough purse to reach ${MIN_SQUAD_FOR_RESERVE} players.`;
-  }
   return '';
 }
 
@@ -327,9 +321,92 @@ async function addAuctionEvent(tx, sessionId, message, team = null) {
   });
 }
 
-async function pickNextPendingLot(tx, sessionId, fromCategoryIndex = 0) {
+function canAnyTeamBuyLot(activeParticipants, lot) {
+  if (!lot || !lot.player) return false;
+  return hasAnyEligibleOutbidder(
+    activeParticipants,
+    lot,
+    { highestBidderFranchiseId: null },
+    new Set(),
+    lot.basePrice
+  );
+}
+
+/**
+ * Directly marks unbuyable PENDING lots (base price unaffordable, reserve rule violated,
+ * squad full, or overseas limit reached for every active team) as SKIPPED so they never
+ * enter the auction, INTRO screen, or 5s category pool preview.
+ */
+async function pruneUnbuyablePendingLotsTx(
+  tx,
+  sessionId,
+  activeParticipants,
+  now,
+  category = null
+) {
+  const pendingLots = await tx.auctionLot.findMany({
+    where: {
+      sessionId,
+      status: 'PENDING',
+      ...(category ? { category } : {}),
+    },
+    orderBy: { pickOrder: 'asc' },
+    include: { player: true },
+  });
+
+  if (pendingLots.length === 0) {
+    return { skippedCount: 0, buyableLots: [] };
+  }
+
+  const unbuyableIds = [];
+  const buyableLots = [];
+  for (const lot of pendingLots) {
+    if (canAnyTeamBuyLot(activeParticipants, lot)) {
+      buyableLots.push(lot);
+    } else {
+      unbuyableIds.push(lot.id);
+    }
+  }
+
+  if (unbuyableIds.length > 0) {
+    await tx.auctionLot.updateMany({
+      where: { id: { in: unbuyableIds } },
+      data: { status: 'SKIPPED', resolvedAt: now },
+    });
+    const label = category ? CATEGORY_LABELS[category] || category : 'remaining pool';
+    await addAuctionEvent(
+      tx,
+      sessionId,
+      `Skipped ${unbuyableIds.length} player(s) in ${label} — no team can afford or sign them`
+    );
+  }
+
+  return { skippedCount: unbuyableIds.length, buyableLots };
+}
+
+async function pickNextPendingLot(
+  tx,
+  sessionId,
+  fromCategoryIndex = 0,
+  activeParticipants = null,
+  now = new Date()
+) {
   for (let idx = fromCategoryIndex; idx < CATEGORY_ORDER.length; idx += 1) {
     const category = CATEGORY_ORDER[idx];
+    if (Array.isArray(activeParticipants)) {
+      const { buyableLots } = await pruneUnbuyablePendingLotsTx(
+        tx,
+        sessionId,
+        activeParticipants,
+        now,
+        category
+      );
+      if (buyableLots.length > 0) {
+        return { lot: buyableLots[0], category, categoryIndex: idx };
+      }
+      continue;
+    }
+
     const nextLot = await tx.auctionLot.findFirst({
       where: {
         sessionId,
@@ -482,24 +559,19 @@ async function buildSerializedState(tx, roomId, viewerUserId) {
     },
     include: {
       player: true,
-      winningFranchise: {
-        select: {
-          abbreviation: true,
-          teamColour: true,
-        },
-      },
     },
   });
+  const visibleCategoryLots =
+    session.phase === 'POOL_PREVIEW'
+      ? categoryLotRows.filter((lot) => lot.status !== 'SKIPPED')
+      : categoryLotRows;
   const randomizedCategoryPool = deterministicShuffle(
-    categoryLotRows,
+    visibleCategoryLots,
     `${session.id}:${session.currentCategory}`
   ).map((lot) => ({
     lotId: lot.id,
     status: lot.status,
     isSold: lot.status === 'SOLD',
-    winningTeamAbbr: lot.winningFranchise?.abbreviation || null,
-    winningTeamColour: lot.winningFranchise?.teamColour || null,
-    winningPriceCrores: lot.winningPrice ? rupeesToCrores(lot.winningPrice) : null,
     player: serializePlayer(lot.player),
   }));
 
@@ -930,35 +1002,29 @@ export async function advanceRoomPhase(roomId) {
     const now = dbNow;
 
     if (session.phase === 'POOL_PREVIEW') {
-      let nextLot = await tx.auctionLot.findFirst({
-        where: {
-          sessionId: session.id,
-          category: session.currentCategory,
-          status: 'PENDING',
-        },
-        orderBy: { pickOrder: 'asc' },
-        include: { player: true },
-      });
+      const activeParticipants = session.room.participants.filter((p) => p.franchise);
+      const nextPick = await pickNextPendingLot(
+        tx,
+        session.id,
+        session.categoryIndex,
+        activeParticipants,
+        now
+      );
 
-      let targetCategory = session.currentCategory;
-      let targetCategoryIndex = session.categoryIndex;
-
-      if (!nextLot) {
-        const nextPick = await pickNextPendingLot(tx, session.id, session.categoryIndex);
-        if (!nextPick) {
-          const done = await completeAuctionTx(
-            tx,
-            session,
-            roomId,
-            now,
-            'Auction completed — all categories done!'
-          );
-          return { roomId, roomCode: session.room.roomCode, ...done };
-        }
-        nextLot = nextPick.lot;
-        targetCategory = nextPick.category;
-        targetCategoryIndex = nextPick.categoryIndex;
+      if (!nextPick) {
+        const done = await completeAuctionTx(
+          tx,
+          session,
+          roomId,
+          now,
+          'Auction completed — no remaining players can be afforded or signed!'
+        );
+        return { roomId, roomCode: session.room.roomCode, ...done };
       }
+
+      const nextLot = nextPick.lot;
+      const targetCategory = nextPick.category;
+      const targetCategoryIndex = nextPick.categoryIndex;
 
       await tx.auctionLot.update({
         where: { id: nextLot.id },
@@ -1213,14 +1279,20 @@ export async function advanceRoomPhase(roomId) {
         return { roomId, roomCode: session.room.roomCode, ...done };
       }
 
-      const nextPick = await pickNextPendingLot(tx, session.id, session.categoryIndex);
+      const nextPick = await pickNextPendingLot(
+        tx,
+        session.id,
+        session.categoryIndex,
+        activeParticipants,
+        now
+      );
       if (!nextPick) {
         const done = await completeAuctionTx(
           tx,
           session,
           roomId,
           now,
-          'Auction completed — all categories done!'
+          'Auction completed — no remaining players can be afforded or signed!'
         );
         return { roomId, roomCode: session.room.roomCode, ...done };
       }
@@ -1232,6 +1304,7 @@ export async function advanceRoomPhase(roomId) {
           where: {
             sessionId: session.id,
             category: nextPick.category,
+            status: 'PENDING',
           },
         });
         const updated = await tx.auctionSession.update({

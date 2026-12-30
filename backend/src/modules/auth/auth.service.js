@@ -220,22 +220,65 @@ export async function loginUser({ identifier, password }) {
     );
   }
 
-  const { accessToken, refreshToken, expiresAt, refreshTokenMaxAgeMs } = issueTokenPair(user);
+  const now = new Date();
+  // Enforce single active device per account:
+  // bump tokenVersion & revoke all previous refresh sessions WITHOUT modifying any room memberships.
+  const { accessToken, refreshToken, expiresAt, refreshTokenMaxAgeMs, safeUser, revokedOtherSession } =
+    await prisma.$transaction(async (tx) => {
+      const updatedUser = await tx.user.update({
+        where: { id: user.id },
+        data: { tokenVersion: { increment: 1 } },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          username: true,
+          email: true,
+          accountStatus: true,
+          tokenVersion: true,
+          createdAt: true,
+        },
+      });
 
-  await prisma.refreshSession.create({
-    data: {
-      userId: user.id,
-      tokenHash: hashToken(refreshToken),
-      expiresAt,
-      lastUsedAt: new Date(),
-    },
-  });
+      const revoked = await tx.refreshSession.updateMany({
+        where: {
+          userId: user.id,
+          revokedAt: null,
+        },
+        data: {
+          revokedAt: now,
+        },
+      });
+
+      const pair = issueTokenPair(updatedUser);
+
+      await tx.refreshSession.create({
+        data: {
+          userId: user.id,
+          tokenHash: hashToken(pair.refreshToken),
+          expiresAt: pair.expiresAt,
+          lastUsedAt: now,
+        },
+      });
+
+      return {
+        ...pair,
+        safeUser: toSafeUser(updatedUser),
+        revokedOtherSession: revoked.count > 0,
+      };
+    });
+
+  if (revokedOtherSession) {
+    disconnectUserSockets(user.id, { reason: 'LOGGED_IN_ELSEWHERE' });
+  } else {
+    disconnectUserSockets(user.id);
+  }
 
   return {
     accessToken,
     refreshToken,
     refreshTokenMaxAgeMs,
-    user: toSafeUser(user),
+    user: safeUser,
   };
 }
 
