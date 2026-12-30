@@ -51,10 +51,25 @@ export function emitToRoom(roomId, event, payload) {
   ioInstance.to(`room:${roomId}`).emit(event, payload);
 }
 
-export function disconnectUserSockets(userId) {
+export function disconnectUserSockets(userId, options = {}) {
   if (!ioInstance || !userId) return;
   try {
-    ioInstance.in(`user:${userId}`).disconnectSockets(true);
+    const target = ioInstance.in(`user:${userId}`);
+    if (options?.reason === 'LOGGED_IN_ELSEWHERE') {
+      target.emit('auth:loggedOutElsewhere', {
+        message: 'You were signed out because your account logged in on another device.',
+      });
+      const timer = setTimeout(() => {
+        try {
+          ioInstance?.in(`user:${userId}`).disconnectSockets(true);
+        } catch (err) {
+          console.error(`[socket] failed disconnecting sockets for user ${userId}:`, err.message);
+        }
+      }, 60);
+      timer.unref?.();
+      return;
+    }
+    target.disconnectSockets(true);
   } catch (err) {
     console.error(`[socket] failed disconnecting sockets for user ${userId}:`, err.message);
   }
