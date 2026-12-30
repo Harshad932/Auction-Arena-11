@@ -69,7 +69,9 @@ export default function PlayingXiPage() {
   useEffect(() => {
     if (!squadState || !room) return;
     if (room.status === 'EVALUATING') {
-      navigate(`/rooms/${room.roomCode}/evaluating`, { replace: true });
+      const target =
+        squadState.evaluation?.status === 'COMPLETED' ? 'evaluating' : 'finalized';
+      navigate(`/rooms/${room.roomCode}/${target}`, { replace: true });
       return;
     }
     if (
@@ -161,7 +163,8 @@ export default function PlayingXiPage() {
 
     const join = () => sock.emit('room:join', room.roomCode);
     const onUpdated = () => refetch();
-    const onEval = () => navigate(`/rooms/${room.roomCode}/evaluating`, { replace: true });
+    const onEvalStarted = () => refetch();
+    const onEvalCompleted = () => navigate(`/rooms/${room.roomCode}/evaluating`, { replace: true });
     const onHostTransferred = (payload) => {
       if (currentUser?.id && payload?.newHostUserId === currentUser.id) {
         setNewHostModal({ reason: payload.reason || 'HOST_LEFT' });
@@ -176,7 +179,8 @@ export default function PlayingXiPage() {
     if (sock.connected) join();
     sock.on('connect', join);
     sock.on('squad:updated', onUpdated);
-    sock.on('squad:evaluationStarted', onEval);
+    sock.on('squad:evaluationStarted', onEvalStarted);
+    sock.on('squad:evaluationCompleted', onEvalCompleted);
     sock.on('room:hostTransferred', onHostTransferred);
     sock.on('room:closed', onClosed);
     sock.on('room:participantRemoved', onRemoved);
@@ -184,7 +188,8 @@ export default function PlayingXiPage() {
     return () => {
       sock.off('connect', join);
       sock.off('squad:updated', onUpdated);
-      sock.off('squad:evaluationStarted', onEval);
+      sock.off('squad:evaluationStarted', onEvalStarted);
+      sock.off('squad:evaluationCompleted', onEvalCompleted);
       sock.off('room:hostTransferred', onHostTransferred);
       sock.off('room:closed', onClosed);
       sock.off('room:participantRemoved', onRemoved);

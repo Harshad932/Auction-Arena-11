@@ -50,6 +50,14 @@ export const env = {
   jwtAccessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN || '15m',
   jwtRefreshExpiresIn,
   refreshTtlMs: parseDurationToMs(jwtRefreshExpiresIn, DEFAULT_REFRESH_TTL_MS),
+  geminiApiKey: String(process.env.GEMINI_API_KEY || '').trim(),
+  geminiModel: String(process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim(),
+  groqApiKey: String(process.env.GROQ_API_KEY || '').trim(),
+  groqModel: String(process.env.GROQ_MODEL || 'openai/gpt-oss-120b').trim(),
+  aiEvaluationTimeoutMs: Math.min(
+    Math.max(Number(process.env.AI_EVALUATION_TIMEOUT_MS) || 30_000, 5_000),
+    90_000
+  ),
 };
 
 const VALID_DURATION_REGEX = /^\d+\s*[smhd]$/i;

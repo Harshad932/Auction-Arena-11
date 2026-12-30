@@ -9,7 +9,11 @@ import {
   clearHostVoteTimer,
   resolveHostTransferVote,
 } from '../auction/auction.service.js';
-import { acquireSquadLock, enforcePlayingXiDeadlineTx } from '../squad/squad.service.js';
+import {
+  acquireSquadLock,
+  enforcePlayingXiDeadlineTx,
+  runAiEvaluationJob,
+} from '../squad/squad.service.js';
 import { autoTransferDisconnectedHost } from './rooms.service.js';
 import {
   ACTIVE_PARTICIPANT_STATUSES,
@@ -152,6 +156,23 @@ export async function runRoomSweep() {
       } catch (err) {
         console.error(`[room-sweeper] XI deadline check failed for #${roomRef.roomCode}:`, err.message);
       }
+    }
+
+    // 3b) Recover AI evaluations stuck in PENDING > 90s (e.g., server restarted mid-evaluation).
+    const staleEvalCutoff = new Date(now.getTime() - 90 * 1000);
+    const pendingEvalRefs = await prisma.aiEvaluation.findMany({
+      where: {
+        status: 'PENDING',
+        startedAt: { lte: staleEvalCutoff },
+        room: { status: 'EVALUATING' },
+      },
+      select: { roomId: true },
+      take: 20,
+    });
+    for (const ref of pendingEvalRefs) {
+      runAiEvaluationJob(ref.roomId).catch((err) => {
+        console.error(`[room-sweeper] AI eval recovery failed for ${ref.roomId}:`, err.message);
+      });
     }
 
     // 4) Clear expired 30-second close-room votes inside the auction lock.

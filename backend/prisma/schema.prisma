@@ -71,6 +71,11 @@ enum AuctionLotStatus {
   SKIPPED
 }
 
+enum AiEvaluationStatus {
+  PENDING
+  COMPLETED
+}
+
 model User {
   id                  String            @id @default(uuid()) @db.Uuid
   username            String            @unique @db.VarChar(30)
@@ -132,6 +137,7 @@ model Room {
   auctionLots     AuctionLot[]
   squadPlayers    SquadPlayer[]
   playingXis      PlayingXi[]
+  aiEvaluation    AiEvaluation?
 
   @@index([hostUserId])
   @@index([status])
@@ -412,4 +418,23 @@ model PlayingXiSlot {
 
   @@unique([playingXiId, slotNumber])
   @@map("playing_xi_slots")
+}
+
+model AiEvaluation {
+  id            String             @id @default(uuid()) @db.Uuid
+  roomId        String             @unique @map("room_id") @db.Uuid
+  status        AiEvaluationStatus @default(PENDING)
+  provider      String?            @db.VarChar(32)
+  model         String?            @db.VarChar(100)
+  rankings      Json?
+  excludedTeams Json?              @map("excluded_teams")
+  errorMessage  String?            @map("error_message") @db.VarChar(500)
+  startedAt     DateTime           @default(now()) @map("started_at")
+  completedAt   DateTime?          @map("completed_at")
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+  room          Room               @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([status, startedAt])
+  @@map("ai_evaluations")
 }

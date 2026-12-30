@@ -226,6 +226,193 @@
   animation: aiPulseRing 2s ease-out 0.9s infinite;
 }
 
+@keyframes celebSpin {
+  to { transform: rotate(360deg); }
+}
+
+.celeb-spin {
+  animation: celebSpin 0.8s linear infinite;
+}
+
+@keyframes celebTrophyFloat {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-6px) scale(1.04); }
+}
+
+.celeb-trophy-float {
+  animation: celebTrophyFloat 2.8s ease-in-out infinite;
+}
+
+@keyframes celebGoldGlow {
+  0%, 100% {
+    box-shadow: 0 0 36px -10px rgba(251, 191, 36, 0.45), inset 0 1px 0 rgba(254, 240, 138, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 54px -6px rgba(251, 191, 36, 0.72), inset 0 1px 0 rgba(254, 240, 138, 0.45);
+  }
+}
+
+.celeb-champion-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse 80% 55% at 50% 0%, rgba(251, 191, 36, 0.2), transparent 65%),
+    linear-gradient(155deg, #1a1e2e 0%, #111827 55%, #1d1709 100%);
+  border: 2px solid rgba(251, 191, 36, 0.8);
+  animation: celebGoldGlow 3.2s ease-in-out infinite;
+}
+
+.celeb-runnerup-card {
+  border-radius: 14px;
+  background:
+    radial-gradient(ellipse 70% 50% at 15% 0%, rgba(203, 213, 225, 0.14), transparent 65%),
+    linear-gradient(160deg, #151f31 0%, #101827 100%);
+  border: 1.5px solid rgba(203, 213, 225, 0.55);
+  box-shadow: 0 0 28px -12px rgba(203, 213, 225, 0.35);
+}
+
+.celeb-third-card {
+  border-radius: 14px;
+  background:
+    radial-gradient(ellipse 70% 50% at 15% 0%, rgba(217, 119, 6, 0.15), transparent 65%),
+    linear-gradient(160deg, #181c2b 0%, #101827 100%);
+  border: 1.5px solid rgba(217, 119, 6, 0.55);
+  box-shadow: 0 0 24px -12px rgba(217, 119, 6, 0.35);
+}
+
+.celeb-fourth-card {
+  border-radius: 14px;
+  background:
+    radial-gradient(ellipse 70% 50% at 15% 0%, rgba(56, 189, 248, 0.14), transparent 65%),
+    linear-gradient(160deg, #121f31 0%, #101827 100%);
+  border: 1.5px solid rgba(56, 189, 248, 0.5);
+  box-shadow: 0 0 24px -12px rgba(56, 189, 248, 0.3);
+}
+
+@keyframes celebCardEnter {
+  from { opacity: 0; transform: translateY(14px) scale(0.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.celeb-card-enter {
+  animation: celebCardEnter 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes celebConfettiFall {
+  0% { transform: translateY(-24px) rotate(0deg); opacity: 0; }
+  10% { opacity: 0.95; }
+  80% { opacity: 0.85; }
+  100% { transform: translateY(240px) rotate(540deg); opacity: 0; }
+}
+
+.celeb-confetti-piece {
+  position: absolute;
+  top: -12px;
+  width: 7px;
+  height: 11px;
+  border-radius: 2px;
+  pointer-events: none;
+  animation: celebConfettiFall linear 1 forwards;
+}
+
+/* One-shot firecracker bursts on results load */
+@keyframes celebFireworkBurst {
+  0% { transform: translate(-50%, -50%) scale(0.15); opacity: 0; }
+  18% { opacity: 1; }
+  65% { transform: translate(-50%, -50%) scale(1.15); opacity: 0.95; }
+  100% { transform: translate(-50%, -50%) scale(1.55); opacity: 0; }
+}
+
+@keyframes celebSparkRay {
+  0% { transform: rotate(var(--ray-angle)) translateY(0) scaleY(0.4); opacity: 0; }
+  22% { opacity: 1; }
+  100% { transform: rotate(var(--ray-angle)) translateY(-58px) scaleY(1); opacity: 0; }
+}
+
+.celeb-firework {
+  position: fixed;
+  width: 120px;
+  height: 120px;
+  pointer-events: none;
+  z-index: 40;
+  animation: celebFireworkBurst 1.35s cubic-bezier(0.16, 1, 0.3, 1) 1 forwards;
+}
+
+.celeb-firework-ray {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 3px;
+  height: 16px;
+  margin-left: -1.5px;
+  margin-top: -8px;
+  border-radius: 999px;
+  animation: celebSparkRay 1.35s cubic-bezier(0.16, 1, 0.3, 1) 1 forwards;
+}
+
+/* One-shot rising celebration balloons */
+@keyframes celebBalloonRise {
+  0% { transform: translateY(105vh) translateX(0) rotate(-4deg); opacity: 0; }
+  12% { opacity: 0.92; }
+  50% { transform: translateY(45vh) translateX(18px) rotate(4deg); opacity: 0.92; }
+  88% { opacity: 0.75; }
+  100% { transform: translateY(-18vh) translateX(-12px) rotate(-3deg); opacity: 0; }
+}
+
+.celeb-balloon {
+  position: fixed;
+  top: 0;
+  width: 34px;
+  height: 42px;
+  border-radius: 50% 50% 46% 46%;
+  pointer-events: none;
+  z-index: 35;
+  box-shadow: inset -6px -8px 14px rgba(0, 0, 0, 0.25), inset 6px 6px 10px rgba(255, 255, 255, 0.3);
+  animation: celebBalloonRise ease-out 1 forwards;
+}
+
+.celeb-balloon::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -26px;
+  width: 1.5px;
+  height: 26px;
+  background: rgba(255, 255, 255, 0.45);
+  transform: translateX(-50%);
+}
+
+/* Brief highlight pulse when clicking a team in the Points Table */
+@keyframes celebTargetPulse {
+  0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.85); }
+  50% { box-shadow: 0 0 0 5px rgba(56, 189, 248, 0.45), 0 0 28px rgba(56, 189, 248, 0.45); }
+  100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
+}
+
+.celeb-target-highlight {
+  animation: celebTargetPulse 1.4s ease-out 1;
+  outline: 2px solid rgba(56, 189, 248, 0.8);
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .ai-pulse-ring, .ai-pulse-ring-delay { animation: none; }
+  .ai-pulse-ring,
+  .ai-pulse-ring-delay,
+  .celeb-spin,
+  .celeb-trophy-float,
+  .celeb-champion-card,
+  .celeb-card-enter,
+  .celeb-confetti-piece,
+  .celeb-firework,
+  .celeb-firework-ray,
+  .celeb-balloon,
+  .celeb-target-highlight {
+    animation: none;
+  }
+  .celeb-confetti-piece,
+  .celeb-firework,
+  .celeb-balloon {
+    display: none;
+  }
 }
