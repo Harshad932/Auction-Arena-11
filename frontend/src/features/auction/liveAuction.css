@@ -564,6 +564,19 @@
 
 /* ===== Category Pool Navbar Drawer ===== */
 .aa-live-auction .cp-crest{background:linear-gradient(135deg,#0d3a5c,#09243b);border:1px solid #39d8f588;color:#39d8f5}
+.aa-live-auction .cp-summary{flex:none;display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:10px;background:rgba(7,20,34,.92);border:1px solid #203b57}
+.aa-live-auction .cp-summary-totals{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.aa-live-auction .cp-kpi{display:flex;flex-direction:column;gap:2px;padding:7px 10px;border-radius:8px;background:#0b1b2b;border:1px solid #213a54;text-align:center}
+.aa-live-auction .cp-kpi small{font-size:.66rem;text-transform:uppercase;letter-spacing:.06em;color:#8aa4c5;font-weight:700}
+.aa-live-auction .cp-kpi b{font-size:1.25rem;line-height:1.1;color:#f8fafc}
+.aa-live-auction .cp-kpi.is-remaining{border-color:#39d8f555;background:rgba(12,42,66,.55)}
+.aa-live-auction .cp-kpi.is-remaining b{color:#39d8f5}
+.aa-live-auction .cp-cat-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.aa-live-auction .cp-cat-pill{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 9px;border-radius:7px;background:#091726;border:1px solid #1d344e;font-size:.74rem;color:#c2d4ea}
+.aa-live-auction .cp-cat-pill span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aa-live-auction .cp-cat-pill b{flex:none;font-size:.82rem;color:#f4ca78}
+.aa-live-auction .cp-cat-pill.is-current{border-color:#39d8f588;background:rgba(14,50,76,.65);color:#f8fafc}
+.aa-live-auction .cp-cat-pill.is-current b{color:#39d8f5}
 .aa-live-auction .cp-drawer-note{margin:0;padding:6px 10px;border-radius:8px;background:#06101b;border:1px solid #1d344e;font-size:.72rem;color:#9fb8dc;text-align:center;flex:none}
 .aa-live-auction .cp-list{gap:6px;overflow-x:hidden}
 .aa-live-auction .cp-row{flex:none;width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:8px;border:1px solid #213a54;background:#0b1b2b;color:#f8fafc;text-align:left;cursor:pointer;transition:border-color .15s,background .15s}

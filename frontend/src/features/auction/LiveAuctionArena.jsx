@@ -33,8 +33,17 @@ export default function LiveAuctionArena({
   busyAction,
   noticeMessage,
 }) {
-  const { room, session, currentLot, myFranchise, franchises, mySquad, categoryPool, feed } =
-    auctionState;
+  const {
+    room,
+    session,
+    currentLot,
+    myFranchise,
+    franchises,
+    mySquad,
+    categoryPool,
+    categoryCounts,
+    feed,
+  } = auctionState;
 
   const isHost = Boolean(room?.isHost);
   const roomLabel = room?.roomCode || 'ARENA';
@@ -922,7 +931,9 @@ export default function LiveAuctionArena({
 
         {poolOpen && phase !== 'POOL_PREVIEW' ? (
           <CategoryPoolDrawer
+            currentCategoryKey={session?.currentCategory}
             categoryLabel={session?.currentCategoryLabel || 'Marquee'}
+            categoryCounts={categoryCounts || []}
             pool={categoryPool || []}
             pickedLotId={pickedPoolLotId}
             onPick={setPickedPoolLotId}

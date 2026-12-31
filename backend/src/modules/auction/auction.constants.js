@@ -66,20 +66,113 @@ export const MIN_SQUAD_FOR_RESERVE = 15;
 export const MIN_PLAYER_RESERVE_RUPEES = 3000000n; // ₹0.30 Cr
 export const RUPEES_PER_CRORE = 10000000n; // 1e7 rupees = ₹1.00 Cr
 
+export const AUCTION_POOL_EXTRA_PLAYERS = 40;
+export const AUCTION_POOL_INDIAN_SHARE = 0.6;
+
 /**
- * Balanced double-pool (×2 max squad = 40 players/team) target quotas
- * per active franchise:
- *   Overseas = 16 / team (2 × MAX_OVERSEAS = 8)
- *   Indian   = 24 / team (2 × 12)
- *   Total    = 40 / team (2 × MAX_SQUAD_SIZE = 20)
+ * Balanced role weights (sum = 100) for sizing the auction pool:
+ *   Pool size = (MAX_SQUAD_SIZE × teamCount) + AUCTION_POOL_EXTRA_PLAYERS (capped by DB supply)
+ *   High share: BATTER (26%), FAST_BOWLER (26%), ALL_ROUNDER (22%)
+ *   Low share:  WICKETKEEPER (13%), SPINNER (13%)
+ *   IND / OS split targets 60% / 40% (matching 12 IND / 8 OS max squad caps).
  */
-export const AUCTION_POOL_TARGET_PER_TEAM = {
-  BATTER: { indian: 7, overseas: 4 },
-  FAST_BOWLER: { indian: 6, overseas: 4 },
-  ALL_ROUNDER: { indian: 4, overseas: 4 },
-  SPINNER: { indian: 4, overseas: 2 },
-  WICKETKEEPER: { indian: 3, overseas: 2 },
+export const AUCTION_POOL_ROLE_WEIGHTS = {
+  BATTER: 26,
+  FAST_BOWLER: 26,
+  ALL_ROUNDER: 22,
+  WICKETKEEPER: 13,
+  SPINNER: 13,
 };
+
+function allocateLargestRemainder(total, weightsObj) {
+  const entries = Object.entries(weightsObj);
+  const sumW = entries.reduce((sum, [, w]) => sum + w, 0);
+  if (total <= 0 || sumW <= 0) {
+    return Object.fromEntries(entries.map(([k]) => [k, 0]));
+  }
+  const raw = entries.map(([k, w]) => {
+    const exact = (total * w) / sumW;
+    return { k, base: Math.floor(exact), rem: exact - Math.floor(exact) };
+  });
+  let leftover = total - raw.reduce((sum, item) => sum + item.base, 0);
+  raw.sort((a, b) => b.rem - a.rem);
+  for (let i = 0; i < raw.length && leftover > 0; i += 1, leftover -= 1) {
+    raw[i].base += 1;
+  }
+  return Object.fromEntries(raw.map((item) => [item.k, item.base]));
+}
+
+export function computeAuctionPoolTargets(allPlayers, teamCount) {
+  const teams = Number(teamCount);
+  const roles = Object.keys(AUCTION_POOL_ROLE_WEIGHTS);
+  const availability = {};
+  for (const role of roles) {
+    const rolePlayers = allPlayers.filter((p) => p.primaryRole === role);
+    availability[role] = {
+      indian: rolePlayers.filter((p) => isIndianNationality(p.nationality)).length,
+      overseas: rolePlayers.filter((p) => !isIndianNationality(p.nationality)).length,
+    };
+  }
+
+  const totalAvailable = roles.reduce(
+    (sum, role) => sum + availability[role].indian + availability[role].overseas,
+    0
+  );
+  const desiredTotal = MAX_SQUAD_SIZE * teams + AUCTION_POOL_EXTRA_PLAYERS;
+  const targetTotal = Math.min(totalAvailable, desiredTotal);
+
+  const roleTargets = allocateLargestRemainder(targetTotal, AUCTION_POOL_ROLE_WEIGHTS);
+  const roleCaps = Object.fromEntries(
+    roles.map((role) => [role, availability[role].indian + availability[role].overseas])
+  );
+
+  let overflow = 0;
+  for (const role of roles) {
+    if (roleTargets[role] > roleCaps[role]) {
+      overflow += roleTargets[role] - roleCaps[role];
+      roleTargets[role] = roleCaps[role];
+    }
+  }
+
+  while (overflow > 0) {
+    const uncapped = roles.filter((role) => roleTargets[role] < roleCaps[role]);
+    if (uncapped.length === 0) break;
+    const subWeights = Object.fromEntries(uncapped.map((role) => [role, AUCTION_POOL_ROLE_WEIGHTS[role]]));
+    const additions = allocateLargestRemainder(overflow, subWeights);
+    let added = 0;
+    for (const role of uncapped) {
+      const canAdd = Math.min(additions[role] || 0, roleCaps[role] - roleTargets[role]);
+      roleTargets[role] += canAdd;
+      added += canAdd;
+    }
+    if (added === 0) break;
+    overflow -= added;
+  }
+
+  const buckets = {};
+  for (const role of roles) {
+    const roleTotal = roleTargets[role];
+    let indian = Math.round(roleTotal * AUCTION_POOL_INDIAN_SHARE);
+    let overseas = roleTotal - indian;
+    if (indian > availability[role].indian) {
+      overseas += indian - availability[role].indian;
+      indian = availability[role].indian;
+    }
+    if (overseas > availability[role].overseas) {
+      indian = Math.min(availability[role].indian, indian + (overseas - availability[role].overseas));
+      overseas = availability[role].overseas;
+    }
+    buckets[role] = { indian, overseas };
+  }
+
+  return {
+    teams,
+    desiredTotal,
+    targetTotal,
+    totalAvailable,
+    buckets,
+  };
+}
 
 function pickBalancedBucket(players, target) {
   if (target <= 0 || players.length === 0) return [];
@@ -97,8 +190,8 @@ function pickBalancedBucket(players, target) {
 }
 
 /**
- * Selects a role- and nationality-balanced auction pool sized for `teamCount`
- * franchises (40 × teamCount = 16 × teamCount OS + 24 × teamCount IND).
+ * Selects a role- and nationality-balanced auction pool sized to:
+ *   MAX_SQUAD_SIZE × teamCount + AUCTION_POOL_EXTRA_PLAYERS (capped by DB supply).
  *
  * Inside each (primaryRole, Indian/Overseas) bucket, priority order is:
  *   1. MARQUEE players (randomly sampled if MARQUEE alone exceeds target)
@@ -111,15 +204,16 @@ export function selectBalancedAuctionPool(allPlayers, teamCount) {
     return [...allPlayers];
   }
 
+  const { buckets } = computeAuctionPoolTargets(allPlayers, teams);
   const selected = [];
-  for (const [role, quota] of Object.entries(AUCTION_POOL_TARGET_PER_TEAM)) {
+  for (const [role, quota] of Object.entries(buckets)) {
     const rolePlayers = allPlayers.filter((p) => p.primaryRole === role);
     const indianPlayers = rolePlayers.filter((p) => isIndianNationality(p.nationality));
     const overseasPlayers = rolePlayers.filter((p) => !isIndianNationality(p.nationality));
 
     selected.push(
-      ...pickBalancedBucket(indianPlayers, quota.indian * teams),
-      ...pickBalancedBucket(overseasPlayers, quota.overseas * teams)
+      ...pickBalancedBucket(indianPlayers, quota.indian),
+      ...pickBalancedBucket(overseasPlayers, quota.overseas)
     );
   }
 

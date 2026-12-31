@@ -72,7 +72,9 @@ function PoolPlayerCard({ item, close }) {
 }
 
 export default function CategoryPoolDrawer({
+  currentCategoryKey,
   categoryLabel,
+  categoryCounts = [],
   pool = [],
   pickedLotId,
   onPick,
@@ -91,8 +93,9 @@ export default function CategoryPoolDrawer({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose, onPick, pickedLotId]);
 
-  const soldCount = pool.filter((item) => item.isSold).length;
   const selected = pool.find((item) => item.lotId === pickedLotId) || null;
+  const totalInAuction = categoryCounts.reduce((sum, c) => sum + (Number(c.total) || 0), 0);
+  const remainingInAuction = categoryCounts.reduce((sum, c) => sum + (Number(c.pending) || 0), 0);
 
   return (
     <>
@@ -101,7 +104,7 @@ export default function CategoryPoolDrawer({
           <span className="sq-crest cp-crest font-display">☰</span>
           <div>
             <h2 className="font-display">{`${categoryLabel || 'Category'} Pool`}</h2>
-            <small>{`${pool.length} players • ${soldCount} sold`}</small>
+            <small>{`${pool.length} players in category`}</small>
           </div>
           <button
             type="button"
@@ -113,8 +116,34 @@ export default function CategoryPoolDrawer({
           </button>
         </header>
 
+        {categoryCounts.length > 0 ? (
+          <section className="cp-summary" aria-label="Auction pool totals">
+            <div className="cp-summary-totals">
+              <div className="cp-kpi">
+                <small>Total Players</small>
+                <b className="font-display">{totalInAuction}</b>
+              </div>
+              <div className="cp-kpi is-remaining">
+                <small>Remaining</small>
+                <b className="font-display">{remainingInAuction}</b>
+              </div>
+            </div>
+            <div className="cp-cat-grid">
+              {categoryCounts.map((cat) => (
+                <div
+                  key={cat.key}
+                  className={`cp-cat-pill ${cat.key === currentCategoryKey ? 'is-current' : ''}`}
+                >
+                  <span>{cat.label}</span>
+                  <b className="font-display">{cat.total}</b>
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
         <p className="cp-drawer-note">
-          Randomized order • Tap any player to view their card
+          Current category names (randomized) • Tap any player for card
         </p>
 
         <div className="sq-list cp-list">
