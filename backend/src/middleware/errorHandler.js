@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { recordSystemLog } from '../utils/systemTelemetry.js';
 
 export function notFoundHandler(req, res) {
   res.status(404).json({
@@ -177,6 +178,7 @@ export function errorHandler(err, req, res, next) {
 
   if (statusCode >= 500) {
     console.error('Unhandled server error:', err);
+    recordSystemLog('error', 'api', `${req.method} ${req.originalUrl}: ${err.message || message}`);
   }
 
   return res.status(statusCode).json({

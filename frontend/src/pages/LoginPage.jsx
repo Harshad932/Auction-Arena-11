@@ -110,7 +110,8 @@ function LoginPage() {
       }
 
       dispatch(setCredentials({ accessToken, user }));
-      navigate(getSafeRedirectPath(location.state), { replace: true });
+      const fallbackPath = user.role === 'ADMIN' ? '/admin' : '/dashboard';
+      navigate(getSafeRedirectPath(location.state, fallbackPath), { replace: true });
     } catch (err) {
       if (err?.status === 'FETCH_ERROR' || err?.status === 'TIMEOUT_ERROR') {
         setAlert(

@@ -21,6 +21,7 @@ export async function getUserProfile(userId) {
       username: true,
       email: true,
       accountStatus: true,
+      role: true,
       createdAt: true,
       updatedAt: true,
     },

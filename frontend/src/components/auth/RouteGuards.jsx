@@ -1,6 +1,7 @@
 import { useSelector } from 'react-redux';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import {
+  selectCurrentUser,
   selectIsAuthenticated,
   selectIsSessionChecked,
 } from '../../features/auth/authSlice';
@@ -55,6 +56,27 @@ export function GuestOnlyRoute() {
 
   if (isAuthenticated) {
     return <Navigate to={getSafeRedirectPath(location.state)} replace />;
+  }
+
+  return <Outlet />;
+}
+
+export function AdminRoute() {
+  const location = useLocation();
+  const isAuthenticated = useSelector(selectIsAuthenticated);
+  const isSessionChecked = useSelector(selectIsSessionChecked);
+  const user = useSelector(selectCurrentUser);
+
+  if (!isSessionChecked) {
+    return <SessionLoadingScreen />;
+  }
+
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace state={{ from: location }} />;
+  }
+
+  if (user?.role !== 'ADMIN') {
+    return <Navigate to="/dashboard" replace />;
   }
 
   return <Outlet />;

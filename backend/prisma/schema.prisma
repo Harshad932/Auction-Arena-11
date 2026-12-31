@@ -12,6 +12,11 @@ enum AccountStatus {
   SUSPENDED
 }
 
+enum UserRole {
+  USER
+  ADMIN
+}
+
 enum RoomStatus {
   WAITING
   READY
@@ -84,6 +89,7 @@ model User {
   firstName           String?           @map("first_name") @db.VarChar(50)
   lastName            String?           @map("last_name") @db.VarChar(50)
   accountStatus       AccountStatus     @default(ACTIVE) @map("account_status")
+  role                UserRole          @default(USER)
   tokenVersion        Int               @default(0) @map("token_version")
   createdAt           DateTime          @default(now()) @map("created_at")
   updatedAt           DateTime          @updatedAt @map("updated_at")
@@ -437,4 +443,79 @@ model AiEvaluation {
 
   @@index([status, startedAt])
   @@map("ai_evaluations")
+}
+
+model DailyMetric {
+  date                    String   @id @db.VarChar(10)
+  pageViews               Int      @default(0) @map("page_views")
+  uniqueVisitors          Int      @default(0) @map("unique_visitors")
+  newAccounts             Int      @default(0) @map("new_accounts")
+  dauCount                Int      @default(0) @map("dau_count")
+  roomsCreated            Int      @default(0) @map("rooms_created")
+  auctionsStarted         Int      @default(0) @map("auctions_started")
+  auctionsCompleted       Int      @default(0) @map("auctions_completed")
+  auctionsAbandoned       Int      @default(0) @map("auctions_abandoned")
+  bidsPlaced              Int      @default(0) @map("bids_placed")
+  lotsSold                Int      @default(0) @map("lots_sold")
+  lotsUnsold              Int      @default(0) @map("lots_unsold")
+  lotsSkipped             Int      @default(0) @map("lots_skipped")
+  xisLocked               Int      @default(0) @map("xis_locked")
+  xisForfeited            Int      @default(0) @map("xis_forfeited")
+  aiEvalCompleted         Int      @default(0) @map("ai_eval_completed")
+  aiGeminiCount           Int      @default(0) @map("ai_gemini_count")
+  aiGroqCount             Int      @default(0) @map("ai_groq_count")
+  aiFallbackCount         Int      @default(0) @map("ai_fallback_count")
+  totalAuctionDurationSec BigInt   @default(0) @map("total_auction_duration_sec")
+  auctionDurationSamples  Int      @default(0) @map("auction_duration_samples")
+  roomSize2               Int      @default(0) @map("room_size_2")
+  roomSize3               Int      @default(0) @map("room_size_3")
+  roomSize4               Int      @default(0) @map("room_size_4")
+  roomSize5               Int      @default(0) @map("room_size_5")
+  roomSize6Plus           Int      @default(0) @map("room_size_6_plus")
+  updatedAt               DateTime @updatedAt @map("updated_at")
+
+  @@map("daily_metrics")
+}
+
+model DailyPageView {
+  date  String @db.VarChar(10)
+  path  String @db.VarChar(120)
+  views Int    @default(0)
+
+  @@id([date, path])
+  @@index([date])
+  @@map("daily_page_views")
+}
+
+model DailyVisitor {
+  date        String @db.VarChar(10)
+  visitorHash String @map("visitor_hash") @db.VarChar(64)
+
+  @@id([date, visitorHash])
+  @@index([date])
+  @@map("daily_visitors")
+}
+
+model DailyActiveUser {
+  date   String @db.VarChar(10)
+  userId String @map("user_id") @db.Uuid
+
+  @@id([date, userId])
+  @@index([date])
+  @@map("daily_active_users")
+}
+
+model AiCallLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  provider     String   @db.VarChar(32)
+  model        String?  @db.VarChar(100)
+  status       String   @db.VarChar(16)
+  latencyMs    Int      @default(0) @map("latency_ms")
+  teamCount    Int      @default(0) @map("team_count")
+  errorMessage String?  @map("error_message") @db.VarChar(500)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@index([provider, status])
+  @@map("ai_call_logs")
 }

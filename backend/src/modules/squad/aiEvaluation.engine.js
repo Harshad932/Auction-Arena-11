@@ -1,4 +1,6 @@
 import { env as defaultEnv } from '../../config/env.js';
+import { recordAiCallLog } from '../analytics/analytics.service.js';
+import { recordSystemLog } from '../../utils/systemTelemetry.js';
 
 export const RUBRIC_MAX = {
   battingAndPositions: 30,
@@ -454,12 +456,30 @@ export async function evaluateLockedTeams(eligibleTeams, options = {}) {
 
   // 1) Primary: Google Gemini API
   if (config.geminiApiKey) {
+    const startMs = Date.now();
     try {
       const res = await callGeminiEvaluator(prompt, config, fetchImpl);
       const rankings = validateAndNormalizeRankings(res.parsed, eligibleTeams);
+      void recordAiCallLog({
+        provider: res.provider,
+        model: res.model,
+        status: 'SUCCESS',
+        latencyMs: Date.now() - startMs,
+        teamCount: eligibleTeams.length,
+      });
       return { provider: res.provider, model: res.model, rankings, errorMessage: null };
     } catch (err) {
+      const latencyMs = Date.now() - startMs;
       errors.push(`gemini: ${err.message}`);
+      void recordAiCallLog({
+        provider: 'gemini',
+        model: config.geminiModel || 'gemini-2.5-flash',
+        status: 'FAILED',
+        latencyMs,
+        teamCount: eligibleTeams.length,
+        errorMessage: err.message,
+      });
+      recordSystemLog('warn', 'ai-eval', `Gemini evaluation failed: ${err.message}`);
     }
   } else {
     errors.push('gemini: key not set');
@@ -467,23 +487,52 @@ export async function evaluateLockedTeams(eligibleTeams, options = {}) {
 
   // 2) Fallback #1: Groq API
   if (config.groqApiKey) {
+    const startMs = Date.now();
     try {
       const res = await callGroqEvaluator(prompt, config, fetchImpl);
       const rankings = validateAndNormalizeRankings(res.parsed, eligibleTeams);
+      void recordAiCallLog({
+        provider: res.provider,
+        model: res.model,
+        status: 'SUCCESS',
+        latencyMs: Date.now() - startMs,
+        teamCount: eligibleTeams.length,
+      });
       return { provider: res.provider, model: res.model, rankings, errorMessage: null };
     } catch (err) {
+      const latencyMs = Date.now() - startMs;
       errors.push(`groq: ${err.message}`);
+      void recordAiCallLog({
+        provider: 'groq',
+        model: config.groqModel || 'llama-3.3-70b-versatile',
+        status: 'FAILED',
+        latencyMs,
+        teamCount: eligibleTeams.length,
+        errorMessage: err.message,
+      });
+      recordSystemLog('warn', 'ai-eval', `Groq evaluation failed: ${err.message}`);
     }
   } else {
     errors.push('groq: key not set');
   }
 
   // 3) Fallback #2: Deterministic role/position scorer (never hangs!)
+  const fbStartMs = Date.now();
   const rankings = runDeterministicFallback(eligibleTeams);
+  const errorText = errors.join(' | ').slice(0, 500);
+  void recordAiCallLog({
+    provider: 'fallback',
+    model: 'deterministic-v1',
+    status: 'FALLBACK',
+    latencyMs: Date.now() - fbStartMs,
+    teamCount: eligibleTeams.length,
+    errorMessage: errorText,
+  });
+  recordSystemLog('warn', 'ai-eval', `Fallback scorer used (${errorText})`);
   return {
     provider: 'fallback',
     model: 'deterministic-v1',
     rankings,
-    errorMessage: errors.join(' | ').slice(0, 500),
+    errorMessage: errorText,
   };
 }

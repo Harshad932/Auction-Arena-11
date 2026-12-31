@@ -3,6 +3,11 @@ import { prisma } from '../../config/prisma.js';
 import { emitToRoom, emitToUser } from '../../sockets/index.js';
 import { AppError } from '../../utils/AppError.js';
 import { ACTIVE_PARTICIPANT_STATUSES } from '../rooms/rooms.constants.js';
+import {
+  incrementDailyMetrics,
+  recordAuctionCompleted,
+  recordRoomSize,
+} from '../analytics/analytics.service.js';
 import { isUuid, normalizeRoomIdentifier } from '../rooms/rooms.validation.js';
 import {
   BATTING_STYLE_LABELS,
@@ -169,6 +174,7 @@ async function completeAuctionTx(tx, session, roomId, now, eventMessage) {
   });
 
   await addAuctionEvent(tx, session.id, eventMessage);
+  void recordAuctionCompleted({ startedAt: session.createdAt, completedAt: now });
   return { phase: 'COMPLETED', phaseEndsAt: null, isPaused: false, xiDeadlineAt };
 }
 
@@ -431,6 +437,7 @@ async function pruneUnbuyablePendingLotsTx(
       where: { id: { in: unbuyableIds } },
       data: { status: 'SKIPPED', resolvedAt: now },
     });
+    void incrementDailyMetrics({ lotsSkipped: unbuyableIds.length });
     const label = category ? CATEGORY_LABELS[category] || category : 'remaining pool';
     await addAuctionEvent(
       tx,
@@ -1006,6 +1013,8 @@ export async function initializeAuctionSession(
     `${CATEGORY_LABELS[firstCategory]} pool preview — ${orderedLots.filter((l) => l.category === firstCategory).length} players`
   );
 
+  void incrementDailyMetrics({ auctionsStarted: 1 });
+  void recordRoomSize(effectiveTeamCount);
   return session;
 }
 
@@ -1276,6 +1285,7 @@ export async function advanceRoomPhase(roomId) {
           },
         });
 
+        void incrementDailyMetrics({ lotsSold: 1 });
         const { lastName } = splitPlayerName(lot.player.fullName);
         await addAuctionEvent(
           tx,
@@ -1291,6 +1301,7 @@ export async function advanceRoomPhase(roomId) {
             resolvedAt: now,
           },
         });
+        void incrementDailyMetrics({ lotsUnsold: 1 });
         await addAuctionEvent(tx, session.id, `${lot.player.fullName} goes unsold`);
       }
 
@@ -1606,6 +1617,7 @@ export async function placeBid(userId, rawIdentifier) {
       },
     });
 
+    void incrementDailyMetrics({ bidsPlaced: 1 });
     const endsAt = new Date(dbNow.getTime() + BIDDING_DURATION_MS);
     const updatedSession = await tx.auctionSession.update({
       where: { id: session.id },
@@ -1763,6 +1775,7 @@ async function tryResolveIfNoEligibleBiddersTx(
       },
     });
 
+    void incrementDailyMetrics({ lotsSold: 1 });
     const { lastName } = splitPlayerName(lot.player.fullName);
     await addAuctionEvent(
       tx,
@@ -1779,6 +1792,7 @@ async function tryResolveIfNoEligibleBiddersTx(
       },
     });
 
+    void incrementDailyMetrics({ lotsUnsold: 1 });
     await addAuctionEvent(
       tx,
       session.id,
@@ -2169,6 +2183,9 @@ export async function skipCategory(hostUserId, rawIdentifier) {
         resolvedAt: now,
       },
     });
+    if (skippedRes.count > 0) {
+      void incrementDailyMetrics({ lotsSkipped: skippedRes.count });
+    }
 
     await tx.categorySkipVote.deleteMany({
       where: { sessionId: session.id, category: skippedCategory },
