@@ -227,6 +227,12 @@
 .aa-live-auction .deck-row button{min-height:36px;border:1px solid;background:#08202f;font-weight:700;font-size:.72rem;text-transform:uppercase;cursor:pointer;transition:background .2s}
 .aa-live-auction .deck-out{color:#ff5c7a;border-color:#c2355688!important}
 .aa-live-auction .deck-out:hover:enabled{background:#3a0f1d}
+.aa-live-auction .deck-row-single{grid-template-columns:1fr}
+.aa-live-auction .mx-withdraw-bar{display:flex;justify-content:center;width:100%;margin-bottom:2px}
+.aa-live-auction .mx-withdraw-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 20px;border:1px solid #ff5c7a88;border-radius:999px;background:rgba(44,17,25,.88);color:#ff8a9d;font-size:.78rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;cursor:pointer;transition:background .15s,border-color .15s,color .15s,opacity .15s}
+.aa-live-auction .mx-withdraw-btn:hover:enabled{background:#7a1c30;border-color:#ff5c7a;color:#fff}
+.aa-live-auction .mx-withdraw-btn:disabled{opacity:.48;cursor:not-allowed;border-color:#4b3540;background:rgba(28,18,24,.7);color:#b09aa4}
+.aa-live-auction .mx-withdraw-btn.is-out:disabled{opacity:.82;border-color:#ff5c7a66;color:#fda4af;background:rgba(58,18,30,.75)}
 .aa-live-auction .deck-done{color:#19d3f3;border-color:#19d3f388!important}
 .aa-live-auction .deck-done:hover{background:#0c3248}
 .aa-live-auction .deck-done.on{color:#12e27d;background:#0c3a26;border-color:#12e27d88!important}

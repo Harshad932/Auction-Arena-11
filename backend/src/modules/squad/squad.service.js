@@ -530,7 +530,7 @@ function buildSquadStatePayload(room, viewerUserId) {
 }
 
 /**
- * Enforces the 5-minute Playing XI selection deadline:
+ * Enforces the 10-minute Playing XI selection deadline:
  * - If a team saved a complete valid draft -> auto-lock it!
  * - Otherwise -> mark participant xiForfeited = true so remaining teams can proceed!
  */
@@ -828,7 +828,7 @@ export async function lockPlayingXi(userId, rawIdentifier, payload) {
     }
     throw new AppError(
       409,
-      'The 5-minute Playing XI selection deadline has passed.',
+      'The 10-minute Playing XI selection deadline has passed.',
       'XI_DEADLINE_PASSED'
     );
   }

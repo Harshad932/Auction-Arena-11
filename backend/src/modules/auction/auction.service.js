@@ -197,6 +197,64 @@ function hasAnyEligibleOutbidder(
   });
 }
 
+/**
+ * Automatically withdraws active non-leading franchises that cannot legally place
+ * the next bid (insufficient purse, squad full, or overseas limit reached).
+ * Never withdraws the current highest bidder.
+ */
+async function autoWithdrawIneligibleTeamsTx(
+  tx,
+  session,
+  lot,
+  activeParticipants,
+  withdrawnSet,
+  nextBidRupees
+) {
+  if (!lot || !lot.player) return 0;
+
+  const toWithdraw = [];
+  const withdrawnAbbrs = [];
+  for (const p of activeParticipants) {
+    const f = p.franchise;
+    if (!f) continue;
+    if (withdrawnSet.has(f.id)) continue;
+    if (session.highestBidderFranchiseId === f.id) continue;
+
+    const reason = computeCannotBidReason({
+      session: { ...session, phase: 'BIDDING', isPaused: false, phaseEndsAt: null },
+      lot,
+      franchise: f,
+      isWithdrawn: false,
+      isLeading: false,
+      nextBidRupees,
+    });
+    if (reason) {
+      toWithdraw.push({
+        lotId: lot.id,
+        franchiseId: f.id,
+        userId: p.userId,
+      });
+      withdrawnAbbrs.push(f.abbreviation);
+      withdrawnSet.add(f.id);
+    }
+  }
+
+  if (toWithdraw.length === 0) return 0;
+
+  await tx.lotWithdrawal.createMany({
+    data: toWithdraw,
+    skipDuplicates: true,
+  });
+
+  await addAuctionEvent(
+    tx,
+    session.id,
+    `Auto-withdrew ${withdrawnAbbrs.join(', ')} (cannot bid)`
+  );
+
+  return toWithdraw.length;
+}
+
 async function findRoomForAuction(tx, rawIdentifier) {
   const normalized = normalizeRoomIdentifier(rawIdentifier);
   if (!normalized) {
@@ -1125,6 +1183,16 @@ export async function advanceRoomPhase(roomId) {
         },
       });
       await addAuctionEvent(tx, session.id, 'Bidding is open');
+      if (lot) {
+        await autoWithdrawIneligibleTeamsTx(
+          tx,
+          updated,
+          lot,
+          activeParticipants,
+          withdrawnSet,
+          lot.basePrice
+        );
+      }
       return {
         roomId,
         roomCode: session.room.roomCode,
@@ -1557,8 +1625,24 @@ export async function placeBid(userId, rawIdentifier) {
 
     await addAuctionEvent(tx, session.id, message, franchise);
 
-    // Check if zero eligible teams remain who can outbid -> immediately SOLD!
+    // Auto-withdraw any active non-leading team that can no longer afford/bid on the next increment.
     const activeParticipants = room.participants.filter((p) => p.franchise);
+    const existingWithdrawals = await tx.lotWithdrawal.findMany({
+      where: { lotId: lot.id },
+      select: { franchiseId: true },
+    });
+    const withdrawnSet = new Set(existingWithdrawals.map((w) => w.franchiseId));
+    const nextAfterThisBid = nextBidRupees + getBidIncrementRupees(nextBidRupees);
+    await autoWithdrawIneligibleTeamsTx(
+      tx,
+      updatedSession,
+      lot,
+      activeParticipants,
+      withdrawnSet,
+      nextAfterThisBid
+    );
+
+    // Check if zero eligible teams remain who can outbid -> immediately SOLD!
     const autoSold = await tryResolveIfNoEligibleBiddersTx(
       tx,
       updatedSession,

@@ -123,7 +123,7 @@ export default function PlayingXiPage() {
     return () => window.clearTimeout(timer);
   }, [captainId, myFranchise?.canSelectXi, room?.roomCode, saveDraft, slots, viceCaptainId, wicketkeeperId]);
 
-  // Live 5-minute Playing XI deadline countdown
+  // Live 10-minute Playing XI deadline countdown
   useEffect(() => {
     if (!room?.xiDeadlineAt) {
       setXiSecondsLeft(null);

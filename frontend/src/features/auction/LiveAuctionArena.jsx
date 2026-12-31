@@ -680,6 +680,37 @@ export default function LiveAuctionArena({
           </div>
 
           <section className="mx-center">
+            <div className="mx-withdraw-bar">
+              <button
+                type="button"
+                className={`mx-withdraw-btn ${withdrawn ? 'is-out' : ''}`}
+                onClick={() => {
+                  setModalError('');
+                  ask('withdraw');
+                }}
+                disabled={
+                  withdrawn ||
+                  mine ||
+                  !myFranchise?.canBid ||
+                  phase !== 'BIDDING' ||
+                  paused ||
+                  Boolean(busyAction)
+                }
+                title={
+                  withdrawn
+                    ? 'You are withdrawn from this player'
+                    : !mine && !myFranchise?.canBid && phase === 'BIDDING'
+                      ? why || 'You cannot bid on this player'
+                      : 'Withdraw from bidding on this player'
+                }
+              >
+                {withdrawn
+                  ? '✕ Withdrawn'
+                  : !mine && !myFranchise?.canBid && phase === 'BIDDING' && !paused
+                    ? '✕ Auto-withdrawn'
+                    : '✕ Withdraw from lot'}
+              </button>
+            </div>
             <div className="bx-clock" role="timer">
               <svg viewBox="0 0 40 40" aria-hidden="true">
                 <circle cx={20} cy={20} r={17} />
@@ -779,24 +810,7 @@ export default function LiveAuctionArena({
                 ) : null}
                 {incLakhs > 0 && !mine ? <em>{`+${incLakhs}L`}</em> : null}
               </button>
-              <div className="deck-row">
-                <button
-                  type="button"
-                  className="deck-out"
-                  onClick={() => {
-                    setModalError('');
-                    ask('withdraw');
-                  }}
-                  disabled={
-                    withdrawn ||
-                    mine ||
-                    phase !== 'BIDDING' ||
-                    paused ||
-                    Boolean(busyAction)
-                  }
-                >
-                  {withdrawn ? '✕ Withdrawn' : '✕ Withdraw'}
-                </button>
+              <div className="deck-row deck-row-single">
                 <button
                   type="button"
                   className={`deck-done ${done ? 'on' : ''}`}

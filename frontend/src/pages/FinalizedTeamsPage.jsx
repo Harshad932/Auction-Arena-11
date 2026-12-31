@@ -823,7 +823,7 @@ export default function FinalizedTeamsPage() {
                 {selectedTeam?.status === 'INCOMPLETE'
                   ? 'This franchise finished the auction with fewer than 15 players and is disqualified from AI evaluation.'
                   : selectedTeam?.status === 'FORFEITED'
-                    ? 'This franchise missed the 5-minute Playing XI selection deadline without a valid draft and was forfeited.'
+                    ? 'This franchise missed the 10-minute Playing XI selection deadline without a valid draft and was forfeited.'
                     : 'A team’s Playing XI stays hidden until they lock it in. Select another locked team on the left to view their squad.'}
               </p>
             </section>
