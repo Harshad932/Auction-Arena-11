@@ -258,15 +258,16 @@ export default function LiveAuctionArena({
     };
   }, [currentLot?.id, phase, session?.phaseEndsAt]);
 
-  // Close overlays when pool preview/hammer/reveal hits
+  // Close overlays only during the 5s unclickable POOL_PREVIEW screen.
+  // Keep Host Controls, My Squad, and Pool panels open through HAMMER / REVEAL / INTRO.
   useEffect(() => {
-    if (phase === 'POOL_PREVIEW' || phase === 'HAMMER' || phase === 'REVEAL') {
+    if (phase === 'POOL_PREVIEW') {
       setOverlay(false);
       setPoolOpen(false);
       setPickedPoolLotId(null);
-      if (phase === 'POOL_PREVIEW') {
-        setHostOpen(false);
-      }
+      setHostOpen(false);
+      ask(null);
+    } else if (phase === 'HAMMER' || phase === 'REVEAL') {
       ask(null);
     }
   }, [phase]);
@@ -779,24 +780,7 @@ export default function LiveAuctionArena({
                 ) : null}
                 {incLakhs > 0 && !mine ? <em>{`+${incLakhs}L`}</em> : null}
               </button>
-              <div className="deck-row">
-                <button
-                  type="button"
-                  className="deck-out"
-                  onClick={() => {
-                    setModalError('');
-                    ask('withdraw');
-                  }}
-                  disabled={
-                    withdrawn ||
-                    mine ||
-                    phase !== 'BIDDING' ||
-                    paused ||
-                    Boolean(busyAction)
-                  }
-                >
-                  {withdrawn ? '✕ Withdrawn' : '✕ Withdraw'}
-                </button>
+              <div className="deck-row deck-row-single">
                 <button
                   type="button"
                   className={`deck-done ${done ? 'on' : ''}`}
@@ -815,6 +799,35 @@ export default function LiveAuctionArena({
                       : 'Done with category'}
                 </button>
               </div>
+              <button
+                type="button"
+                className={`deck-out-danger ${withdrawn ? 'is-out' : ''}`}
+                onClick={() => {
+                  setModalError('');
+                  ask('withdraw');
+                }}
+                disabled={
+                  withdrawn ||
+                  mine ||
+                  !myFranchise?.canBid ||
+                  phase !== 'BIDDING' ||
+                  paused ||
+                  Boolean(busyAction)
+                }
+                title={
+                  withdrawn
+                    ? 'You are withdrawn from this player'
+                    : !mine && !myFranchise?.canBid && phase === 'BIDDING'
+                      ? why || 'You cannot bid on this player'
+                      : 'Withdraw from bidding on this player'
+                }
+              >
+                {withdrawn
+                  ? '✕ Withdrawn'
+                  : !mine && !myFranchise?.canBid && phase === 'BIDDING' && !paused
+                    ? '✕ Auto-withdrawn'
+                    : '✕ Withdraw'}
+              </button>
               {actionError ? <p className="bx-err">{actionError}</p> : null}
               <p className="mx-note">
                 {categorySkipped

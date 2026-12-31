@@ -33,7 +33,7 @@ let lastSessionPruneAt = 0;
 /**
  * Runs on server startup and every 60 seconds:
  * 1) Deletes rooms whose 30-minute cleanup_after grace window has expired.
- * 2) Enforces the 5-minute Playing XI selection deadline (auto-lock valid draft or forfeit).
+ * 2) Enforces the 10-minute Playing XI selection deadline (auto-lock valid draft or forfeit).
  * 3) Expires stale 30-second close-room votes without >50% YES.
  * 4) Closes abandoned lobby / live rooms and releases orphaned ACTIVE memberships
  *    so users are never permanently trapped by the One Active Room index.
@@ -112,7 +112,7 @@ export async function runRoomSweep() {
       }
     }
 
-    // 3) Enforce 5-minute Playing XI deadlines on COMPLETED rooms (locked + re-fetched inside transaction).
+    // 3) Enforce 10-minute Playing XI deadlines on COMPLETED rooms (locked + re-fetched inside transaction).
     const xiRoomRefs = await prisma.room.findMany({
       where: {
         status: 'COMPLETED',
