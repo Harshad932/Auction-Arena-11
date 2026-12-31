@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { GuestOnlyRoute, ProtectedRoute } from '../components/auth/RouteGuards';
+import { AdminRoute, GuestOnlyRoute, ProtectedRoute } from '../components/auth/RouteGuards';
 import PublicLayout from '../components/layout/PublicLayout';
 import HomePage from '../pages/HomePage';
 import LoginPage from '../pages/LoginPage';
@@ -15,6 +15,13 @@ const AuctionStartedPage = lazy(() => import('../pages/AuctionStartedPage'));
 const PlayingXiPage = lazy(() => import('../pages/PlayingXiPage'));
 const FinalizedTeamsPage = lazy(() => import('../pages/FinalizedTeamsPage'));
 const AiEvaluatingPage = lazy(() => import('../pages/AiEvaluatingPage'));
+const AdminLayout = lazy(() => import('../components/layout/AdminLayout'));
+const AdminOverviewPage = lazy(() => import('../pages/admin/AdminOverviewPage'));
+const AdminUsersPage = lazy(() => import('../pages/admin/AdminUsersPage'));
+const AdminPlayersPage = lazy(() => import('../pages/admin/AdminPlayersPage'));
+const AdminRoomsPage = lazy(() => import('../pages/admin/AdminRoomsPage'));
+const AdminAiPage = lazy(() => import('../pages/admin/AdminAiPage'));
+const AdminHealthPage = lazy(() => import('../pages/admin/AdminHealthPage'));
 
 function ScrollManager() {
   const { pathname, hash, key } = useLocation();
@@ -154,6 +161,25 @@ function AppRouter() {
               </Suspense>
             }
           />
+        </Route>
+
+        {/* Admin Control Center (strictly ADMIN role, lazy-loaded separately) */}
+        <Route element={<AdminRoute />}>
+          <Route
+            path="/admin"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-[#060b14]" aria-label="Loading admin panel" />}>
+                <AdminLayout />
+              </Suspense>
+            }
+          >
+            <Route index element={<AdminOverviewPage />} />
+            <Route path="users" element={<AdminUsersPage />} />
+            <Route path="players" element={<AdminPlayersPage />} />
+            <Route path="rooms" element={<AdminRoomsPage />} />
+            <Route path="ai/config" element={<AdminAiPage />} />
+            <Route path="system/health" element={<AdminHealthPage />} />
+          </Route>
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />

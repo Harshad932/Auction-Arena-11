@@ -3,6 +3,7 @@ import { prisma } from '../../config/prisma.js';
 import { emitToRoom, emitToUser, scheduleHostDisconnectTimer } from '../../sockets/index.js';
 import { AppError } from '../../utils/AppError.js';
 import { formatUserFullName } from '../../utils/userName.js';
+import { incrementDailyMetrics } from '../analytics/analytics.service.js';
 import {
   ACTIVE_PARTICIPANT_STATUSES,
   ACTIVE_ROOM_STATUSES,
@@ -290,6 +291,7 @@ export async function createRoom(userId, { roomName, franchiseName, abbreviation
         },
       });
 
+      void incrementDailyMetrics({ roomsCreated: 1 });
       return tx.room.findUnique({
         where: { id: createdRoom.id },
         include: ROOM_FULL_INCLUDE,

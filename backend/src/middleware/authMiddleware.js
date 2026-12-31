@@ -43,6 +43,7 @@ export async function authenticate(req, res, next) {
       select: {
         id: true,
         accountStatus: true,
+        role: true,
         tokenVersion: true,
       },
     });
@@ -66,6 +67,7 @@ export async function authenticate(req, res, next) {
     req.user = {
       id: user.id,
       accountStatus: user.accountStatus,
+      role: user.role,
     };
 
     return next();

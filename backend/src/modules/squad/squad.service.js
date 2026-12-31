@@ -23,6 +23,7 @@ import {
 import { ACTIVE_PARTICIPANT_STATUSES } from '../rooms/rooms.constants.js';
 import { isUuid, normalizeRoomIdentifier } from '../rooms/rooms.validation.js';
 import { RUBRIC_MAX, evaluateLockedTeams } from './aiEvaluation.engine.js';
+import { incrementDailyMetrics } from '../analytics/analytics.service.js';
 
 export const MIN_PLAYING_XI_PLAYERS = 15;
 export const MAX_XI_OVERSEAS = 4;
@@ -624,6 +625,7 @@ export async function enforcePlayingXiDeadlineTx(tx, room, now = new Date()) {
         where: { id: participant.id },
         data: { xiForfeited: true },
       });
+      void incrementDailyMetrics({ xisForfeited: 1 });
     }
     changed = true;
   }
@@ -810,6 +812,7 @@ export async function lockPlayingXi(userId, rawIdentifier, payload) {
       },
     });
 
+    void incrementDailyMetrics({ xisLocked: 1 });
     const refreshed = await findRoomForSquad(tx, room.id);
     return {
       roomId: room.id,
@@ -921,6 +924,16 @@ export async function runAiEvaluationJob(roomId) {
           errorMessage: result.errorMessage,
           completedAt,
         },
+      });
+      const providerField =
+        result.provider === 'gemini'
+          ? 'aiGeminiCount'
+          : result.provider === 'groq'
+            ? 'aiGroqCount'
+            : 'aiFallbackCount';
+      void incrementDailyMetrics({
+        aiEvalCompleted: 1,
+        [providerField]: 1,
       });
       return {
         roomId: freshRoom.id,
@@ -1067,6 +1080,9 @@ export async function beginAiEvaluation(hostUserId, rawIdentifier) {
           },
     });
 
+    if (isDirectWinner) {
+      void incrementDailyMetrics({ aiEvalCompleted: 1 });
+    }
     const refreshed = await findRoomForSquad(tx, room.id);
     const evalStatus = refreshed.aiEvaluation?.status;
     return {

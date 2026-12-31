@@ -7,6 +7,7 @@ import { AppError } from '../../utils/AppError.js';
 import { formatUserFullName } from '../../utils/userName.js';
 import { disconnectUserSockets } from '../../sockets/index.js';
 import { isUuid } from '../rooms/rooms.validation.js';
+import { incrementDailyMetrics, recordDailyActiveUser } from '../analytics/analytics.service.js';
 
 export const BCRYPT_SALT_ROUNDS = 12;
 const DEFAULT_REFRESH_FALLBACK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -67,6 +68,7 @@ export function toSafeUser(user) {
     username: user.username,
     email: user.email,
     accountStatus: user.accountStatus,
+    role: user.role ?? 'USER',
     ...(user.createdAt ? { createdAt: user.createdAt } : {}),
   };
 }
@@ -166,6 +168,7 @@ export async function registerUser({ firstName, lastName, username, email, passw
         username: true,
         email: true,
         accountStatus: true,
+        role: true,
         createdAt: true,
       },
     });
@@ -176,6 +179,7 @@ export async function registerUser({ firstName, lastName, username, email, passw
     throw error;
   }
 
+  void incrementDailyMetrics({ newAccounts: 1 });
   return toSafeUser(user);
 }
 
@@ -235,6 +239,7 @@ export async function loginUser({ identifier, password }) {
           username: true,
           email: true,
           accountStatus: true,
+          role: true,
           tokenVersion: true,
           createdAt: true,
         },
@@ -274,6 +279,8 @@ export async function loginUser({ identifier, password }) {
     disconnectUserSockets(user.id);
   }
 
+  void recordDailyActiveUser(user.id);
+
   return {
     accessToken,
     refreshToken,
@@ -312,6 +319,7 @@ export async function refreshUserSession(rawRefreshToken) {
           username: true,
           email: true,
           accountStatus: true,
+          role: true,
           tokenVersion: true,
           createdAt: true,
         },
@@ -395,6 +403,8 @@ export async function refreshUserSession(rawRefreshToken) {
     disconnectUserSockets(existingSession.userId);
     throw new AppError(401, 'Session is no longer valid. Please sign in again.', 'INVALID_REFRESH_SESSION');
   }
+
+  void recordDailyActiveUser(existingSession.user.id);
 
   return {
     accessToken,

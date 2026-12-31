@@ -1,6 +1,8 @@
 import { env } from '../../config/env.js';
 import { prisma } from '../../config/prisma.js';
 import { emitToRoom } from '../../sockets/index.js';
+import { recordSweeperRun } from '../../utils/systemTelemetry.js';
+import { incrementDailyMetrics } from '../analytics/analytics.service.js';
 import { clearAuctionTimer } from '../auction/auction.scheduler.js';
 import {
   acquireAuctionLock,
@@ -42,6 +44,8 @@ let lastSessionPruneAt = 0;
 export async function runRoomSweep() {
   if (sweepInProgress) return;
   sweepInProgress = true;
+  const sweepStartedMs = Date.now();
+  let sweepError = null;
   const now = new Date();
 
   try {
@@ -376,6 +380,7 @@ export async function runRoomSweep() {
         if (closed) {
           clearAuctionTimer(room.id);
           clearHostVoteTimer(room.id);
+          void incrementDailyMetrics({ auctionsAbandoned: 1 });
           emitToRoom(room.id, 'room:closed', {
             roomCode: room.roomCode,
             reason: 'ABANDONED',
@@ -404,8 +409,14 @@ export async function runRoomSweep() {
       }
     }
   } catch (err) {
+    sweepError = err.message;
     console.error('[room-sweeper] sweep error:', err.message);
   } finally {
+    recordSweeperRun({
+      durationMs: Date.now() - sweepStartedMs,
+      status: sweepError ? 'ERROR' : 'OK',
+      error: sweepError,
+    });
     sweepInProgress = false;
   }
 }

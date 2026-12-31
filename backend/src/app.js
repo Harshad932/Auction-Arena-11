@@ -11,11 +11,14 @@ import usersRoutes from './modules/users/users.routes.js';
 import roomsRoutes from './modules/rooms/rooms.routes.js';
 import auctionRoutes from './modules/auction/auction.routes.js';
 import squadRoutes from './modules/squad/squad.routes.js';
+import analyticsRoutes from './modules/analytics/analytics.routes.js';
+import adminRoutes from './modules/admin/admin.routes.js';
+import { UPLOADS_ROOT } from './modules/admin/admin.service.js';
 
 const app = express();
 
 app.set('trust proxy', env.trustProxy);
-app.use(helmet());
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(
   cors({
     origin: (origin, callback) => callback(null, isAllowedOrigin(origin)),
@@ -23,7 +26,16 @@ app.use(
   })
 );
 app.use(cookieParser());
-app.use(express.json({ limit: '16kb' }));
+app.use('/uploads', express.static(UPLOADS_ROOT, { maxAge: '7d' }));
+app.use((req, res, next) => {
+  if (
+    req.path === '/api/v1/admin/players/photo' ||
+    req.path === '/api/v1/admin/players/import'
+  ) {
+    return next();
+  }
+  return express.json({ limit: '16kb' })(req, res, next);
+});
 app.use(express.urlencoded({ extended: true, limit: '16kb' }));
 
 if (env.nodeEnv === 'production') {
@@ -69,6 +81,8 @@ app.use('/api/v1/users', usersRoutes);
 app.use('/api/v1/rooms', roomsRoutes);
 app.use('/api/v1/auction', auctionRoutes);
 app.use('/api/v1/squad', squadRoutes);
+app.use('/api/v1/analytics', analyticsRoutes);
+app.use('/api/v1/admin', adminRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
