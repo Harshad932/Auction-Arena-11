@@ -156,7 +156,7 @@ function HomePage() {
                     <span className="font-body text-label-sm text-on-surface">Virtual Franchise Purse</span>
                   </div>
                   <div className="flex flex-col gap-0.5">
-                    <span className="font-mono text-title-lg text-primary tabular-nums whitespace-nowrap">~400</span>
+                    <span className="font-mono text-title-lg text-primary tabular-nums whitespace-nowrap">240</span>
                     <span className="font-body text-label-sm text-on-surface">Curated Player Pool</span>
                   </div>
                   <div className="flex flex-col gap-0.5">
@@ -673,9 +673,9 @@ function HomePage() {
                 <div className="grid grid-cols-3 gap-gutter-sm pt-gutter-md border-t border-outline-variant/40 text-center">
                   <div className="p-3 rounded-DEFAULT bg-surface-container-low border border-outline-variant/40">
                     <div className="font-mono text-title-md text-on-surface tabular-nums whitespace-nowrap">
-                      ₹42.5 Cr
+                      11 / 11
                     </div>
-                    <div className="font-body text-label-sm text-on-surface-variant">Purse Saved</div>
+                    <div className="font-body text-label-sm text-on-surface-variant">Ordered Slots</div>
                   </div>
                   <div className="p-3 rounded-DEFAULT bg-surface-container-low border border-outline-variant/40">
                     <div className="font-mono text-title-md text-on-surface tabular-nums whitespace-nowrap">
@@ -687,7 +687,7 @@ function HomePage() {
                     <div className="font-mono text-title-md text-secondary tabular-nums whitespace-nowrap">
                       #1 Rank
                     </div>
-                    <div className="font-body text-label-sm text-on-surface-variant">Room Standing</div>
+                    <div className="font-body text-label-sm text-on-surface-variant">No Ties</div>
                   </div>
                 </div>
               </div>

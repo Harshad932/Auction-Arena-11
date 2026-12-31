@@ -90,16 +90,18 @@ export const HOW_IT_WORKS_STEPS = [
     number: '01',
     icon: 'meeting_room',
     title: 'CREATE YOUR ROOM',
-    description: 'Create a private auction room and invite your friends.',
-    tag: 'Instant Invite Code',
+    description:
+      'Create a private 2–10 team room with a room code and approve every incoming join request.',
+    tag: 'Room Code · Host Approval',
     gold: false,
   },
   {
     number: '02',
     icon: 'shield',
     title: 'BUILD YOUR FRANCHISE',
-    description: 'Choose your team name, abbreviation and colour.',
-    tag: 'Custom Identity & Crest',
+    description:
+      'Pick your team name, abbreviation, and one of 10 unique colours claimed first come, first served.',
+    tag: '10 Unique Colours · No Timer',
     gold: true,
   },
   {
@@ -107,8 +109,8 @@ export const HOW_IT_WORKS_STEPS = [
     icon: 'gavel',
     title: 'ENTER THE AUCTION',
     description:
-      'Compete with other franchises in real-time bidding and build your squad within your virtual purse.',
-    tag: '₹120 Cr Purse Cap',
+      'Bid in real time across 6 randomized categories using a balanced pool sized to 20 × teams + 40.',
+    tag: '₹120 Cr · 15–20 Squad · Max 8 OS',
     gold: false,
   },
   {
@@ -116,8 +118,8 @@ export const HOW_IT_WORKS_STEPS = [
     icon: 'emoji_events',
     title: 'SELECT YOUR PLAYING XI',
     description:
-      'Choose your strongest eleven and let the AI-powered evaluation determine the winner.',
-    tag: 'AI Tactical Scoring',
+      'Lock 11 players (max 4 overseas, C, VC & WK) within 10 minutes for tie-free AI ranking out of 100.',
+    tag: '10-Min Lock · AI Ranked /100',
     gold: true,
   },
 ];
@@ -127,81 +129,95 @@ export const FEATURES = [
     icon: 'sync_alt',
     title: 'Real-Time Multiplayer Auctions',
     description:
-      'Low-latency live rooms where every bid updates simultaneously for all franchise owners.',
+      'Server-authoritative Socket.IO rooms where every bid, sale, and timer syncs live for all owners.',
     gold: false,
   },
   {
     icon: 'timer',
-    title: 'Live Bidding Experience',
+    title: 'Smart Live Bidding',
     description:
-      'Dynamic countdowns, instant bid increments, and tactical withdrawal controls under pressure.',
+      '15s countdown resets, tiered ₹5L–₹50L increments, auto-withdraw for ineligible teams, and instant lot close.',
     gold: true,
   },
   {
     icon: 'lock',
-    title: 'Private Auction Rooms',
+    title: 'Private Rooms & Fair Controls',
     description:
-      'Host invite-only leagues with custom room rules, timers, and friend-group rivalries.',
+      'Host approval to join, 30s majority vote to close live rooms, and auto or voted host transfers.',
     gold: false,
   },
   {
     icon: 'palette',
     title: 'Build Your Own Franchise',
     description:
-      'Define your team name, three-letter tag, and signature colours before entering the floor.',
+      'Set your team name, tag, and one of 10 exclusive colours with no lobby countdown pressure.',
     gold: true,
   },
   {
     icon: 'account_balance_wallet',
     title: '₹120 Crore Virtual Purse',
     description:
-      'Balance marquee splurges against squad depth with strict purse and overseas slot limits.',
+      'Balance marquee stars with depth under 15–20 squad limits, max 8 overseas, and auto-skipped unaffordable lots.',
     gold: true,
   },
   {
     icon: 'groups',
-    title: '~400 Player Pool',
+    title: '240-Player Balanced Pool',
     description:
-      'Draft across batters, pacers, spinners, wicketkeepers, and versatile all-rounders.',
+      '140 Indian & 100 Overseas players across 6 categories, dynamically scaled to 20 × teams + 40 per auction.',
     gold: false,
   },
   {
     icon: 'tactic',
-    title: 'Squad Strategy & Management',
+    title: 'Pool Preview & Squad Drawer',
     description:
-      'Track role balance, overseas quotas, and backup depth in real time while bidding.',
+      '5s randomized category previews, live total/remaining pool counts, and personal squad tracking while bidding.',
     gold: false,
   },
   {
     icon: 'auto_awesome',
-    title: 'AI-Powered Playing XI Evaluation',
+    title: 'AI-Powered Playing XI Ranking',
     description:
-      'Objective post-auction analysis scores batting firepower, bowling balance, and depth to crown the winner.',
+      'Scores your locked XI at prime T20 ability across 5 pillars (out of 100, zero ties) ignoring purse and prices.',
     gold: true,
   },
 ];
 
 export const AI_METRICS = [
   {
-    label: 'Batting Powerplay & Death',
-    score: '95 / 100',
-    widthClass: 'w-[95%]',
+    label: 'Batting & Order',
+    score: '28.0 / 30',
+    widthClass: 'w-[93%]',
     textClass: 'text-primary',
     barClass: 'bg-primary-container',
   },
   {
-    label: 'Bowling Variety & Economy',
-    score: '91 / 100',
-    widthClass: 'w-[91%]',
+    label: 'Bowling',
+    score: '23.2 / 25',
+    widthClass: 'w-[93%]',
     textClass: 'text-secondary',
     barClass: 'bg-secondary',
   },
   {
-    label: 'Purse Efficiency',
-    score: '96 / 100',
-    widthClass: 'w-[96%]',
+    label: 'Balance',
+    score: '23.8 / 25',
+    widthClass: 'w-[95%]',
     textClass: 'text-success',
     barClass: 'bg-success',
+  },
+  {
+    label: 'Captaincy & Keeping (C & WK)',
+    score: '9.4 / 10',
+    widthClass: 'w-[94%]',
+    textClass: 'text-primary',
+    barClass: 'bg-primary-container',
+  },
+  {
+    label: 'Title Ceiling',
+    score: '9.8 / 10',
+    widthClass: 'w-[98%]',
+    textClass: 'text-secondary',
+    barClass: 'bg-secondary',
   },
 ];
 
@@ -209,25 +225,25 @@ export const COMPETITIVE_PILLARS = [
   {
     icon: 'trending_up',
     title: 'Outbid Competitors',
-    description: 'Drive up rival prices or snap up undervalued match-winners.',
+    description: 'Drive up rival prices or land undervalued match-winners across 6 categories.',
     iconClass: 'text-primary',
   },
   {
     icon: 'star',
     title: 'Secure Key Players',
-    description: 'Anchor your franchise around marquee batters and death bowlers.',
+    description: 'Anchor your XI around marquee batters, pace, all-rounders, and a true wicketkeeper.',
     iconClass: 'text-secondary',
   },
   {
     icon: 'savings',
     title: 'Manage Your Purse',
-    description: 'Keep enough reserve for late-round all-rounders and finishers.',
+    description: 'Stay eligible past ₹10 Cr+ bidding wars and still finish with 15–20 players.',
     iconClass: 'text-primary',
   },
   {
     icon: 'balance',
-    title: 'Build Squad Balance',
-    description: 'Cover spin, pace, wicketkeeping, and overseas combinations.',
+    title: 'Lock Your Best Order',
+    description: 'Arrange batting slots 1–11 carefully—misplaced roles lose points in AI evaluation.',
     iconClass: 'text-secondary',
   },
 ];
