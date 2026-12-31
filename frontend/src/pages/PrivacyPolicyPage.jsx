@@ -25,7 +25,7 @@ const NEVER_COLLECT_ITEMS = [
 ];
 
 const USAGE_ITEMS = [
-  'Providing account sign-in access and sending password-reset emails when requested.',
+  'Providing account sign-in, single-device session enforcement, and Email + Username password resets.',
   'Running real-time private auction rooms and syncing live bids across participating owners.',
   'Enforcing fair-play virtual purse balances, squad limits, and overseas player rules.',
   'Generating post-auction Playing XI evaluations, preventing spam or abuse, and maintaining uptime.',
@@ -97,7 +97,7 @@ function PrivacyPolicyPage() {
             <div className="flex flex-wrap items-center gap-gutter-sm pt-gutter-xs">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-low/90 border border-outline-variant/70 font-mono text-mono-sm text-on-surface">
                 <span className="material-symbols-outlined text-label-lg text-primary" aria-hidden="true">calendar_today</span>
-                Last Updated: December 22, 2026
+                Last Updated: December 31, 2026
               </span>
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-low/90 border border-primary/40 font-mono text-mono-sm text-primary">
                 <span className="material-symbols-outlined text-label-lg" aria-hidden="true">sports_cricket</span>
@@ -170,8 +170,8 @@ function PrivacyPolicyPage() {
                         <span className="font-body text-label-sm text-on-surface">No Real Money or Card Data</span>
                       </div>
                       <div className="flex items-center gap-2 px-2.5 py-2 rounded-DEFAULT bg-surface-container border border-outline-variant/50">
-                        <span className="material-symbols-outlined text-title-md text-primary shrink-0" aria-hidden="true">mark_email_read</span>
-                        <span className="font-body text-label-sm text-on-surface">No Email Verification Spam</span>
+                        <span className="material-symbols-outlined text-title-md text-primary shrink-0" aria-hidden="true">devices</span>
+                        <span className="font-body text-label-sm text-on-surface">Single-Device Session Security</span>
                       </div>
                       <div className="flex items-center gap-2 px-2.5 py-2 rounded-DEFAULT bg-surface-container border border-outline-variant/50">
                         <span className="material-symbols-outlined text-title-md text-secondary shrink-0" aria-hidden="true">delete_sweep</span>
@@ -225,7 +225,7 @@ function PrivacyPolicyPage() {
                         <h3 className="font-title text-title-md text-on-surface">Account Information</h3>
                       </div>
                       <p className="font-body text-body-md text-on-surface-variant text-pretty">
-                        Your full name, unique permanent username, email address (used for account info and password-reset links), and a securely hashed password—never stored in plain text.
+                        Your first name, last name, unique permanent username, email address (used for account identity and Email + Username password reset verification—no reset emails are sent), and a securely hashed password.
                       </p>
                     </div>
 
@@ -245,7 +245,7 @@ function PrivacyPolicyPage() {
                         <h3 className="font-title text-title-md text-on-surface">Session &amp; Security Info</h3>
                       </div>
                       <p className="font-body text-body-md text-on-surface-variant text-pretty">
-                        Encrypted sign-in session cookies to keep you logged in, live connection status for smooth reconnection and host transfer, and basic diagnostic/security logs to prevent spam and outages.
+                        Encrypted HTTP-only refresh session cookies (one active device session at a time—signing in elsewhere logs out the previous device), live connection status for reconnection and host transfer, and basic rate-limiting/security logs.
                       </p>
                     </div>
                   </div>
@@ -304,7 +304,7 @@ function PrivacyPolicyPage() {
                       <h3 className="font-title text-title-lg text-on-surface">Completed Auction Rooms Are Automatically Deleted</h3>
                     </div>
                     <p className="font-body text-body-md text-on-surface text-pretty leading-relaxed">
-                      Once an auction concludes and final Playing XI results are displayed, <strong>auction-specific room data is deleted</strong>—including rooms, custom franchises, bids, player purchases, squads, Playing XI picks, and evaluation results. No completed auction history is kept for users.
+                      Once a room is closed—or after all participants leave a completed or evaluated room—a <strong>30-minute cleanup grace window</strong> starts, after which <strong>auction-specific room data is permanently deleted</strong> (including rooms, franchises, bids, purchases, squads, Playing XI picks, and evaluation results). Abandoned lobbies close after 12 hours and abandoned live rooms after 6 hours. No completed auction history is retained for users.
                     </p>
                     <p className="font-body text-body-md text-on-surface-variant text-pretty leading-relaxed">
                       Your account details remain active while your account is open so you can sign in anytime. Minimal security, operational, and legally required records may be retained separately for abuse prevention, diagnostics, and compliance.
@@ -321,7 +321,7 @@ function PrivacyPolicyPage() {
                     <h2 className="font-headline text-headline-md text-on-surface tracking-tight">AI-Assisted Team Evaluation</h2>
                   </div>
                   <p className="font-body text-body-md text-on-surface-variant text-pretty leading-relaxed">
-                    After an auction finishes, your submitted Playing XI details—specifically player names, player roles, captain and vice-captain selections, and overall team composition—are processed by trusted third-party AI evaluation services solely to generate your team score out of 100 and tactical breakdown. Your email address, password, and personal account details are never sent for team scoring.
+                    After qualified teams lock their Playing XIs, only minimal gameplay data is sent for evaluation: <strong>batting slot order (1–11), player names, nationalities, roles, batting/bowling styles, and Captain / Vice-Captain / Wicketkeeper tags</strong>, plus your franchise name and abbreviation. Auction prices, remaining purse, bench players, email addresses, usernames, passwords, and users&rsquo; personal names are <strong>never</strong> sent to AI evaluation providers. If live AI services are temporarily unavailable, a built-in deterministic role-based scorer provides fallback rankings.
                   </p>
                 </section>
 
@@ -360,7 +360,7 @@ function PrivacyPolicyPage() {
                     <h2 className="font-headline text-headline-md text-on-surface tracking-tight">Sharing &amp; Disclosure</h2>
                   </div>
                   <p className="font-body text-body-md text-on-surface-variant text-pretty leading-relaxed">
-                    We never sell or rent your personal information. Information is shared only when necessary with trusted infrastructure providers, email delivery services (for password-reset requests), and AI evaluation services operating on our behalf, or when required by applicable law to protect players and platform safety.
+                    We never sell or rent your personal information. Information is shared only when necessary with trusted hosting/infrastructure providers and AI evaluation services (receiving only the minimal Playing XI data described in Section 05) operating on our behalf, or when required by applicable law to protect players and platform safety.
                   </p>
                 </section>
 
@@ -373,7 +373,7 @@ function PrivacyPolicyPage() {
                     <h2 className="font-headline text-headline-md text-on-surface tracking-tight">Your Choices &amp; Account Controls</h2>
                   </div>
                   <p className="font-body text-body-md text-on-surface-variant text-pretty leading-relaxed">
-                    You can update your full name and change your password anytime from your profile settings (usernames remain permanent once registered so room history and friend invites stay consistent). If you would like to request account deletion, access your account details, or ask a privacy question, reach out using our contact emails below.
+                    You can update your first and last name and change your password anytime from your dashboard profile (usernames remain permanent once registered). To reset a forgotten password, verify both your matching email address and username—reusing your current password is not allowed. For account deletion, data access, or privacy questions, contact us below.
                   </p>
                 </section>
 

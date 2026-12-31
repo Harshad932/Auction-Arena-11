@@ -89,7 +89,7 @@ function TermsAndConditionsPage() {
             <div className="flex flex-wrap items-center gap-gutter-sm pt-gutter-xs">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-low/90 border border-outline-variant/70 font-mono text-mono-sm text-on-surface">
                 <span className="material-symbols-outlined text-label-lg text-primary" aria-hidden="true">calendar_today</span>
-                Last Updated: December 22, 2026
+                Last Updated: December 31, 2026
               </span>
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-low/90 border border-primary/40 font-mono text-mono-sm text-primary">
                 <span className="material-symbols-outlined text-label-lg" aria-hidden="true">sports_cricket</span>
@@ -228,10 +228,10 @@ function TermsAndConditionsPage() {
                     <h2 className="font-headline text-headline-md text-on-surface tracking-tight">Accounts &amp; User Responsibilities</h2>
                   </div>
                   <p className="font-body text-body-md text-on-surface-variant text-pretty leading-relaxed">
-                    When registering for Auction Arena XI, you agree to provide accurate details—including your full name, unique permanent username, email address, and password. Usernames cannot be changed after registration.
+                    When registering for Auction Arena XI, you agree to provide accurate details—including your first name, last name, unique permanent username, email address, and password. Usernames cannot be changed after registration. Password resets require matching your registered email address and username, and cannot reuse your current password.
                   </p>
                   <p className="font-body text-body-md text-on-surface-variant text-pretty leading-relaxed">
-                    You are responsible for keeping your login credentials secure and for all activity performed under your account. Do not share your account with others, and do not create spam, duplicate, or automated accounts.
+                    For account security, only one active device session is allowed per account—signing in from a new device automatically signs out your previous device without closing any ongoing auction room. Do not share your account, and do not create spam, duplicate, or automated accounts.
                   </p>
                 </section>
 
@@ -265,22 +265,22 @@ function TermsAndConditionsPage() {
 
                   <ul className="flex flex-col gap-gutter-sm font-body text-body-md text-on-surface-variant">
                     <li className="bg-surface-container/65 rounded-DEFAULT p-3.5 border border-outline-variant/45 text-pretty">
-                      <strong className="text-on-surface">Room Capacity &amp; Approval:</strong> Private rooms host <strong>2 to 10 participants</strong>. Every join or rejoin request requires host approval, and each player may participate in only one active auction room at a time.
+                      <strong className="text-on-surface">Room Capacity &amp; Approval:</strong> Private rooms host <strong>2 to 10 participants</strong> via room code only. Every join or rejoin request requires host approval, and each player may belong to only one active room at a time.
                     </li>
                     <li className="bg-surface-container/65 rounded-DEFAULT p-3.5 border border-outline-variant/45 text-pretty">
-                      <strong className="text-on-surface">Franchise Creation:</strong> Admitted participants may create a franchise name, abbreviation, and select an available unique team colour anytime before the auction starts (no setup timer applies). Team colours are claimed strictly first come, first served — once another participant locks a colour, it becomes unavailable to everyone else.
+                      <strong className="text-on-surface">Franchise Creation:</strong> The host selects their franchise name, abbreviation, and colour when creating the room. Admitted participants may set up theirs anytime before the auction starts (no setup timer applies) from <strong>10 unique team colours</strong>, claimed strictly first come, first served.
                     </li>
                     <li className="bg-surface-container/65 rounded-DEFAULT p-3.5 border border-outline-variant/45 text-pretty">
-                      <strong className="text-on-surface">Squad &amp; Overseas Limits:</strong> Owners must build a squad of <strong>15–20 players</strong> (with a maximum of <strong>8 overseas</strong> players) within the <strong>₹120 Cr</strong> virtual purse. Teams ending with fewer than 15 players are disqualified from final scoring.
+                      <strong className="text-on-surface">Dynamic Balanced Pool:</strong> Each auction draws from a curated <strong>240-player pool</strong> (140 Indian, 100 Overseas) sized dynamically to <strong>20 × active teams + 40</strong> extra players (capped at 240). Players are shuffled randomly across 6 categories (Marquee, Batters, All-rounders, Wicketkeepers, Fast Bowlers, Spinners) with balanced role targets (higher Batters, Fast Bowlers, and All-rounders; lower Wicketkeepers and Spinners). Each category opens with a 5-second preview, and a live Pool drawer tracks overall total/remaining counts plus per-category totals.
                     </li>
                     <li className="bg-surface-container/65 rounded-DEFAULT p-3.5 border border-outline-variant/45 text-pretty">
-                      <strong className="text-on-surface">Live Bidding &amp; Server Authority:</strong> All bids, increments, <strong>15-second countdown resets</strong>, withdrawals (permanent for the current player), and sales are validated and finalized solely by Auction Arena XI. Accepted bids and completed purchases cannot be edited or reversed by participants or hosts.
+                      <strong className="text-on-surface">Squad &amp; Overseas Limits:</strong> Owners must build a squad of <strong>15–20 players</strong> (maximum <strong>8 overseas</strong>) within the <strong>₹120 Cr</strong> virtual purse. Teams ending with fewer than 15 players are disqualified from Playing XI selection and final ranking. When all active eligible teams reach 20/20 players, the auction ends automatically.
                     </li>
                     <li className="bg-surface-container/65 rounded-DEFAULT p-3.5 border border-outline-variant/45 text-pretty">
-                      <strong className="text-on-surface">Category Progression &amp; Host Controls:</strong> Players may mark a category <strong>Done</strong> to signal readiness; the host may skip remaining players only after all eligible teams click Done. Hosts may pause/resume the room or remove disruptive or inactive participants (purchased players on discarded teams remain out of the pool).
+                      <strong className="text-on-surface">Live Bidding &amp; Server Authority:</strong> Increments scale automatically by price tier (<strong>+₹5 L</strong> below ₹1 Cr, <strong>+₹10 L</strong> below ₹2 Cr, <strong>+₹20 L</strong> below ₹5 Cr, <strong>+₹25 L</strong> below ₹10 Cr, and <strong>+₹50 L</strong> at ₹10 Cr+). Every bid resets the <strong>15-second timer</strong>. Unaffordable or overseas-capped lots are auto-skipped; ineligible non-leading teams are auto-withdrawn; manual withdrawals are permanent for the current lot; and lots close immediately when zero eligible bidders remain (SOLD to highest bidder, or UNSOLD if no bids). All bids and sales are final and server-authoritative.
                     </li>
                     <li className="bg-surface-container/65 rounded-DEFAULT p-3.5 border border-outline-variant/45 text-pretty">
-                      <strong className="text-on-surface">Disconnections &amp; Host Transfer:</strong> Auctions continue during temporary disconnects, and players may reconnect during active bidding. If the host disconnects, host privileges permanently transfer to the next eligible participant by joining order.
+                      <strong className="text-on-surface">Category Skip, Room Close &amp; Host Transfer:</strong> Players may mark a category <strong>Done</strong>; once all active teams do, the host may skip remaining pending lots (the current live lot finishes normally). Hosts can close a room immediately in the lobby, but closing during a live/paused auction requires a <strong>30-second majority vote (&gt;50% YES)</strong>—if only 1 owner remains, the room closes automatically. Host rights transfer automatically when a host leaves or stays disconnected for <strong>90 seconds</strong>, manually via &ldquo;Make Host,&rdquo; or by a <strong>30-second majority vote</strong> (non-host owners vote; the current host may cancel with &ldquo;I&rsquo;m Here&rdquo;; 2-minute cooldown).
                     </li>
                   </ul>
                 </section>
@@ -294,7 +294,7 @@ function TermsAndConditionsPage() {
                     <h2 className="font-headline text-headline-md text-on-surface tracking-tight">Playing XI Submission &amp; AI Evaluation Disclaimer</h2>
                   </div>
                   <p className="font-body text-body-md text-on-surface-variant text-pretty leading-relaxed">
-                    Qualified teams select exactly <strong>11 players</strong> (maximum <strong>4 overseas</strong>, plus a distinct captain and vice-captain). Tied teams break first by combined batting and bowling score, then by team balance, and otherwise share joint victory.
+                    Qualified teams (15+ players) have a <strong>10-minute deadline</strong> to order and lock exactly <strong>11 players</strong> (maximum <strong>4 overseas</strong>, a distinct Captain and Vice-Captain, and a designated player whose role is Wicketkeeper). On timeout, a valid draft auto-locks; otherwise the team is marked forfeited. Locked teams are scored out of <strong>100</strong> with <strong>no ties</strong> (distinct ranks 1–N and decimal scores) across five pillars: <strong>Batting &amp; Order (30), Bowling (25), Balance (25), Captaincy &amp; Keeping (10), and Title Ceiling (10)</strong>—evaluating prime T20 ability on a neutral pitch with no Impact Player rule and ignoring prices, purse, or bench players.
                   </p>
 
                   <div className="callout-blue bg-surface-container-high/75 rounded-lg border border-primary/40 p-gutter-md flex items-start gap-gutter-sm">
@@ -335,7 +335,7 @@ function TermsAndConditionsPage() {
                     <h2 className="font-headline text-headline-md text-on-surface tracking-tight">Temporary Room Data &amp; No Auction History</h2>
                   </div>
                   <p className="font-body text-body-md text-on-surface-variant text-pretty leading-relaxed">
-                    Completed rooms, live bids, purchased squads, Playing XI selections, and evaluation results are cleared after final results are displayed. Auction Arena XI does not guarantee archival, storage, or retrieval of past auctions.
+                    Once a room is closed—or after all participants leave a completed or evaluated room—a <strong>30-minute cleanup window</strong> begins, after which rooms, live bids, squads, Playing XI selections, and evaluation results are permanently deleted. Abandoned lobbies close after 12 hours and abandoned live rooms after 6 hours. Auction Arena XI does not archive or retain past auction history.
                   </p>
                 </section>
 
