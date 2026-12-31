@@ -13,7 +13,7 @@ backend/    Express & Socket.IO APIs, Prisma schema/migrations, auction & AI eva
 frontend/   React/Vite app, public pages, lobbies, live auction arena, squad & evaluation UI
 ```
 
-Detailed product, architecture, API, database planning docs, and local player seed files are kept locally and excluded from Git.
+Detailed product, architecture, API, database planning docs, status notes, and local player seed files are kept locally and excluded from Git.
 
 ## Technology
 
