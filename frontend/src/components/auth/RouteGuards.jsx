@@ -49,13 +49,20 @@ export function GuestOnlyRoute() {
   const location = useLocation();
   const isAuthenticated = useSelector(selectIsAuthenticated);
   const isSessionChecked = useSelector(selectIsSessionChecked);
+  const user = useSelector(selectCurrentUser);
 
   if (!isSessionChecked) {
     return <SessionLoadingScreen />;
   }
 
   if (isAuthenticated) {
-    return <Navigate to={getSafeRedirectPath(location.state)} replace />;
+    const isAdmin = user?.role === 'ADMIN';
+    const fallbackPath = isAdmin ? '/admin' : '/dashboard';
+    const target = getSafeRedirectPath(location.state, fallbackPath);
+    if (isAdmin && target === '/dashboard') {
+      return <Navigate to="/admin" replace />;
+    }
+    return <Navigate to={target} replace />;
   }
 
   return <Outlet />;

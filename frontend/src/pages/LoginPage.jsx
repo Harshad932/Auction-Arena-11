@@ -110,8 +110,10 @@ function LoginPage() {
       }
 
       dispatch(setCredentials({ accessToken, user }));
-      const fallbackPath = user.role === 'ADMIN' ? '/admin' : '/dashboard';
-      navigate(getSafeRedirectPath(location.state, fallbackPath), { replace: true });
+      const isAdmin = user.role === 'ADMIN';
+      const fallbackPath = isAdmin ? '/admin' : '/dashboard';
+      const target = getSafeRedirectPath(location.state, fallbackPath);
+      navigate(isAdmin && target === '/dashboard' ? '/admin' : target, { replace: true });
     } catch (err) {
       if (err?.status === 'FETCH_ERROR' || err?.status === 'TIMEOUT_ERROR') {
         setAlert(
