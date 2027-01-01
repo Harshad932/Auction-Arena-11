@@ -247,3 +247,26 @@ export const COMPETITIVE_PILLARS = [
     iconClass: 'text-secondary',
   },
 ];
+
+export const HOME_FAQS = [
+  {
+    q: 'What is Auction Arena XI (Auction Arena 11)?',
+    a: 'Auction Arena XI (also searched as Auction Arena 11 or AA11) is a free online multiplayer cricket auction game where 2 to 10 friends build custom franchises in private rooms, bid in real time with a ₹120 Cr virtual purse, and compete for the strongest Playing XI.',
+  },
+  {
+    q: 'Is Auction Arena XI free to play? Is there any real-money betting?',
+    a: 'Yes, Auction Arena XI is 100% free to play for entertainment and cricket strategy. There are no entry fees, deposits, cash prizes, or real-money betting of any kind.',
+  },
+  {
+    q: 'How do I play an online mock cricket auction with friends?',
+    a: 'Create a free account, create a private room on your dashboard with your franchise name, tag, and colour, and share the room code with 1 to 9 friends. Approve their join requests and start the live auction once everyone is ready.',
+  },
+  {
+    q: 'How many players and squad rules are used in each auction?',
+    a: 'Auctions draw from a curated 240-player pool across 6 categories (Marquee, Batters, All-rounders, Wicketkeepers, Fast Bowlers, Spinners) sized dynamically to 20 × teams + 40. Every owner builds a 15–20 player squad (max 8 overseas) within ₹120 Cr.',
+  },
+  {
+    q: 'How is the winner decided after the auction?',
+    a: 'Qualified teams (15+ players) lock an ordered 11-player Playing XI (max 4 overseas, distinct C & VC, and a true wicketkeeper) within 10 minutes. AI evaluation ranks every team out of 100 with zero ties across Batting & Order (30), Bowling (25), Balance (25), C & WK (10), and Title Ceiling (10).',
+  },
+];

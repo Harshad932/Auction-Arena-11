@@ -1,6 +1,8 @@
-# Auction Arena XI
+# Auction Arena XI (Auction Arena 11)
 
-Auction Arena XI (AA11) is a private multiplayer cricket auction strategy game. Players create custom franchises, compete in a server-authoritative real-time auction using a virtual ₹120 crore purse, build balanced squads, lock an ordered Playing XI, and receive tie-free AI team rankings out of 100. The game is for entertainment and cricket strategy; it has no real-money betting and is not affiliated with IPL, BCCI, ICC, or any official cricket franchise.
+**Live site:** https://auction-arena-11.pages.dev/
+
+Auction Arena XI (AA11 / Auction Arena 11) is a private multiplayer cricket auction strategy game. Players create custom franchises, compete in a server-authoritative real-time auction using a virtual ₹120 crore purse, build balanced squads, lock an ordered Playing XI, and receive tie-free AI team rankings out of 100. The game is for entertainment and cricket strategy; it has no real-money betting and is not affiliated with IPL, BCCI, ICC, or any official cricket franchise.
 
 ## Current status
 

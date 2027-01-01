@@ -5,6 +5,7 @@ import {
   COMPETITIVE_PILLARS,
   FEATURES,
   FRANCHISE_TEAMS,
+  HOME_FAQS,
   HOW_IT_WORKS_STEPS,
   LOTS,
   YOUR_STARTING_PURSE,
@@ -127,7 +128,7 @@ function HomePage() {
                 </h1>
 
                 <p className="font-body text-[15px] leading-[23px] xl:text-body-lg text-on-surface max-w-prose text-pretty">
-                  Experience the thrill of a live cricket auction. Create your franchise, outbid your rivals, build your dream squad and prove you have what it takes to create the ultimate Playing XI.
+                  Play Auction Arena XI (Auction Arena 11) — host a free private cricket auction room with friends, outbid rivals with a ₹120 Cr virtual purse, build your dream squad, and prove you can assemble the ultimate Playing XI.
                 </p>
 
                 <div className="flex flex-wrap items-center gap-gutter-md pt-gutter-xs">
@@ -733,7 +734,43 @@ function HomePage() {
           </div>
         </section>
 
-        {/* G. Final Call to Action */}
+        {/* G. FAQ Section (SEO & Player Quick Answers) */}
+        <section id="faq" className="py-16 md:py-20 bg-surface-dim border-b border-outline-variant/40 scroll-mt-16">
+          <div className="max-w-4xl mx-auto px-gutter-md md:px-page-margin flex flex-col gap-gutter-lg">
+            <div className="flex flex-col gap-gutter-xs text-center">
+              <span className="font-body text-label-md text-primary uppercase tracking-wider">
+                QUICK ANSWERS
+              </span>
+              <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-surface uppercase">
+                Frequently Asked Questions
+              </h2>
+            </div>
+
+            <div className="flex flex-col gap-gutter-sm">
+              {HOME_FAQS.map((item) => (
+                <details
+                  key={item.q}
+                  className="group rounded-lg bg-surface-container border border-outline-variant/60 open:border-primary/50 p-gutter-md"
+                >
+                  <summary className="flex items-center justify-between gap-gutter-md cursor-pointer list-none font-title text-title-md text-on-surface">
+                    <span>{item.q}</span>
+                    <span
+                      className="material-symbols-outlined text-primary shrink-0 transition-transform group-open:rotate-180"
+                      aria-hidden="true"
+                    >
+                      expand_more
+                    </span>
+                  </summary>
+                  <p className="mt-gutter-sm font-body text-body-md text-on-surface-variant leading-relaxed text-pretty">
+                    {item.a}
+                  </p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* H. Final Call to Action */}
         <section className="relative overflow-hidden py-24 md:py-28">
           <div className="absolute inset-0 pointer-events-none">
             <img
