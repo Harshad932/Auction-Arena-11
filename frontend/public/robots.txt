@@ -1,0 +1,13 @@
+User-agent: *
+Allow: /
+Allow: /privacy-policy
+Allow: /terms-and-conditions
+Allow: /login
+Allow: /signup
+Disallow: /admin
+Disallow: /admin/
+Disallow: /dashboard
+Disallow: /lobby
+Disallow: /rooms/
+
+Sitemap: https://auction-arena-11.pages.dev/sitemap.xml

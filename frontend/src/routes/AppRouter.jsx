@@ -1,9 +1,11 @@
 import { lazy, Suspense, useEffect } from 'react';
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Route, Routes, useLocation } from 'react-router-dom';
 import { AdminRoute, GuestOnlyRoute, ProtectedRoute } from '../components/auth/RouteGuards';
 import PublicLayout from '../components/layout/PublicLayout';
+import RouteSeoManager from '../components/seo/RouteSeoManager';
 import HomePage from '../pages/HomePage';
 import LoginPage from '../pages/LoginPage';
+import NotFoundPage from '../pages/NotFoundPage';
 import PrivacyPolicyPage from '../pages/PrivacyPolicyPage';
 import SignUpPage from '../pages/SignUpPage';
 import TermsAndConditionsPage from '../pages/TermsAndConditionsPage';
@@ -62,6 +64,7 @@ function AppRouter() {
   return (
     <>
       <ScrollManager />
+      <RouteSeoManager />
       <Routes>
         {/* Public / unauthenticated pages sharing the public header and footer */}
         <Route element={<PublicLayout />}>
@@ -182,7 +185,9 @@ function AppRouter() {
           </Route>
         </Route>
 
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route element={<PublicLayout />}>
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
       </Routes>
     </>
   );
