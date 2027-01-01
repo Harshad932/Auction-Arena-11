@@ -804,7 +804,7 @@ export default function LiveAuctionArena({
                   {categorySkipped
                     ? '⏭ Category skipped'
                     : done
-                      ? '✓ Category done'
+                      ? '✓ Category done — Undo to bid'
                       : 'Done with category'}
                 </button>
               </div>
@@ -841,7 +841,9 @@ export default function LiveAuctionArena({
               <p className="mx-note">
                 {categorySkipped
                   ? 'Category skipped — finishing current player.'
-                  : why || '“Done” is only a signal. You can still bid.'}
+                  : done
+                    ? 'Auto-withdrawn for this category. Click button above to undo & bid.'
+                    : why || '“Done” auto-withdraws you for this category until undone.'}
               </p>
             </div>
           </aside>

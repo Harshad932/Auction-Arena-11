@@ -203,9 +203,18 @@ function hasAnyEligibleOutbidder(
   });
 }
 
+const MARQUEE_ROLE_ORDER = [
+  'BATTER',
+  'ALL_ROUNDER',
+  'WICKETKEEPER',
+  'FAST_BOWLER',
+  'SPINNER',
+];
+
 /**
- * Automatically withdraws active non-leading franchises that cannot legally place
- * the next bid (insufficient purse, squad full, or overseas limit reached).
+ * Automatically withdraws active non-leading franchises that either:
+ *   1) cannot legally place the next bid (insufficient purse, squad full, or overseas limit reached), or
+ *   2) have marked "Done with category" (skipVoteSet) for the current category.
  * Never withdraws the current highest bidder.
  */
 async function autoWithdrawIneligibleTeamsTx(
@@ -214,12 +223,14 @@ async function autoWithdrawIneligibleTeamsTx(
   lot,
   activeParticipants,
   withdrawnSet,
-  nextBidRupees
+  nextBidRupees,
+  skipVoteSet = new Set()
 ) {
   if (!lot || !lot.player) return 0;
 
   const toWithdraw = [];
-  const withdrawnAbbrs = [];
+  const ineligibleAbbrs = [];
+  const doneAbbrs = [];
   for (const p of activeParticipants) {
     const f = p.franchise;
     if (!f) continue;
@@ -240,7 +251,15 @@ async function autoWithdrawIneligibleTeamsTx(
         franchiseId: f.id,
         userId: p.userId,
       });
-      withdrawnAbbrs.push(f.abbreviation);
+      ineligibleAbbrs.push(f.abbreviation);
+      withdrawnSet.add(f.id);
+    } else if (skipVoteSet.has(f.id)) {
+      toWithdraw.push({
+        lotId: lot.id,
+        franchiseId: f.id,
+        userId: p.userId,
+      });
+      doneAbbrs.push(f.abbreviation);
       withdrawnSet.add(f.id);
     }
   }
@@ -252,11 +271,20 @@ async function autoWithdrawIneligibleTeamsTx(
     skipDuplicates: true,
   });
 
-  await addAuctionEvent(
-    tx,
-    session.id,
-    `Auto-withdrew ${withdrawnAbbrs.join(', ')} (cannot bid)`
-  );
+  if (ineligibleAbbrs.length > 0) {
+    await addAuctionEvent(
+      tx,
+      session.id,
+      `Auto-withdrew ${ineligibleAbbrs.join(', ')} (cannot bid)`
+    );
+  }
+  if (doneAbbrs.length > 0) {
+    await addAuctionEvent(
+      tx,
+      session.id,
+      `Auto-withdrew ${doneAbbrs.join(', ')} (done with category)`
+    );
+  }
 
   return toWithdraw.length;
 }
@@ -961,7 +989,25 @@ export async function initializeAuctionSession(
   let firstCategoryIndex = 0;
 
   CATEGORY_ORDER.forEach((category, categoryOrder) => {
-    const categoryPlayers = shuffleCrypto(selectedPlayers.filter((p) => p.category === category));
+    const inCategory = selectedPlayers.filter((p) => p.category === category);
+    let categoryPlayers;
+    if (category === 'MARQUEE') {
+      // Marquee comes role-by-role (BATTER -> ALL_ROUNDER -> WICKETKEEPER -> FAST_BOWLER -> SPINNER),
+      // shuffled randomly within each role group.
+      const ordered = [];
+      const seenRoleIds = new Set();
+      MARQUEE_ROLE_ORDER.forEach((role) => {
+        const roleGroup = shuffleCrypto(inCategory.filter((p) => p.primaryRole === role));
+        roleGroup.forEach((p) => {
+          ordered.push(p);
+          seenRoleIds.add(p.id);
+        });
+      });
+      const extras = shuffleCrypto(inCategory.filter((p) => !seenRoleIds.has(p.id)));
+      categoryPlayers = [...ordered, ...extras];
+    } else {
+      categoryPlayers = shuffleCrypto(inCategory);
+    }
     if (categoryPlayers.length > 0 && firstCategory === null) {
       firstCategory = category;
       firstCategoryIndex = categoryOrder;
@@ -1193,14 +1239,36 @@ export async function advanceRoomPhase(roomId) {
       });
       await addAuctionEvent(tx, session.id, 'Bidding is open');
       if (lot) {
+        const catSkipVotes = await tx.categorySkipVote.findMany({
+          where: { sessionId: session.id, category: session.currentCategory },
+          select: { franchiseId: true },
+        });
+        const skipVoteSet = new Set(catSkipVotes.map((v) => v.franchiseId));
         await autoWithdrawIneligibleTeamsTx(
           tx,
           updated,
           lot,
           activeParticipants,
           withdrawnSet,
-          lot.basePrice
+          lot.basePrice,
+          skipVoteSet
         );
+        const autoClosed = await tryResolveIfNoEligibleBiddersTx(
+          tx,
+          updated,
+          roomId,
+          activeParticipants,
+          session.room.status
+        );
+        if (autoClosed) {
+          return {
+            roomId,
+            roomCode: session.room.roomCode,
+            phase: autoClosed.phase,
+            phaseEndsAt: autoClosed.phaseEndsAt,
+            isPaused: false,
+          };
+        }
       }
       return {
         roomId,
@@ -1936,10 +2004,39 @@ export async function toggleSkipVote(userId, rawIdentifier) {
       },
     });
 
+    const activeLot = session.currentLotId
+      ? await tx.auctionLot.findUnique({
+          where: { id: session.currentLotId },
+          include: { player: true },
+        })
+      : null;
+
+    let phaseChanged = null;
     if (existing) {
+      // Undo "Done with category": re-enable bidding on the current lot if still eligible.
       await tx.categorySkipVote.delete({ where: { id: existing.id } });
-      await addAuctionEvent(tx, session.id, `${franchise.abbreviation} is active again`, franchise);
+      if (activeLot && activeLot.status === 'ACTIVE') {
+        const nextBidRupees =
+          session.currentBidAmount !== null
+            ? session.currentBidAmount + getBidIncrementRupees(session.currentBidAmount)
+            : activeLot.basePrice;
+        const cannotBidIfActive = computeCannotBidReason({
+          session: { ...session, phase: 'BIDDING', isPaused: false, phaseEndsAt: null },
+          lot: activeLot,
+          franchise,
+          isWithdrawn: false,
+          isLeading: session.highestBidderFranchiseId === franchise.id,
+          nextBidRupees,
+        });
+        if (!cannotBidIfActive) {
+          await tx.lotWithdrawal.deleteMany({
+            where: { lotId: activeLot.id, franchiseId: franchise.id },
+          });
+        }
+      }
+      await addAuctionEvent(tx, session.id, `${franchise.abbreviation} is active again (can bid)`, franchise);
     } else {
+      // Mark "Done with category": auto-withdraw from the current lot (unless currently leading).
       await tx.categorySkipVote.create({
         data: {
           sessionId: session.id,
@@ -1948,19 +2045,64 @@ export async function toggleSkipVote(userId, rawIdentifier) {
           userId,
         },
       });
+      if (
+        activeLot &&
+        activeLot.status === 'ACTIVE' &&
+        session.highestBidderFranchiseId !== franchise.id
+      ) {
+        await tx.lotWithdrawal.createMany({
+          data: [
+            {
+              lotId: activeLot.id,
+              franchiseId: franchise.id,
+              userId,
+            },
+          ],
+          skipDuplicates: true,
+        });
+      }
       await addAuctionEvent(
         tx,
         session.id,
-        `${franchise.abbreviation} is done with this category`,
+        `${franchise.abbreviation} is done with this category (auto-withdrawn)`,
         franchise
       );
+
+      if (
+        activeLot &&
+        activeLot.status === 'ACTIVE' &&
+        session.phase === 'BIDDING' &&
+        !session.isPaused &&
+        room.status === 'LIVE'
+      ) {
+        const activeParticipants = room.participants.filter((p) => p.franchise);
+        phaseChanged = await tryResolveIfNoEligibleBiddersTx(
+          tx,
+          session,
+          room.id,
+          activeParticipants,
+          room.status
+        );
+      }
     }
 
     const state = await buildSerializedState(tx, room.id, userId);
-    return { roomId: room.id, roomCode: room.roomCode, state };
+    return {
+      roomId: room.id,
+      roomCode: room.roomCode,
+      phaseChanged,
+      state,
+    };
   });
 
-  broadcastUpdate(outcome.roomId, outcome.roomCode);
+  if (outcome.phaseChanged) {
+    scheduleFromSession(outcome.roomId, outcome.phaseChanged.phaseEndsAt, false, outcome.phaseChanged.phase);
+    broadcastUpdate(outcome.roomId, outcome.roomCode, 'auction:phaseChanged', {
+      phase: outcome.phaseChanged.phase,
+    });
+  } else {
+    broadcastUpdate(outcome.roomId, outcome.roomCode);
+  }
   return outcome.state;
 }
 
