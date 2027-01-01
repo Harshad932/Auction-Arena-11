@@ -820,7 +820,7 @@ export default function LiveAuctionArena({
                 disabled={
                   withdrawn ||
                   mine ||
-                  !myFranchise?.canBid ||
+                  (!isHost && !myFranchise?.canBid) ||
                   phase !== 'BIDDING' ||
                   paused ||
                   Boolean(busyAction)
@@ -828,14 +828,14 @@ export default function LiveAuctionArena({
                 title={
                   withdrawn
                     ? 'You are withdrawn from this player'
-                    : !mine && !myFranchise?.canBid && phase === 'BIDDING'
+                    : !isHost && !mine && !myFranchise?.canBid && phase === 'BIDDING'
                       ? why || 'You cannot bid on this player'
                       : 'Withdraw from bidding on this player'
                 }
               >
                 {withdrawn
                   ? '✕ Withdrawn'
-                  : !mine && !myFranchise?.canBid && phase === 'BIDDING' && !paused
+                  : !isHost && !mine && !myFranchise?.canBid && phase === 'BIDDING' && !paused
                     ? '✕ Auto-withdrawn'
                     : '✕ Withdraw'}
               </button>

@@ -212,10 +212,11 @@ const MARQUEE_ROLE_ORDER = [
 ];
 
 /**
- * Automatically withdraws active non-leading franchises that either:
+ * Automatically withdraws active non-leading, non-host franchises that either:
  *   1) cannot legally place the next bid (insufficient purse, squad full, or overseas limit reached), or
- *   2) are non-host franchises that have marked "Done with category" (skipVoteSet).
- * Never withdraws the current highest bidder, and never auto-withdraws the host for "Done with category".
+ *   2) have marked "Done with category" (skipVoteSet).
+ * Never withdraws the current highest bidder, and never auto-withdraws the host —
+ * the host always clicks Withdraw manually.
  */
 async function autoWithdrawIneligibleTeamsTx(
   tx,
@@ -235,6 +236,7 @@ async function autoWithdrawIneligibleTeamsTx(
   for (const p of activeParticipants) {
     const f = p.franchise;
     if (!f) continue;
+    if (hostUserId && p.userId === hostUserId) continue;
     if (withdrawnSet.has(f.id)) continue;
     if (session.highestBidderFranchiseId === f.id) continue;
 
@@ -254,7 +256,7 @@ async function autoWithdrawIneligibleTeamsTx(
       });
       ineligibleAbbrs.push(f.abbreviation);
       withdrawnSet.add(f.id);
-    } else if (skipVoteSet.has(f.id) && p.userId !== hostUserId) {
+    } else if (skipVoteSet.has(f.id)) {
       toWithdraw.push({
         lotId: lot.id,
         franchiseId: f.id,
@@ -1722,7 +1724,9 @@ export async function placeBid(userId, rawIdentifier) {
       lot,
       activeParticipants,
       withdrawnSet,
-      nextAfterThisBid
+      nextAfterThisBid,
+      new Set(),
+      room.hostUserId
     );
 
     // Check if zero eligible teams remain who can outbid -> immediately SOLD!
@@ -1811,6 +1815,21 @@ async function tryResolveIfNoEligibleBiddersTx(
   const now = await getDbNow(tx);
   const leadingFranchiseId = session.highestBidderFranchiseId;
   const hasLeader = Boolean(leadingFranchiseId && session.currentBidAmount !== null);
+
+  // Never auto-unsold a lot with zero bids until the host manually clicks Withdraw
+  // (even if the host cannot afford/sign the player or marked Done with category).
+  if (!hasLeader) {
+    const roomMeta = await tx.room.findUnique({
+      where: { id: roomId },
+      select: { hostUserId: true },
+    });
+    const hostParticipant = roomMeta
+      ? activeParticipants.find((p) => p.userId === roomMeta.hostUserId && p.franchise)
+      : null;
+    if (hostParticipant && !withdrawnSet.has(hostParticipant.franchise.id)) {
+      return null;
+    }
+  }
 
   if (hasLeader) {
     const winner = await tx.franchise.findUnique({ where: { id: leadingFranchiseId } });
