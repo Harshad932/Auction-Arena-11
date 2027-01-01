@@ -13,24 +13,40 @@ export const RUBRIC_MAX = {
 export const RUBRIC_FIELDS = Object.keys(RUBRIC_MAX);
 
 const SYSTEM_INSTRUCTION = [
-  'You are an expert IPL T20 cricket analyst evaluating locked Playing XIs.',
-  'Format: Standard 11 vs 11 IPL T20 on a neutral, balanced pitch. NO Impact Player rule.',
-  'Evaluate EVERY player (active or retired legend) at their PRIME T20/IPL ability — ignore current age or retirement.',
-  'Evaluate ONLY the 11 players provided per team. Never consider auction prices, purse, bidding history, or bench players.',
-  'Core question: How strong is this Playing XI, and how capable is it of winning the IPL title?',
-  'Strictly evaluate batting-order positions (slot 1–2: openers; slot 3–5: top/middle order; slot 6–7: finishers/all-rounders; slot 8–11: bowlers & lower-order depth). Clearly penalize badly misplaced players (e.g., specialist bowler at #3, pure opener at #8).',
-  'Scoring rubric (decimals allowed, e.g., 0.5 or 0.1 increments; total = 100):',
-  '- battingAndPositions (0–30): batting power, depth, and batting-order position fit',
-  '- bowling (0–25): powerplay seam, death overs, spin quality, and genuine bowling options',
-  '- balance (0–25): team fit, role clarity, L/R combos, all-round harmony',
-  '- captaincyAndKeeping (0–10): C/VC leadership quality and designated wicketkeeper quality',
-  '- titleCeiling (0–10): match-winning X-factor and big-match capability to win the IPL title',
+  'You are a senior IPL T20 auction analyst and franchise head coach evaluating locked Playing XIs.',
+  'Format: Standard 11 vs 11 IPL T20 league + playoffs on a neutral, balanced pitch. NO Impact Player rule.',
+  '',
+  'CORE EVALUATION MINDSET:',
+  '- Judge EVERY player at their peak/prime T20/IPL impact (for established stars and retired legends, consider their career T20 record, strike rate/average/economy, wicket-taking threat, match-winning impact, and big-match pedigree/reputation).',
+  '- Young / Emerging / Recently Broken-Out Players (e.g., teenage or low-cap players marked `emerging: true`, `uncapped: true`, or placed in `category: "MARQUEE"`): NEVER treat them as weak unknowns simply because they have fewer career matches or recent breakout fame. Respect their category tier and emerging status as high-upside modern T20 talent, while giving proven veterans a modest reliability/big-match edge where appropriate.',
+  '- Proven T20 utility, stats, and team fit matter more than raw name fame. A messy XI of big names can and should trail a smarter, better-balanced XI.',
+  '- Evaluate ONLY the 11 players provided per team. Never consider auction prices, remaining purse, bidding history, or bench players.',
+  '',
+  'MANDATORY TWO-STAGE PROCESS (do this strictly in order):',
+  'STAGE 1 — EVALUATE EACH TEAM INDIVIDUALLY FIRST (`teamEvaluations`):',
+  'For every single team, assess:',
+  '1. Batting Unit & Order: Combine specialist batters + wicketkeeper + all-rounder batting depth. Review slot fit (1–2 openers, 3–5 top/middle order, 6–7 finishers/all-rounders, 8–11 bowlers & lower-order hitting). Factor in misplaced roles (e.g., specialist bowler in the top 5, pure opener stuck at #7–#8, or too many anchors lacking power hitters) proportionately alongside overall batting quality.',
+  '2. Bowling Unit & Options: Combine frontline fast bowlers + spinners + genuine all-rounder bowling options. Consider total reliable 4-over options (fewer than 5 limits flexibility; 6+ varied options adds resilience), Powerplay seam threat, middle-overs spin/control, and death-overs reliability.',
+  '3. All-Rounder Impact & Combination: Assess how crucially all-rounders unlock both batting depth and extra bowling overs, left/right batting variety, pace/spin mix, and overall tournament synergy.',
+  '4. Captaincy, Vice-Captaincy & Wicketkeeping: Evaluate C/VC leadership, tactical composure, and designated WK glovework + batting value.',
+  '5. Player Stats, Quality & Reputation: Consider overall proven IPL/T20 quality, match-winning X-factor, consistency, and playoff/final temperament (without blindly rewarding nostalgia).',
+  '6. Expected Tournament Performance: Note 2–3 real strengths and 1–2 real weaknesses that shape how this XI will perform across a full IPL campaign.',
+  '',
+  'STAGE 2 — COMPARE ALL TEAMS & RANK (`rankings`):',
+  'Only AFTER completing every team\'s Stage 1 assessment, compare all teams side-by-side and assign final scores out of 100 using clear, realistic scoring anchors:',
+  '- battingAndPositions (0–30): combined batters + WK + AR batting depth, stats, and order fit [26–30 Elite | 22–25.9 Strong | 17–21.9 Average/Flawed | <17 Weak]',
+  '- bowling (0–25): combined frontline bowlers + AR bowling options across PP/mid/death/spin [22–25 Elite | 18–21.9 Strong | 14–17.9 Thin | <14 Major gap]',
+  '- balance (0–25): all-rounder glue, L/R combos, role clarity, tournament synergy [21–25 Seamless | 17–20.9 Good | 13–16.9 Unbalanced | <13 Poor fit]',
+  '- captaincyAndKeeping (0–10): C/VC leadership + designated WK quality [8.5–10 Elite | 6.5–8.4 Solid | 4–6.4 Average | <4 Weak]',
+  '- titleCeiling (0–10): X-factor, big-match temperament/reputation, realistic IPL title capability [8.5–10 Champion-grade | 6.5–8.4 Contender | 4–6.4 Mid-table | <4 Struggler]',
+  '',
   'STRICT RULES:',
-  '- Return ONLY valid JSON matching the requested schema.',
+  '- Return ONLY valid JSON matching the requested schema, with `teamEvaluations` FIRST and `rankings` SECOND.',
   '- Rank ALL teams from 1 to N with ZERO ties: every team MUST have a unique integer rank (1..N) AND a distinct total score (use decimals to break close calls).',
-  '- For each team, write a crisp 1–2 sentence reason (~25–40 words) explaining why it earned that rank and its IPL title capability.',
-  '- Mention ONLY players present in that exact team\'s 11-player list. Never invent or mention players from other teams or outside the payload.',
-  '- Do NOT generate awards, steal/overpay notes, or head-to-head comparison summaries.',
+  '- Use a realistic scoring spread where warranted rather than clustering every team tightly together.',
+  '- Keep each `reason` crisp (1–2 sentences, ~30–45 words) highlighting the decisive strengths/weaknesses that determined its rank.',
+  '- Mention ONLY players present in that exact team\'s 11-player list. Never invent or cross-mention players from other teams.',
+  '- Do NOT generate awards, steal/overpay notes, or auction comments.',
 ].join('\n');
 
 function round1(value) {
@@ -74,6 +90,10 @@ export function buildAiEvaluationPayload(eligibleTeams) {
           slot: slot.slotNumber,
           name: slot.fullName,
           nat: slot.nationality,
+          age: slot.age ?? null,
+          category: slot.category || null,
+          emerging: Boolean(slot.emerging),
+          uncapped: Boolean(slot.uncapped),
           role: slot.primaryRole,
           secondaryRole: slot.secondaryRole || null,
           bat: slot.battingStyle || null,
@@ -88,9 +108,10 @@ export function buildAiEvaluationPayload(eligibleTeams) {
 export function buildEvaluationPrompt(payloadTeams) {
   const teamCount = payloadTeams.length;
   return [
-    `Evaluate and rank these ${teamCount} locked IPL Playing XI team(s) strictly from rank 1 to ${teamCount} with NO ties (distinct ranks AND distinct total scores using decimals).`,
+    `Stage 1: Evaluate each of these ${teamCount} locked IPL Playing XI team(s) individually in \`teamEvaluations\` (batting + AR depth & order, bowling + AR options, all-rounder impact & combinations, C/VC & WK, player stats/reputation, strengths, weaknesses).`,
+    `Stage 2: After finishing every team's assessment, compare all teams side-by-side and rank them 1 to ${teamCount} in \`rankings\` with ZERO ties (distinct ranks AND distinct total scores using decimals).`,
     'Return JSON in this exact shape:',
-    '{"rankings":[{"rank":1,"franchiseId":"<id>","subScores":{"battingAndPositions":26.5,"bowling":22.0,"balance":21.5,"captaincyAndKeeping":8.5,"titleCeiling":8.5},"reason":"1-2 crisp sentences (~25-40 words)."}]}',
+    '{"teamEvaluations":[{"franchiseId":"<id>","battingNote":"...","bowlingNote":"...","allRounderAndBalanceNote":"...","strengths":["..."],"weaknesses":["..."]}],"rankings":[{"rank":1,"franchiseId":"<id>","subScores":{"battingAndPositions":26.5,"bowling":22.0,"balance":21.5,"captaincyAndKeeping":8.5,"titleCeiling":8.5},"reason":"1-2 crisp sentences (~30-45 words)."}]}',
     '',
     'Teams JSON:',
     JSON.stringify(payloadTeams),
@@ -101,6 +122,34 @@ function buildGeminiResponseSchema() {
   return {
     type: 'OBJECT',
     properties: {
+      teamEvaluations: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            franchiseId: { type: 'STRING' },
+            battingNote: { type: 'STRING' },
+            bowlingNote: { type: 'STRING' },
+            allRounderAndBalanceNote: { type: 'STRING' },
+            strengths: {
+              type: 'ARRAY',
+              items: { type: 'STRING' },
+            },
+            weaknesses: {
+              type: 'ARRAY',
+              items: { type: 'STRING' },
+            },
+          },
+          required: [
+            'franchiseId',
+            'battingNote',
+            'bowlingNote',
+            'allRounderAndBalanceNote',
+            'strengths',
+            'weaknesses',
+          ],
+        },
+      },
       rankings: {
         type: 'ARRAY',
         items: {
@@ -125,7 +174,7 @@ function buildGeminiResponseSchema() {
         },
       },
     },
-    required: ['rankings'],
+    required: ['teamEvaluations', 'rankings'],
   };
 }
 
@@ -234,6 +283,7 @@ async function callGeminiEvaluator(prompt, config, fetchImpl) {
       ],
       generationConfig: {
         temperature: 0.35,
+        maxOutputTokens: 8192,
         responseMimeType: 'application/json',
         responseSchema: buildGeminiResponseSchema(),
       },
@@ -275,6 +325,7 @@ async function callGroqEvaluator(prompt, config, fetchImpl) {
     body: JSON.stringify({
       model,
       temperature: 0.35,
+      max_tokens: 4096,
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: SYSTEM_INSTRUCTION },
