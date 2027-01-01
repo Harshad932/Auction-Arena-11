@@ -212,10 +212,11 @@ const MARQUEE_ROLE_ORDER = [
 ];
 
 /**
- * Automatically withdraws active non-leading franchises that either:
+ * Automatically withdraws active non-leading, non-host franchises that either:
  *   1) cannot legally place the next bid (insufficient purse, squad full, or overseas limit reached), or
- *   2) have marked "Done with category" (skipVoteSet) for the current category.
- * Never withdraws the current highest bidder.
+ *   2) have marked "Done with category" (skipVoteSet).
+ * Never withdraws the current highest bidder, and never auto-withdraws the host —
+ * the host always clicks Withdraw manually.
  */
 async function autoWithdrawIneligibleTeamsTx(
   tx,
@@ -224,7 +225,8 @@ async function autoWithdrawIneligibleTeamsTx(
   activeParticipants,
   withdrawnSet,
   nextBidRupees,
-  skipVoteSet = new Set()
+  skipVoteSet = new Set(),
+  hostUserId = null
 ) {
   if (!lot || !lot.player) return 0;
 
@@ -234,6 +236,7 @@ async function autoWithdrawIneligibleTeamsTx(
   for (const p of activeParticipants) {
     const f = p.franchise;
     if (!f) continue;
+    if (hostUserId && p.userId === hostUserId) continue;
     if (withdrawnSet.has(f.id)) continue;
     if (session.highestBidderFranchiseId === f.id) continue;
 
@@ -1082,6 +1085,7 @@ export async function advanceRoomPhase(roomId) {
           select: {
             id: true,
             roomCode: true,
+            hostUserId: true,
             status: true,
             participants: {
               where: { status: { in: ACTIVE_PARTICIPANT_STATUSES } },
@@ -1251,7 +1255,8 @@ export async function advanceRoomPhase(roomId) {
           activeParticipants,
           withdrawnSet,
           lot.basePrice,
-          skipVoteSet
+          skipVoteSet,
+          session.room.hostUserId
         );
         const autoClosed = await tryResolveIfNoEligibleBiddersTx(
           tx,
@@ -1719,7 +1724,9 @@ export async function placeBid(userId, rawIdentifier) {
       lot,
       activeParticipants,
       withdrawnSet,
-      nextAfterThisBid
+      nextAfterThisBid,
+      new Set(),
+      room.hostUserId
     );
 
     // Check if zero eligible teams remain who can outbid -> immediately SOLD!
@@ -1808,6 +1815,21 @@ async function tryResolveIfNoEligibleBiddersTx(
   const now = await getDbNow(tx);
   const leadingFranchiseId = session.highestBidderFranchiseId;
   const hasLeader = Boolean(leadingFranchiseId && session.currentBidAmount !== null);
+
+  // Never auto-unsold a lot with zero bids until the host manually clicks Withdraw
+  // (even if the host cannot afford/sign the player or marked Done with category).
+  if (!hasLeader) {
+    const roomMeta = await tx.room.findUnique({
+      where: { id: roomId },
+      select: { hostUserId: true },
+    });
+    const hostParticipant = roomMeta
+      ? activeParticipants.find((p) => p.userId === roomMeta.hostUserId && p.franchise)
+      : null;
+    if (hostParticipant && !withdrawnSet.has(hostParticipant.franchise.id)) {
+      return null;
+    }
+  }
 
   if (hasLeader) {
     const winner = await tx.franchise.findUnique({ where: { id: leadingFranchiseId } });
@@ -2011,11 +2033,13 @@ export async function toggleSkipVote(userId, rawIdentifier) {
         })
       : null;
 
+    const isHost = participant.userId === room.hostUserId;
     let phaseChanged = null;
     if (existing) {
-      // Undo "Done with category": re-enable bidding on the current lot if still eligible.
+      // Undo "Done with category": non-hosts are re-enabled to bid on the current lot if still eligible.
+      // Host is never auto-withdrawn for Done, so we don't clear a manual host withdrawal here.
       await tx.categorySkipVote.delete({ where: { id: existing.id } });
-      if (activeLot && activeLot.status === 'ACTIVE') {
+      if (!isHost && activeLot && activeLot.status === 'ACTIVE') {
         const nextBidRupees =
           session.currentBidAmount !== null
             ? session.currentBidAmount + getBidIncrementRupees(session.currentBidAmount)
@@ -2036,7 +2060,8 @@ export async function toggleSkipVote(userId, rawIdentifier) {
       }
       await addAuctionEvent(tx, session.id, `${franchise.abbreviation} is active again (can bid)`, franchise);
     } else {
-      // Mark "Done with category": auto-withdraw from the current lot (unless currently leading).
+      // Mark "Done with category": auto-withdraw non-host franchises (unless currently leading).
+      // Host stays eligible until they manually click Withdraw or Skip Category.
       await tx.categorySkipVote.create({
         data: {
           sessionId: session.id,
@@ -2046,6 +2071,7 @@ export async function toggleSkipVote(userId, rawIdentifier) {
         },
       });
       if (
+        !isHost &&
         activeLot &&
         activeLot.status === 'ACTIVE' &&
         session.highestBidderFranchiseId !== franchise.id
@@ -2064,11 +2090,14 @@ export async function toggleSkipVote(userId, rawIdentifier) {
       await addAuctionEvent(
         tx,
         session.id,
-        `${franchise.abbreviation} is done with this category (auto-withdrawn)`,
+        isHost
+          ? `${franchise.abbreviation} is done with this category (use Withdraw or Skip Category)`
+          : `${franchise.abbreviation} is done with this category (auto-withdrawn)`,
         franchise
       );
 
       if (
+        !isHost &&
         activeLot &&
         activeLot.status === 'ACTIVE' &&
         session.phase === 'BIDDING' &&

@@ -804,7 +804,9 @@ export default function LiveAuctionArena({
                   {categorySkipped
                     ? '⏭ Category skipped'
                     : done
-                      ? '✓ Category done — Undo to bid'
+                      ? isHost
+                        ? '✓ Category done — Undo'
+                        : '✓ Category done — Undo to bid'
                       : 'Done with category'}
                 </button>
               </div>
@@ -818,7 +820,7 @@ export default function LiveAuctionArena({
                 disabled={
                   withdrawn ||
                   mine ||
-                  !myFranchise?.canBid ||
+                  (!isHost && !myFranchise?.canBid) ||
                   phase !== 'BIDDING' ||
                   paused ||
                   Boolean(busyAction)
@@ -826,14 +828,14 @@ export default function LiveAuctionArena({
                 title={
                   withdrawn
                     ? 'You are withdrawn from this player'
-                    : !mine && !myFranchise?.canBid && phase === 'BIDDING'
+                    : !isHost && !mine && !myFranchise?.canBid && phase === 'BIDDING'
                       ? why || 'You cannot bid on this player'
                       : 'Withdraw from bidding on this player'
                 }
               >
                 {withdrawn
                   ? '✕ Withdrawn'
-                  : !mine && !myFranchise?.canBid && phase === 'BIDDING' && !paused
+                  : !isHost && !mine && !myFranchise?.canBid && phase === 'BIDDING' && !paused
                     ? '✕ Auto-withdrawn'
                     : '✕ Withdraw'}
               </button>
@@ -842,8 +844,13 @@ export default function LiveAuctionArena({
                 {categorySkipped
                   ? 'Category skipped — finishing current player.'
                   : done
-                    ? 'Auto-withdrawn for this category. Click button above to undo & bid.'
-                    : why || '“Done” auto-withdraws you for this category until undone.'}
+                    ? isHost
+                      ? 'Marked Done. Click Withdraw for unsold, or Skip Category when all are done.'
+                      : 'Auto-withdrawn for this category. Click button above to undo & bid.'
+                    : why ||
+                      (isHost
+                        ? '“Done” signals ready to skip. You still use Withdraw for each player.'
+                        : '“Done” auto-withdraws you for this category until undone.')}
               </p>
             </div>
           </aside>
