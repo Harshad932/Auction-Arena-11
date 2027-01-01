@@ -804,7 +804,9 @@ export default function LiveAuctionArena({
                   {categorySkipped
                     ? '⏭ Category skipped'
                     : done
-                      ? '✓ Category done — Undo to bid'
+                      ? isHost
+                        ? '✓ Category done — Undo'
+                        : '✓ Category done — Undo to bid'
                       : 'Done with category'}
                 </button>
               </div>
@@ -842,8 +844,13 @@ export default function LiveAuctionArena({
                 {categorySkipped
                   ? 'Category skipped — finishing current player.'
                   : done
-                    ? 'Auto-withdrawn for this category. Click button above to undo & bid.'
-                    : why || '“Done” auto-withdraws you for this category until undone.'}
+                    ? isHost
+                      ? 'Marked Done. Click Withdraw for unsold, or Skip Category when all are done.'
+                      : 'Auto-withdrawn for this category. Click button above to undo & bid.'
+                    : why ||
+                      (isHost
+                        ? '“Done” signals ready to skip. You still use Withdraw for each player.'
+                        : '“Done” auto-withdraws you for this category until undone.')}
               </p>
             </div>
           </aside>
